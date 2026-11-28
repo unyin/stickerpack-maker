@@ -681,9 +681,12 @@ impl<'a> Painter<'a> for DrawPainter<'a> {
         );
         let paint =
             SkiaPaint { shader, blend_mode: skia_blend(mode), anti_alias: false, ..Default::default() };
-        // The child composites onto the parent under the current clip.
+        // The child composites onto the parent under the current clip. Both
+        // the child and the clip are device-space pixmaps, so the composite
+        // is the identity: the font-unit matrix would shrink the layer
+        // (SPM-75).
         let clip = self.clips.last().cloned();
-        let transform = self.device();
+        let transform = SkiaTransform::identity();
         match self.layers.last_mut() {
             Some((pixmap, _)) => {
                 pixmap.fill_path(&rect, &paint, FillRule::Winding, transform, clip.as_ref())

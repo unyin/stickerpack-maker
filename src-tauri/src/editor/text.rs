@@ -899,21 +899,28 @@ mod tests {
             .collect()
     }
 
-    /// The rectangle the pixels that ink at all cover: (left, top, right,
-    /// bottom), inclusive — where drawn ink actually landed.
-    fn ink_box(image: &Rgba) -> (u32, u32, u32, u32) {
-        let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
-        for y in 0..image.height {
-            for x in 0..image.width {
-                if px(image, x, y)[3] > 0 {
-                    left = left.min(x);
-                    top = top.min(y);
-                    right = right.max(x);
-                    bottom = bottom.max(y);
-                }
+    /// Ink bounding box (x0, y0, x1, y1 inclusive) and pixel count.
+    fn ink_stats(image: &Rgba) -> (u32, u32, u32, u32, usize) {
+        let (mut x0, mut y0, mut x1, mut y1, mut n) = (u32::MAX, u32::MAX, 0, 0, 0);
+        for (i, p) in image.pixels.chunks(4).enumerate() {
+            if p[3] > 0 {
+                let (x, y) = (i as u32 % image.width, i as u32 / image.width);
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+                n += 1;
             }
         }
-        assert!(left != u32::MAX, "the image inks nothing");
+        (x0, y0, x1, y1, n)
+    }
+
+    /// The rectangle the pixels that ink at all cover: (left, top, right,
+    /// bottom), inclusive — where drawn ink actually landed. [`ink_stats`]
+    /// without the count, asserting there is some ink.
+    fn ink_box(image: &Rgba) -> (u32, u32, u32, u32) {
+        let (left, top, right, bottom, n) = ink_stats(image);
+        assert!(n > 0, "the image inks nothing");
         (left, top, right, bottom)
     }
 
@@ -1094,6 +1101,22 @@ mod tests {
             let out = render(&fonts(), &chain, &spec(text, 100.0)).unwrap();
             assert!(colours(&out.image).len() > 1, "{source} draws more than one colour");
             assert!(out.image.pixels.chunks(4).any(|p| p[3] > 0), "{source} inks");
+        }
+    }
+
+    #[test]
+    fn layered_colr_glyphs_paint_at_full_size() {
+        // SPM-75: Noto's flags nest push_layer/pop_layer (SourceOver,
+        // SoftLight, SourceIn). The popped layer is a device-space
+        // pixmap, so it must composite with the identity transform; with
+        // the font-unit matrix the flag shrank to a ~7 px speck.
+        let chain = EmojiFonts::new(vec![EmojiSource::Bytes(bundled_bytes("fonts/Noto-COLRv1.ttf"))]);
+        for text in ["🇫🇷", "🇯🇵"] {
+            let out = render(&fonts(), &chain, &spec(text, 96.0)).unwrap();
+            let (x0, y0, x1, y1, n) = ink_stats(&out.image);
+            assert!(x1 - x0 >= 80 && y1 - y0 >= 60, "{text}: bbox ({x0},{y0})-({x1},{y1}) is emoji-sized");
+            assert!(n > 4000, "{text}: {n} ink pixels");
+            assert!(colours(&out.image).len() > 2, "{text} is coloured");
         }
     }
 
