@@ -3,8 +3,9 @@
 // useSyncExternalStore. Nothing the owner sees lives in a component, so the
 // list keeps its state while its host section is moved out of `.pm` and back,
 // and a later session lifts nothing when the list's root goes.
-import { confirmChoice } from "../../dialog";
-import { el, errorMessage } from "../../ui";
+import { createElement, Fragment } from "react";
+import { bridgedConfirm } from "../../react/bridge";
+import { errorMessage } from "../../ui";
 import { deletePack, listPackFacts, reorderPack, type PackListEntry } from "../api";
 import { packDeleteMessage } from "../model/messages";
 import { searchView } from "../model/pack-search";
@@ -84,12 +85,16 @@ export class PackListStore {
   /** Delete a pack after its confirmation: its folder and its files go, the list then reloads. */
   async deletePack(pack: PackListEntry): Promise<void> {
     const live = pack.status === "live";
-    const ok = await confirmChoice(
+    // The body is two paragraphs (a fragment, so the dialog body has no wrapper):
+    // what goes, and — for a Live pack — that Telegram keeps its copy.
+    const ok = await bridgedConfirm(
       live ? "Delete this Live pack locally?" : "Delete this pack?",
-      [
-        el("p", {}, packDeleteMessage(pack.title, pack.status, pack.stickerCount)),
-        ...(live ? [el("p", { class: "pm-warning-text" }, "This does not delete the pack on Telegram.")] : []),
-      ],
+      createElement(
+        Fragment,
+        null,
+        createElement("p", null, packDeleteMessage(pack.title, pack.status, pack.stickerCount)),
+        ...(live ? [createElement("p", { className: "pm-warning-text" }, "This does not delete the pack on Telegram.")] : []),
+      ),
       { actionLabel: live ? "Delete locally" : "Delete pack", keepLabel: "Cancel", danger: true },
     );
     if (!ok) return;

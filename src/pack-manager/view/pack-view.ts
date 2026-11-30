@@ -2,6 +2,9 @@
 // (Reorder toggle, Refresh, Add images), banners, the sticker grid with the
 // thumbnail slot at its end, and the selection panel. Rules live in
 // ../model; this file wires them to the DOM and the commands.
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { bridgeInPlace } from "../../react/bridge";
 import { stickerOrigin, type StickerOrigin } from "../../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../../shared/thumbnail-origin";
 import { takeChangedStickers, takeChangedThumbnails } from "../model/changed-files";
@@ -73,7 +76,7 @@ import {
   thumbnailSourceDialog,
 } from "./dialogs";
 import { openUploadList } from "./upload-list";
-import { aggregatePanel, detailPanel, emptyPanel, thumbnailPanel, type PanelActions } from "./panels";
+import { AggregatePanel, DetailPanel, EmptyPanel, ThumbnailPanel, type PanelActions } from "./panels";
 import { previewImage, Previews } from "./previews";
 import { cancelReorderDrag, startReorderDrag, type ReorderDragHost } from "./reorder-drag";
 
@@ -150,6 +153,14 @@ export async function buildPackView(packId: number, host: PackViewHost): Promise
   new MutationObserver(() => (message.title = message.textContent ?? "")).observe(message, { childList: true, characterData: true, subtree: true });
   const grid = el("ol", { class: "pm-grid", "aria-label": "Stickers in pack order" });
   const panel = el("aside", { class: "pm-panel", "aria-label": "Selection" });
+  // The panel's one React root, on the real `aside` in place (plan.md binding
+  // contract #2's in-view case), created before anything renders into it: the
+  // first `render()` below replaces this EmptyPanel with the chosen panel, and
+  // destroy() unmounts the root — its one discard point. `panelPaint` keys each
+  // renderPanel call, so a call rebuilds the panel as today's `replaceChildren`
+  // did; the panel's own nodes never leave this container.
+  const panelRoot = bridgeInPlace(panel, createElement(EmptyPanel, { reorder: false }));
+  let panelPaint = 0;
   const dropZone = el("div", { class: "pm-body" }, grid, panel);
 
   const header = el(
@@ -588,10 +599,21 @@ export async function buildPackView(packId: number, host: PackViewHost): Promise
 
   function renderPanel(): void {
     const kind = mode === "reorder" ? "none" : panelFor(selection);
-    if (kind === "detail") panel.replaceChildren(detailPanel(selected()[0], previews, actions));
-    else if (kind === "aggregate") panel.replaceChildren(aggregatePanel(selected(), actions));
-    else if (kind === "thumbnail") panel.replaceChildren(thumbnailPanel(view, previews, actions));
-    else panel.replaceChildren(emptyPanel(mode === "reorder"));
+    // A fresh key per call: each renderPanel rebuilds the panel, as the el()
+    // `replaceChildren` did (the emoji box's and the copy button's state start
+    // over with it). `flushSync` finishes the render before `render()`'s next
+    // line, and nothing here runs inside a React render or commit: the pack
+    // view is el() and every caller is an event or an awaited continuation.
+    const paint = ++panelPaint;
+    const panelElement =
+      kind === "detail"
+        ? createElement(DetailPanel, { key: paint, sticker: selected()[0], previews, actions })
+        : kind === "aggregate"
+          ? createElement(AggregatePanel, { key: paint, stickers: selected(), actions })
+          : kind === "thumbnail"
+            ? createElement(ThumbnailPanel, { key: paint, view, previews, actions })
+            : createElement(EmptyPanel, { key: paint, reorder: mode === "reorder" });
+    flushSync(() => panelRoot.render(panelElement));
   }
 
   function render(): void {
@@ -680,6 +702,7 @@ export async function buildPackView(packId: number, host: PackViewHost): Promise
       document.removeEventListener("keydown", onKey);
       unlistenDrop?.();
       cancelReorderDrag();
+      panelRoot.unmount();
       previews.clear();
     },
   };
