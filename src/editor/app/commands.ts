@@ -320,7 +320,7 @@ export abstract class EditorCommands {
    * Show a line in the message area: an error or blocked-action reason in
    * red, or a neutral note (`"note"`, e.g. after Crop converted text).
    * `run()` clears the line (and its tone) with `say("")` before an action,
-   * so errors that `withMessage` writes directly always show in the error tone.
+   * so the error `run()`'s catch writes always shows in the error tone.
    */
   say(text: string, tone: "error" | "note" = "error", ...extra: (Node | string)[]): void {
     this.command(() => {
@@ -351,14 +351,15 @@ export abstract class EditorCommands {
     // Its own notifies are exactly two: the start bracket below (busy on, after
     // say("")) and the finally's. What the action's continuations notify during
     // the run is theirs, not run()'s.
-    let working: Promise<void> = Promise.resolve();
     try {
-      this.command(() => {
-        this.say(""); // a note never carries over into the action's error (nested)
-        this.setMessageText(""); // today's withMessage's first write (nested state write)
+      const working = this.command(() => {
+        // The line and its tone go as the action starts: today's withMessage
+        // textContent-clear, so a note never carries over into the action's
+        // error (nested).
+        this.say("");
         // The action's synchronous prefix runs inside this bracket; its first
         // await exits it, so everything after that notifies on its own.
-        working = action();
+        return action();
       });
       await working;
     } catch (err) {
