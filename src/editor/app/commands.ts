@@ -165,18 +165,29 @@ import { WarpPress } from "../view/warp-brush";
 import type { EditorStage } from "../view/stage";
 
 /**
- * The six shared dialogs are the view module's — they build el() markup, and
- * their copy is owner-vetoable in one place there. They are loaded when a
- * command first needs one, never at module load: a static import would close
- * the cycle views/editor.ts -> editor-controller.ts -> commands.ts ->
- * views/editor.ts, which drags the whole view and the Tauri webview module
+ * The six shared dialogs as the commands see them. The functions are the view
+ * module's — they build el() markup, and their copy is owner-vetoable in one
+ * place there — so src/views/editor.ts registers them with the controller at
+ * its own module init (`attachDialogs`), and the commands call the port. A
+ * static import would close the cycle views/editor.ts -> editor-controller.ts
+ * -> commands.ts -> views/editor.ts, which drags the whole view and the Tauri webview module
  * into every consumer of the controller store (its unit tests included) and
- * leaves this file unsafe to enter first. Every caller is an async command, so
- * the dialog still opens before the command awaits anything else.
+ * leaves this file unsafe to enter first. The call starts the dialog
+ * synchronously: a command asks its question before it awaits anything else.
  */
-type EditorDialogs = typeof import("../../views/editor");
-function editorDialogs(): Promise<EditorDialogs> {
-  return import("../../views/editor");
+export interface EditorDialogs {
+  /** The import cap question (SPEC §6): scale the image down to fit, or Cancel the import. */
+  confirmScaleToFit(info: ImageInfo): Promise<boolean>;
+  /** The unsaved-changes question, worded for both Close and opening another image. */
+  confirmDiscard(): Promise<boolean>;
+  /** The clean session's close question when its origin sticker is gone (CMT-291). */
+  confirmCloseOriginGone(): Promise<boolean>;
+  /** A PNG over the size cap: offer WEBP (owner decision 2026-11-21). */
+  confirmWebp(body: readonly string[]): Promise<boolean>;
+  /** Even WEBP is too large: back to the Editor, or give up on the session (owner decision 2026-11-22). */
+  confirmGiveUp(text: string): Promise<boolean>;
+  /** The background removal model's one-time download question (ADR-0006). */
+  confirmModelDownload(sizeBytes: number): Promise<boolean>;
 }
 
 /** The left tools panel's categories (SPEC §6 Layout): one visible at a time. */
@@ -310,6 +321,13 @@ export abstract class EditorCommands {
   declare effects: EffectControlsPort;
   declare nav: EditorNav | null;
 
+  /**
+   * The view's dialogs, through the port it registers at its module init
+   * (./editor-controller's `attachDialogs`). A command that needs one before
+   * that registration fails loudly here instead of skipping the question.
+   */
+  abstract get dialogs(): EditorDialogs;
+
   // The store and the view's registrations (./editor-controller).
   protected abstract command<T>(body: () => T): T;
   protected abstract announce(): void;
@@ -409,7 +427,7 @@ export abstract class EditorCommands {
     info: ImageInfo,
     decode: (scaleToFit: boolean) => Promise<RgbaImage>,
   ): Promise<RgbaImage | null> {
-    if (info.exceedsCap && !(await (await editorDialogs()).confirmScaleToFit(info))) return null;
+    if (info.exceedsCap && !(await this.dialogs.confirmScaleToFit(info))) return null;
     return decode(info.exceedsCap);
   }
 
@@ -593,7 +611,7 @@ export abstract class EditorCommands {
   async closeSession(): Promise<boolean> {
     if (!this.session) return true;
     // An unapplied effect preview alone is not a change (CMT-186): it is dropped.
-    if (this.session.isDirty && !(await (await editorDialogs()).confirmDiscard())) return false;
+    if (this.session.isDirty && !(await this.dialogs.confirmDiscard())) return false;
     // A CLEAN session whose origin sticker is gone (deleted, sent away with
     // Move, or the Library changed) asks before closing throws its last
     // copy away (owner decision 2026-11-23). The save dialog's own lookup
@@ -605,7 +623,7 @@ export abstract class EditorCommands {
     // stickers only), and `origin` stays null there.
     const origin = this.origin;
     if (!this.session.isDirty && origin && originGoneCloseWarning(origin, await originNow(origin))) {
-      if (!(await (await editorDialogs()).confirmCloseOriginGone())) return false;
+      if (!(await this.dialogs.confirmCloseOriginGone())) return false;
     }
     this.endSession();
     return true;
@@ -657,7 +675,7 @@ export abstract class EditorCommands {
     const result = await runSave(format, {
       save: (f) => saveImage(doc, f, target, this.emoji?.forSave(target.kind) ?? ""),
       offerWebp: async (outcome) => {
-        const ok = await (await editorDialogs()).confirmWebp(pngTooLargeText(outcome));
+        const ok = await this.dialogs.confirmWebp(pngTooLargeText(outcome));
         if (ok) setFormat("webp");
         return ok;
       },
@@ -773,7 +791,7 @@ export abstract class EditorCommands {
     // Its limit is the cap Rust held the save to: the constraint set's (or the debug override's).
     // (`submit` sets `exhausted` in a callback, which TypeScript's narrowing cannot see.)
     const tooLarge = exhausted as TooLarge | null;
-    if (tooLarge && (await (await editorDialogs()).confirmGiveUp(exhaustedText(tooLarge.maxKilobytes))) && this.session === current) {
+    if (tooLarge && (await this.dialogs.confirmGiveUp(exhaustedText(tooLarge.maxKilobytes))) && this.session === current) {
       this.endSession();
     }
   }
@@ -1298,7 +1316,7 @@ export abstract class EditorCommands {
   private async ensureBackgroundModel(): Promise<boolean> {
     const status = await backgroundModelStatus();
     if (status.downloaded) return true;
-    if (!(await (await editorDialogs()).confirmModelDownload(status.sizeBytes))) return false;
+    if (!(await this.dialogs.confirmModelDownload(status.sizeBytes))) return false;
     // One report drives both the message line and the disabled Save's tooltip
     // (SPEC §6, §2: a disabled control shows its reason). A tick is its own
     // command: it arrives outside run()'s brackets, so it renders at once and

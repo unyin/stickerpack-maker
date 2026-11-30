@@ -70,6 +70,22 @@ import type { ThumbnailOrigin } from "../shared/thumbnail-origin";
 
 let root: HTMLElement | null = null;
 
+// The commands reach this module's dialogs through the controller's dialogs
+// port, registered here at module init: a static import in the app layer
+// would close views/editor.ts -> editor-controller.ts -> commands.ts ->
+// views/editor.ts, and this module is statically imported by src/shell.tsx,
+// so the port is in place at app boot. Both entry points into the Editor
+// (openFileInEditor, openThumbnailFileInEditor) live below in this same
+// module, so registration always precedes a command that asks a question.
+editorController.attachDialogs({
+  confirmScaleToFit,
+  confirmDiscard,
+  confirmCloseOriginGone,
+  confirmWebp,
+  confirmGiveUp,
+  confirmModelDownload,
+});
+
 /**
  * The Editor view; built once and reused so the session survives tab
  * switches. A lazy builder with no mount side effect: the hook layer below

@@ -28,6 +28,7 @@ import { EffectPreview } from "../view/effect-preview";
 import type { EditorStage } from "../view/stage";
 import {
   EditorCommands,
+  type EditorDialogs,
   type EditorMessage,
   type EditorNav,
   type EffectControlsPort,
@@ -40,7 +41,14 @@ import {
 // The shared vocabulary lives with the commands and is re-exported here, so
 // the view talks to one module.
 export { TOOL_PANEL } from "./commands";
-export type { EditorMessage, EditorNav, EffectControlsPort, RightTab, ToolsPanelTab } from "./commands";
+export type {
+  EditorDialogs,
+  EditorMessage,
+  EditorNav,
+  EffectControlsPort,
+  RightTab,
+  ToolsPanelTab,
+} from "./commands";
 
 /**
  * One Editor session at a time (SPEC §6), as a subscribable store: the
@@ -153,6 +161,8 @@ export class EditorController extends EditorCommands {
   private depth = 0;
   /** What the Editor asks of the app shell: the saved note's links (SPM-10, SPM-12). */
   nav: EditorNav | null = null;
+  /** The view's shared dialogs, null until its module init registers them (attachDialogs). */
+  private dialogsPort: EditorDialogs | null = null;
   /** The session forwarder's unsubscribe, re-taken on every attachStage (step 2). */
   private forwarderUnsub: (() => void) | null = null;
   private readonly startListeners = new Set<() => void>();
@@ -283,6 +293,30 @@ export class EditorController extends EditorCommands {
   /** Register the view's EffectControls island (step 6). Registration only: no notify. */
   attachEffectControls(effects: EffectControlsPort): void {
     this.effects = effects;
+  }
+
+  /**
+   * Register the view's six shared dialogs (the app layer's dialogs port).
+   * src/views/editor.ts does this at its own module init, and it is statically
+   * imported by src/shell.tsx, so the port is in place at app boot — before
+   * any entry point can start a command that asks a question. Registration
+   * only: no notify.
+   */
+  attachDialogs(dialogs: EditorDialogs): void {
+    this.dialogsPort = dialogs;
+  }
+
+  /**
+   * The dialogs port, which must be registered before a command can ask:
+   * reading it unregistered throws by name rather than letting the command
+   * skip the question or fail on a bare undefined call.
+   */
+  get dialogs(): EditorDialogs {
+    const port = this.dialogsPort;
+    if (!port) {
+      throw new Error("Editor dialogs port not registered — src/views/editor.ts must register it at module init");
+    }
+    return port;
   }
 
   /** The view's session-start handler (step 5): it builds the stage the controller then owns. */

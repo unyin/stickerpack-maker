@@ -239,3 +239,26 @@ test("forgetOrigin works with no view built: state changes, one notify", () => {
   editorController.origin = null;
   editorController.libraryGeneration = 0;
 });
+
+// The dialogs port (SPM-47 review): the commands call it instead of a dynamic
+// import of the view. A controller with no view registered must fail loudly by
+// name — never skip the question, never call undefined — and registration is
+// the plain write the other ports get.
+test("dialogs throws by name until the view registers the port, then is that port", () => {
+  const controller = new EditorController();
+  expect(() => controller.dialogs).toThrow(
+    "Editor dialogs port not registered — src/views/editor.ts must register it at module init",
+  );
+  const port = {
+    confirmScaleToFit: async () => true,
+    confirmDiscard: async () => false,
+    confirmCloseOriginGone: async () => false,
+    confirmWebp: async () => true,
+    confirmGiveUp: async () => false,
+    confirmModelDownload: async () => true,
+  };
+  const notifies = counter(controller);
+  controller.attachDialogs(port);
+  expect(notifies()).toBe(0); // registration only
+  expect(controller.dialogs).toBe(port);
+});
