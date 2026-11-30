@@ -175,7 +175,9 @@ export class PackViewStore {
    * (plan.md binding contract #4). The snapshot is the counter, never this
    * object, so every publish re-renders; inside an enclosing command the
    * publish is left to that command's end. The host hears the pack's Title and
-   * busy state here, where `render()` reported them.
+   * busy state here, where `render()` reported them — a notify that does more
+   * than re-render, which is why this one is `publish()` and the controllers'
+   * plain notify is `commit()`.
    */
   private publish(): void {
     if (this.depth > 0) return;
@@ -377,8 +379,9 @@ export class PackViewStore {
   private setDropOver(over: boolean): void {
     // `over` fires on every cursor move: only a change of state is worth a render.
     if (this.dropOver === over) return;
-    this.dropOver = over;
-    this.publish();
+    this.command(() => {
+      this.dropOver = over;
+    });
   }
 
   // ---- Grid ----
@@ -386,15 +389,17 @@ export class PackViewStore {
   /** A click on a tile: replace, toggle or extend the selection (Normal mode only). */
   selectSticker(id: number, mods: ClickModifiers): void {
     if (!selectionActive(this.mode)) return;
-    this.selection = clickSticker(this.selection, this.order(), id, mods);
-    this.publish();
+    this.command(() => {
+      this.selection = clickSticker(this.selection, this.order(), id, mods);
+    });
   }
 
   /** A click on the thumbnail slot: selected on its own (Normal mode only). */
   selectThumbnail(): void {
     if (!selectionActive(this.mode)) return;
-    this.selection = clickThumbnail();
-    this.publish();
+    this.command(() => {
+      this.selection = clickThumbnail();
+    });
   }
 
   /** A sticker was dropped on a new place: store the order, then say what moved. */
@@ -867,7 +872,7 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
           disabled={store.busy}
           onClick={() => store.revealFolder()}
         >
-          {"Open in explorer"}
+          Open in explorer
           <Icon name="external" />
         </button>
         <button
