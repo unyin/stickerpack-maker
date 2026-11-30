@@ -31,9 +31,9 @@ import {
   stickerCountText,
   thumbnailFormat,
 } from "../model/messages";
-import { confirmChoice, openDialog, type DialogHandle } from "../../dialog";
-import { bridgeDialog } from "../../react/bridge";
-import { previewImage, type Previews } from "./previews";
+import { openDialog, type DialogHandle } from "../../dialog";
+import { bridgeDialog, bridgedConfirm } from "../../react/bridge";
+import { PreviewImage, type Previews } from "./previews";
 
 /** `reserve`: keep the width of the other status's label too (the pack header; see reservedLabel). */
 export function statusBadge(status: Pack["status"], reserve = false): HTMLElement {
@@ -288,51 +288,64 @@ export async function createPackDialog(): Promise<Pack | null> {
   return (await handle.result) === "create" ? created : null;
 }
 
-function stickerCard(sticker: StickerView, previews: Previews, large: boolean): HTMLElement {
-  const image = sticker.missing
-    ? el("div", { class: "pm-missing-art" }, "Missing")
-    : previewImage(previews.sticker(sticker.id, sticker.format), `Sticker ${sticker.position}`, "pm-confirm-img");
-  return el(
-    "figure",
-    { class: large ? "pm-confirm-card large" : "pm-confirm-card" },
-    image,
-    el(
-      "figcaption",
-      {},
-      el("span", { class: "pm-pos" }, `#${sticker.position}`),
-      " ",
-      sticker.emojiString === "" ? el("span", { class: "muted" }, "no emoji") : el("span", { class: "pm-emoji" }, sticker.emojiString),
-    ),
+/**
+ * One sticker as a confirmation card: its preview (or the Missing art), its
+ * position and its Emoji String, or "no emoji". `large` is the single-sticker
+ * confirmation, which shows it bigger (`pm-confirm-card large`).
+ */
+function StickerCard({ sticker, previews, large }: { sticker: StickerView; previews: Previews; large: boolean }) {
+  return (
+    <figure className={large ? "pm-confirm-card large" : "pm-confirm-card"}>
+      {sticker.missing ? (
+        <div className="pm-missing-art">Missing</div>
+      ) : (
+        <PreviewImage promise={previews.sticker(sticker.id, sticker.format)} alt={`Sticker ${sticker.position}`} className="pm-confirm-img" />
+      )}
+      <figcaption>
+        <span className="pm-pos">{`#${sticker.position}`}</span>{" "}
+        {sticker.emojiString === "" ? <span className="muted">no emoji</span> : <span className="pm-emoji">{sticker.emojiString}</span>}
+      </figcaption>
+    </figure>
   );
 }
 
 /** Confirm a permanent sticker delete, showing the affected stickers (SPEC §5). */
 export function confirmStickerDelete(stickers: readonly StickerView[], previews: Previews): Promise<boolean> {
   const single = stickers.length === 1;
-  return confirmChoice(
+  return bridgedConfirm(
     single ? `Delete sticker #${stickers[0].position}?` : `Delete ${stickers.length} stickers?`,
-    [
-      el("div", { class: single ? "pm-confirm-one" : "pm-confirm-grid" }, ...stickers.map((s) => stickerCard(s, previews, single))),
-      el(
-        "p",
-        {},
-        single
+    <>
+      <div className={single ? "pm-confirm-one" : "pm-confirm-grid"}>
+        {stickers.map((sticker) => (
+          <StickerCard key={sticker.id} sticker={sticker} previews={previews} large={single} />
+        ))}
+      </div>
+      <p>
+        {single
           ? "The sticker and its file are deleted permanently; the stickers after it move up."
-          : "These stickers and their files are deleted permanently; the pack is renumbered to fill the gaps.",
-      ),
-    ],
+          : "These stickers and their files are deleted permanently; the pack is renumbered to fill the gaps."}
+      </p>
+    </>,
     { actionLabel: single ? "Delete sticker" : `Delete ${stickers.length} stickers`, keepLabel: "Cancel", danger: true },
   );
 }
 
 /** Draft→Live confirmation: "Go Live?" with Go Live / Keep Draft (default). */
 export function confirmGoLive(): Promise<boolean> {
-  return confirmChoice("Go Live?", [el("p", {}, GO_LIVE_CONFIRMATION)], { actionLabel: "Go Live", keepLabel: "Keep Draft" });
+  return bridgedConfirm(
+    "Go Live?",
+    <p>{GO_LIVE_CONFIRMATION}</p>,
+    { actionLabel: "Go Live", keepLabel: "Keep Draft" },
+  );
 }
 
 /** Live→Draft warning: "Revert to Draft?" with Make Draft / Keep Live (default). */
 export function confirmRevertToDraft(): Promise<boolean> {
-  return confirmChoice("Revert to Draft?", [el("p", {}, REVERT_TO_DRAFT_WARNING)], { actionLabel: "Make Draft", keepLabel: "Keep Live" });
+  return bridgedConfirm(
+    "Revert to Draft?",
+    <p>{REVERT_TO_DRAFT_WARNING}</p>,
+    { actionLabel: "Make Draft", keepLabel: "Keep Live" },
+  );
 }
 
 /** What a sticker's Edit button does next (owner decision 2026-11-21). */
@@ -344,12 +357,9 @@ export type EditChoice = "edit" | "replace" | "cancel";
  * choice: focused and primary, and what Esc chooses (SPEC §2 conventions).
  */
 export function editChoiceDialog(position: number): Promise<EditChoice> {
-  return openDialog<EditChoice>(
+  const handle = openDialog<EditChoice>(
     `Edit sticker #${position}?`,
-    [
-      el("p", {}, "Edit opens this sticker in the Editor."),
-      el("p", {}, "Replace puts another image file in this slot, keeping its position and emoji."),
-    ],
+    [],
     [
       { label: "Edit", value: "edit" },
       { label: "Replace…", value: "replace" },
@@ -357,17 +367,27 @@ export function editChoiceDialog(position: number): Promise<EditChoice> {
     ],
     "cancel",
     { defaultChoice: "cancel" },
-  ).result;
+  );
+  bridgeDialog(
+    handle,
+    <>
+      <p>Edit opens this sticker in the Editor.</p>
+      <p>Replace puts another image file in this slot, keeping its position and emoji.</p>
+    </>,
+  );
+  return handle.result;
 }
 
 /** Hard block for a file that is not a valid sticker (SPEC §5 replacement rules). Resolves true to open it in the Editor. */
 export function invalidFileDialog(path: string, reason: string): Promise<boolean> {
-  return confirmChoice(
+  return bridgedConfirm(
     "Not a valid sticker",
-    [
-      el("p", {}, el("strong", {}, fileNameOf(path)), ` ${reason}.`),
-      el("p", { class: "muted" }, `A sticker must be ${STICKER_RULE}. Open it in the Editor to make it one.`),
-    ],
+    <>
+      <p>
+        <strong>{fileNameOf(path)}</strong> {reason}.
+      </p>
+      <p className="muted">{`A sticker must be ${STICKER_RULE}. Open it in the Editor to make it one.`}</p>
+    </>,
     { actionLabel: "Open in editor", keepLabel: "Cancel" },
   );
 }
@@ -384,10 +404,7 @@ export type ThumbnailSource = "new" | "sticker" | "cancel";
 export function thumbnailSourceDialog(hasThumbnail: boolean, canCopySticker: boolean): Promise<ThumbnailSource> {
   const handle = openDialog<ThumbnailSource>(
     hasThumbnail ? "Replace the thumbnail?" : "Create a thumbnail?",
-    [
-      el("p", {}, "A thumbnail is a 100×100 PNG or WEBP image, made in the Editor."),
-      el("p", {}, "Start from a new image, or copy one of this pack's stickers and adjust it."),
-    ],
+    [],
     [
       { label: "From a new image…", value: "new" },
       { label: "From a copy of a sticker…", value: "sticker" },
@@ -395,6 +412,13 @@ export function thumbnailSourceDialog(hasThumbnail: boolean, canCopySticker: boo
     ],
     "cancel",
     { defaultChoice: "cancel" },
+  );
+  bridgeDialog(
+    handle,
+    <>
+      <p>A thumbnail is a 100×100 PNG or WEBP image, made in the Editor.</p>
+      <p>Start from a new image, or copy one of this pack's stickers and adjust it.</p>
+    </>,
   );
   if (!canCopySticker) {
     // The dialog's button spec has no disabled flag, so the button is
@@ -422,16 +446,61 @@ function pickerDimensions(file: FileInfo | null): string {
  * One sticker as the thumbnail picker shows it (owner re-test 2026-11-23):
  * its preview, position number and dimensions (the plain numbers, no unit),
  * no emoji; the sticker's own detail panel is where its Emoji String belongs.
+ * A Missing sticker renders disabled with its reason and cannot be picked.
  */
-function choiceCard(sticker: StickerView, previews: Previews): HTMLElement {
-  const image = sticker.missing
-    ? el("div", { class: "pm-missing-art" }, "Missing")
-    : previewImage(previews.sticker(sticker.id, sticker.format), `Sticker ${sticker.position}`, "pm-confirm-img");
-  return el(
-    "figure",
-    { class: "pm-confirm-card" },
-    image,
-    el("figcaption", {}, el("span", { class: "pm-pos" }, `#${sticker.position}`), " ", el("span", { class: "pm-card-dims" }, pickerDimensions(sticker.file))),
+function ChoiceCard({ sticker, previews, onPick }: { sticker: StickerView; previews: Previews; onPick: () => void }) {
+  const missing = sticker.missing;
+  return (
+    <figure
+      className={missing ? "pm-confirm-card missing" : "pm-confirm-card"}
+      aria-disabled={missing ? "true" : undefined}
+      title={missing ? "The file is not in the pack folder" : undefined}
+      onClick={missing ? undefined : onPick}
+    >
+      {missing ? (
+        <div className="pm-missing-art">Missing</div>
+      ) : (
+        <PreviewImage promise={previews.sticker(sticker.id, sticker.format)} alt={`Sticker ${sticker.position}`} className="pm-confirm-img" />
+      )}
+      <figcaption>
+        <span className="pm-pos">{`#${sticker.position}`}</span>{" "}
+        <span className="pm-card-dims">{pickerDimensions(sticker.file)}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The picker's body: the intro line and the clickable cards; a card picks its sticker and closes the dialog. */
+function StickerChoiceBody({
+  handle,
+  stickers,
+  previews,
+  onPick,
+}: {
+  /** The dialog's handle: a picked card closes it as a pick. */
+  handle: DialogHandle<"pick" | "cancel">;
+  stickers: readonly StickerView[];
+  previews: Previews;
+  /** Remember the picked sticker, for the orchestrator's result. */
+  onPick: (sticker: StickerView) => void;
+}) {
+  return (
+    <>
+      <p>The sticker's image opens in the Editor's Thumbnail mode; saving makes it this pack's thumbnail.</p>
+      <div className="pm-confirm-grid pm-thumb-picker">
+        {stickers.map((sticker) => (
+          <ChoiceCard
+            key={sticker.id}
+            sticker={sticker}
+            previews={previews}
+            onPick={() => {
+              onPick(sticker);
+              handle.close("pick");
+            }}
+          />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -445,47 +514,30 @@ export function stickerChoiceDialog(stickers: readonly StickerView[], previews: 
   let chosen: StickerView | null = null;
   const handle = openDialog<"pick" | "cancel">(
     "Copy which sticker?",
-    [
-      el("p", {}, "The sticker's image opens in the Editor's Thumbnail mode; saving makes it this pack's thumbnail."),
-      el(
-        "div",
-        { class: "pm-confirm-grid pm-thumb-picker" },
-        ...stickers.map((sticker) => {
-          const card = choiceCard(sticker, previews);
-          if (sticker.missing) {
-            card.classList.add("missing");
-            card.setAttribute("aria-disabled", "true");
-            card.title = "The file is not in the pack folder";
-          } else {
-            card.addEventListener("click", () => {
-              chosen = sticker;
-              handle.close("pick");
-            });
-          }
-          return card;
-        }),
-      ),
-    ],
+    [],
     [{ label: "Cancel", value: "cancel", variant: "primary" }],
     "cancel",
     { defaultChoice: "cancel" },
   );
+  bridgeDialog(handle, <StickerChoiceBody handle={handle} stickers={stickers} previews={previews} onPick={(sticker) => (chosen = sticker)} />);
   return handle.result.then((value) => (value === "pick" ? chosen : null));
 }
 
 /** Confirm a permanent thumbnail delete, showing the thumbnail (SPM-12). */
 export function confirmThumbnailDelete(view: PackView, previews: Previews): Promise<boolean> {
   const name = view.pack.thumbnail;
-  const art =
-    name && view.thumbnailFile && !view.thumbnailMissing
-      ? previewImage(previews.thumbnailOf(view.pack.id, thumbnailFormat(name)), "Thumbnail", "pm-detail-img")
-      : el("div", { class: "pm-missing-art large" }, "File Missing");
-  return confirmChoice(
+  return bridgedConfirm(
     "Delete thumbnail?",
-    [
-      el("div", { class: "pm-confirm-one" }, art),
-      el("p", {}, "The thumbnail and its file are deleted permanently. The pack's stickers are kept."),
-    ],
+    <>
+      <div className="pm-confirm-one">
+        {name && view.thumbnailFile && !view.thumbnailMissing ? (
+          <PreviewImage promise={previews.thumbnailOf(view.pack.id, thumbnailFormat(name))} alt="Thumbnail" className="pm-detail-img" />
+        ) : (
+          <div className="pm-missing-art large">File Missing</div>
+        )}
+      </div>
+      <p>The thumbnail and its file are deleted permanently. The pack's stickers are kept.</p>
+    </>,
     { actionLabel: "Delete thumbnail", keepLabel: "Cancel", danger: true },
   );
 }
@@ -604,14 +656,15 @@ export async function sendDialog(currentPackId: number, stickers: readonly Stick
   report: SendReport;
   text: string;
 } | null> {
-  const message = el("div", { class: "message", role: "alert" });
-  const moveBox = el("input", { type: "checkbox" }) as HTMLInputElement;
+  // The body's message line and Move checkbox are React's nodes, read and
+  // written through their refs: React renders the line with no children, so the
+  // picker's and send()'s own text writes below own it.
+  const message = createRef<HTMLDivElement>();
+  const moveBox = createRef<HTMLInputElement>();
   let handle: DialogHandle<"send" | "cancel"> | null = null;
-  const picker = packPicker({
-    message,
-    excludeId: currentPackId,
-    onChange: () => syncSend(),
-  });
+  // Built below, once the body's message line exists; every read here happens
+  // after that assignment (a click, or picker.load's choose).
+  let picker: PackPicker;
   // Disabled controls show their reason (SPEC §2).
   function syncSend(): void {
     const send = handle?.buttons.get("send");
@@ -625,41 +678,63 @@ export async function sendDialog(currentPackId: number, stickers: readonly Stick
     const chosen = picker.selected();
     if (!chosen) return false;
     try {
-      const report = await sendToPack(stickers.map((s) => s.id), chosen.id, moveBox.checked);
+      const report = await sendToPack(stickers.map((s) => s.id), chosen.id, moveBox.current!.checked);
       sent = { report, text: sendReportText(report, chosen.title) };
       return true;
     } catch (err) {
-      if (isSendFailure(err)) {
-        message.replaceChildren(
-          el("p", {}, err.message),
-          ...(err.fileErrors.length
-            ? [el("ul", {}, ...err.fileErrors.map((f) => el("li", {}, `${fileNameOf(f.path)}: ${f.reason}`)))]
-            : []),
-        );
-      } else {
-        message.textContent = errorMessage(err);
+      // A send can fail after Esc closed the dialog: React nulls the ref then,
+      // and the line it named is gone with the dialog.
+      const line = message.current;
+      if (line) {
+        if (isSendFailure(err)) {
+          line.replaceChildren(
+            el("p", {}, err.message),
+            ...(err.fileErrors.length
+              ? [el("ul", {}, ...err.fileErrors.map((f) => el("li", {}, `${fileNameOf(f.path)}: ${f.reason}`)))]
+              : []),
+          );
+        } else {
+          line.textContent = errorMessage(err);
+        }
       }
       return false;
     }
   };
   handle = openDialog<"send" | "cancel">(
     stickers.length === 1 ? `Send sticker #${stickers[0].position} to pack` : `Send ${stickers.length} stickers to pack`,
-    [
-      ...picker.elements,
-      el("label", { class: "pm-check" }, moveBox, " Delete originals after sending"),
-      el(
-        "p",
-        { class: "muted pm-hint" },
-        "Off: independent copies (Duplicate). On: the originals are deleted after every copy succeeded, and this pack is renumbered (Move). Copies go to the end of the target pack with their emoji.",
-      ),
-      message,
-    ],
+    [],
     [
       { label: "Send", value: "send", variant: "primary", action: send },
       { label: "Cancel", value: "cancel" },
     ],
     "cancel",
   );
+  // The body is React's fragment of its three nodes — the Move label, the hint
+  // and the message line — rendered in the order they had. The picker's two
+  // el() elements are prepended right after, so they still lead the body:
+  // React's fragment never inserts at the container after its first commit.
+  bridgeDialog(
+    handle,
+    <>
+      <label className="pm-check">
+        <input ref={moveBox} type="checkbox" /> Delete originals after sending
+      </label>
+      <p className="muted pm-hint">
+        Off: independent copies (Duplicate). On: the originals are deleted after every copy succeeded, and this pack is
+        renumbered (Move). Copies go to the end of the target pack with their emoji.
+      </p>
+      <div className="message" role="alert" ref={message} />
+    </>,
+  );
+  picker = packPicker({ message: message.current!, excludeId: currentPackId, onChange: () => syncSend() });
+  handle.dialog.querySelector<HTMLElement>(".app-dialog-body")!.prepend(...picker.elements);
+  // The picker's field is the body's first focusable, so `showModal()` used to
+  // land on it — opening its list — when those elements were part of the el()
+  // body. The bridge renders them after the dialog is shown, so the field is
+  // focused here first: the list opens and the default pack closes it again in
+  // `load()`, exactly as before, and the initial-focus rule below finds it
+  // focused already (a second `focus()` fires no event).
+  picker.focus();
   syncSend();
   await picker.load();
   if (initialFocus("send", picker.selected() !== null) === "submit") handle.buttons.get("send")?.focus();
