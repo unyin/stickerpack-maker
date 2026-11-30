@@ -1,0 +1,219 @@
+// The EditorController's store (SPM-47, plan.md contract #4): one notify per
+// command, the synchronous-only depth bracket, the pre-notify effect-basis
+// discard, and the session forwarder's place behind the stage's own listener.
+// Pure state checks: no DOM, no view — the controller is the store the el()
+// view renders from, so its notify counts are what "one synchronous render
+// per command" rests on.
+import { expect, test } from "bun:test";
+import { EditorController, editorController } from "../src/editor/app/editor-controller";
+import { startCanvas, STICKER } from "../src/editor/model/constraints";
+import { addRasterLayer, centeredPlacement, IDENTITY, newDocument, type RgbaImage } from "../src/editor/model/document";
+import { SessionEmoji } from "../src/editor/model/emoji";
+import { EditorSession } from "../src/editor/model/session";
+import { moveWandGesture, startWandGesture } from "../src/editor/model/wand";
+import type { EditorStage } from "../src/editor/view/stage";
+
+function image(width = 4, height = 4): RgbaImage {
+  return { width, height, pixels: new Uint8ClampedArray(width * height * 4) };
+}
+
+/** A controller with a live session, as a session start leaves it. */
+function started(): { controller: EditorController; session: EditorSession } {
+  const controller = new EditorController();
+  const session = new EditorSession(newDocument(image(), "image", startCanvas(STICKER)));
+  controller.session = session;
+  return { controller, session };
+}
+
+/** Counts notifies through the store's own subscribe: the view's path. */
+function counter(controller: EditorController): () => number {
+  let count = 0;
+  controller.subscribe(() => count++);
+  return () => count;
+}
+
+/** The stage's stand-in: attachStage stores it and subscribes the forwarder. */
+function someStage(): EditorStage {
+  return { setTool: () => {} } as unknown as EditorStage;
+}
+
+/** A document edit the forwarder sees: one that really changes the document. */
+function addLayer(session: EditorSession): void {
+  session.apply("Add image as layer", (doc) => addRasterLayer(doc, image(2, 2), "Layer", centeredPlacement(doc, image(2, 2))));
+}
+
+test("setTool notifies once, with its tab write nested inside it", () => {
+  const { controller } = started();
+  const notifies = counter(controller);
+  controller.setTool("rect");
+  expect(notifies()).toBe(1);
+  expect(controller.tool).toBe("rect");
+  expect(controller.leftTab).toBe("select"); // the tool's category
+  expect(controller.leftTabShows).toBe(1); // one write, for the render pass to show
+});
+
+test("a left tab click notifies once and writes the tab", () => {
+  const { controller } = started();
+  const notifies = counter(controller);
+  controller.surfaceLeftTab("paint");
+  expect(notifies()).toBe(1);
+  expect(controller.leftTab).toBe("paint");
+});
+
+test("the T shortcut notifies once and surfaces Text", () => {
+  const { controller } = started();
+  const notifies = counter(controller);
+  controller.surfaceLeftTab("text"); // what the keydown handler's text-tab branch calls
+  expect(notifies()).toBe(1);
+  expect(controller.leftTab).toBe("text");
+});
+
+test("a silent commitEmoji notifies once: the stored string still renders", async () => {
+  const { controller } = started();
+  controller.emoji = new SessionEmoji({ kind: "staged" }, { read: async () => "", write: async () => "" });
+  const notifies = counter(controller);
+  await controller.commitEmoji("🐱");
+  expect(notifies()).toBe(1);
+  expect(controller.emojiDraft).toBe("🐱");
+  expect(controller.message.tone).toBe("error"); // no warning: nothing was said
+});
+
+test("endWand notifies once even when the fill did not change", () => {
+  const { controller } = started();
+  const gesture = moveWandGesture(startWandGesture({ x: 10, y: 10 }, 40), { x: 10, y: 60 }, 1);
+  controller.wand = {
+    layerId: "layer",
+    image: image(),
+    transform: IDENTITY,
+    mode: "replace",
+    base: [],
+    gesture,
+    filled: gesture.tolerance, // the fill already ran at this tolerance: no re-fill follows
+    stepped: undefined,
+    fills: 1,
+  };
+  const notifies = counter(controller);
+  controller.endWand();
+  expect(notifies()).toBe(1);
+  expect(controller.tolerance).toBe(gesture.tolerance);
+  expect(controller.toleranceValue).toBe(gesture.tolerance); // pending for the render pass
+});
+
+test("effectSettingsChanged notifies once: the slider bumps the version", () => {
+  const { controller } = started();
+  const notifies = counter(controller);
+  controller.effectSettingsChanged();
+  expect(notifies()).toBe(1);
+});
+
+test("run() notifies exactly twice: its start and its finally", async () => {
+  const { controller } = started();
+  const notifies = counter(controller);
+  await controller.run(async () => {});
+  expect(notifies()).toBe(2);
+});
+
+test("the bracket is never held across an await: a tab click mid-run notifies at once", async () => {
+  const { controller } = started();
+  const notifies = counter(controller);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const running = controller.run(async () => {
+    await gate;
+  });
+  // The action's synchronous prefix nests inside run()'s start: one notify.
+  expect(notifies()).toBe(1);
+  // A continuation during the await is its own outermost command.
+  controller.surfaceLeftTab("paint");
+  expect(notifies()).toBe(2);
+  release();
+  await running;
+  expect(notifies()).toBe(3); // run()'s finally
+});
+
+test("an editAsync's continuation notifies at once while the edit still runs", async () => {
+  const { controller, session } = started();
+  const notifies = counter(controller);
+  let finish!: (result: null) => void;
+  const work = new Promise<null>((resolve) => {
+    finish = resolve;
+  });
+  const editing = controller.editAsync(session, { doing: "cropping", done: "cropped" }, () => work, () => {});
+  expect(notifies()).toBe(0); // nothing to render while the snapshot is out
+  controller.say("Downloading the model 40%", "note"); // a progress tick, mid-await
+  expect(notifies()).toBe(1);
+  finish(null);
+  await editing;
+  expect(notifies()).toBe(1);
+});
+
+test("a stage-driven session change whose basis discards notifies once, its setTool nested", () => {
+  const { controller, session } = started();
+  controller.attachStage(someStage());
+  controller.setTool("outline"); // bases the tool on the document it sees now
+  expect(controller.basis).not.toBeNull();
+  const notifies = counter(controller);
+  addLayer(session); // the stage's own edit: the session notifies, the forwarder relays it
+  expect(notifies()).toBe(1);
+  expect(controller.tool).toBe("move"); // the discard ran inside that one notify
+  expect(controller.basis).toBeNull();
+});
+
+test("attachStage notifies once outside a command and adds none inside startSession", () => {
+  const { controller } = started();
+  const outside = counter(controller);
+  controller.attachStage(someStage());
+  expect(outside()).toBe(1);
+
+  const fresh = new EditorController();
+  fresh.subscribeSessionStart(() => fresh.attachStage(someStage()));
+  const inside = counter(fresh);
+  fresh.startSession({ image: image(), name: "image" }, STICKER, null, null);
+  expect(inside()).toBe(1); // startSession's own exit, not the registration's
+  expect(fresh.stage).not.toBeNull();
+});
+
+test("attachStage puts the forwarder after the stage's own session listener", () => {
+  const controller = new EditorController();
+  const session = new EditorSession(newDocument(image(), "image", startCanvas(STICKER)));
+  controller.session = session;
+  let forwarderRan = false;
+  let stageSawForwarder: boolean | null = null;
+  // The stage's own listener, as its constructor subscribes it.
+  session.subscribe(() => {
+    stageSawForwarder = forwarderRan;
+  });
+  controller.subscribe(() => {
+    forwarderRan = true;
+  });
+  controller.attachStage(someStage()); // its own notify runs the view listener once
+  forwarderRan = false;
+  stageSawForwarder = null;
+  addLayer(session);
+  expect(stageSawForwarder).toBe(false); // the canvas redrew first
+  expect(forwarderRan).toBe(true);
+  // Re-attaching (a stage rebuild) keeps the forwarder last: unsubscribe +
+  // subscribe moves it to the end of the session's listener set.
+  controller.attachStage(someStage());
+  forwarderRan = false;
+  stageSawForwarder = null;
+  addLayer(session);
+  expect(stageSawForwarder).toBe(false);
+});
+
+// The view's forgetEditorOrigin() is a one-line delegation to this method, so
+// this is the headless path the Settings Library re-point takes: the module
+// singleton is state, and with no view built the notify has no subscriber.
+test("forgetOrigin works with no view built: state changes, one notify", () => {
+  const origin = { stickerId: 1, packId: 2, position: 0, packTitle: "Pack" };
+  editorController.origin = origin;
+  const notifies = counter(editorController);
+  editorController.forgetOrigin();
+  expect(notifies()).toBe(1);
+  expect(editorController.origin).toEqual({ ...origin, otherLibrary: true });
+  expect(editorController.libraryGeneration).toBe(1);
+  editorController.origin = null;
+  editorController.libraryGeneration = 0;
+});
