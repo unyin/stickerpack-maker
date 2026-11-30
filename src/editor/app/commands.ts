@@ -64,6 +64,7 @@ import {
   resizeSideProblem,
   resizeToSide,
   restyledTexts,
+  sameOutline,
   setLayerImage,
   setTextStyle,
   setTextStyles,
@@ -121,7 +122,7 @@ import {
   type WandContribution,
 } from "../model/region";
 import { EditorSession } from "../model/session";
-import { defaultFontFamily, nextStyleAfter, type NextStyle } from "../model/text";
+import { defaultFontFamily, isBlankText, nextStyleAfter, type NextStyle } from "../model/text";
 import type { CanvasTool } from "../model/tools";
 import {
   moveWandGesture,
@@ -291,6 +292,7 @@ export abstract class EditorCommands {
   declare showBox: boolean;
   declare tool: CanvasTool;
   declare overlayLayerId: string | null;
+  declare editStyle: TextStyle | null;
   declare fonts: readonly string[] | null;
   declare fontsProblem: string | null;
   declare nextStyle: NextStyle;
@@ -641,7 +643,11 @@ export abstract class EditorCommands {
       // Back to the default set: the toolbar's labels and rules read it.
       this.constraints = STICKER;
       // The text overlay is the view's (SPM-47): its handler closes it here,
-      // where today's close() ran, before the stage goes.
+      // where today's close() ran, before the stage goes. An open edit goes
+      // with it, pending style and all (SPM-87): that handler closes the
+      // overlay without a commit or a cancel, so the state is cleared here.
+      this.editStyle = null;
+      this.overlayLayerId = null;
       this.emitSessionEnd();
       this.stage?.destroy();
       this.stage = null;
@@ -820,13 +826,104 @@ export abstract class EditorCommands {
    * single pass did. It surfaces Text even though the pointer tool stays Move
    * (SPEC §6 Layout): the panel follows the active editing surface. Closing
    * the overlay puts the tab back wherever the tool actually is
-   * (`panelAfterEdit`, the view's own tab write).
+   * (endTextEdit). The view opens through `beginTextEdit`, which nests this.
    */
   openTextEditing(): void {
     this.command(() => {
       this.setTool("move");
       this.surfaceLeftTab("text");
     });
+  }
+
+  /**
+   * Open a text edit (SPM-87): the layer the overlay edits (null for a new
+   * text) and the PENDING style the edit will commit — the layer's own, or
+   * the next new text's. Selecting the layer and opening the editing surface
+   * (Move + the Text tab) nest in this one command, so the whole open is one
+   * notify and one render, as `openTextEditing` alone was. False, with
+   * nothing written, when there is no session or `id` is no text layer.
+   */
+  beginTextEdit(id: string | null): boolean {
+    const current = this.session;
+    if (!current) return false;
+    const layer = id === null ? null : current.doc.layers.find((l) => l.id === id);
+    if (layer === undefined || (layer !== null && layer.kind !== "text")) return false;
+    this.command(() => {
+      this.overlayLayerId = id;
+      this.editStyle = layer ? textStyleOf(layer) : { ...this.nextStyle, text: "" };
+      if (layer) current.select(layer.id);
+      this.openTextEditing();
+    });
+    return true;
+  }
+
+  /**
+   * End the edit surface without deciding anything (SPM-87): no pending
+   * style, no overlay layer, the edited layer drawn again, and the panel back
+   * on the active tool's category (the panel follows the active editing
+   * surface, SPEC §6 Layout). One command: the commit and the cancel each go
+   * on with their own work.
+   */
+  private endTextEdit(): void {
+    if (this.editStyle === null && this.overlayLayerId === null) return; // no edit open: nothing to end
+    this.command(() => {
+      this.editStyle = null;
+      this.overlayLayerId = null;
+      this.stage?.setEditing(null);
+      this.surfaceLeftTab(TOOL_PANEL[this.tool]);
+    });
+  }
+
+  /**
+   * The typing overlay's commit (Enter, or a committing blur): end the edit
+   * surface and land the text with EVERY style change made during the edit as
+   * ONE undo step (SPM-87, owner decision 2026-11-30) — "Restyle text" for an
+   * existing layer, "Add text" for a new one. The mid-edit changes never
+   * touched the document, so the one step is the whole edit. Blank text
+   * creates or changes nothing, its style changes discarded with it; text and
+   * style both unchanged land no step and no Rust round-trip at all.
+   */
+  commitTextEdit(text: string): void {
+    const current = this.session;
+    const style = this.editStyle;
+    const id = this.overlayLayerId;
+    this.endTextEdit();
+    if (!current || !style || isBlankText(text)) return;
+    if (id === null) {
+      void this.run(() => this.addText({ ...style, text }));
+      return;
+    }
+    const layer = current.doc.layers.find((l) => l.id === id);
+    if (!layer || layer.kind !== "text") return;
+    const patch = this.textPatch(textStyleOf(layer), { ...style, text });
+    if (patch) void this.run(() => this.restyleLayers([id], patch));
+  }
+
+  /**
+   * The typing overlay's Esc: end the edit surface and write nothing
+   * (SPM-87). The mid-edit style changes go with it — the document never saw
+   * them — while the next-text style keeps them (the standing carry-over
+   * rule, SPEC §6).
+   */
+  cancelTextEdit(): void {
+    this.endTextEdit();
+  }
+
+  /**
+   * The fields `style` changes in `from`, text included, or null when it
+   * changes none (outlines compare by the model's own value rule,
+   * `sameOutline`): what the commit's ONE step carries, and why an unchanged
+   * edit lands no step.
+   */
+  private textPatch(from: TextStyle, style: TextStyle): Partial<TextStyle> | null {
+    // A writable copy of TextStyle's own fields: the style's are readonly.
+    const patch: { text?: string; fontFamily?: string; fontSize?: number; color?: string; outline?: OutlineStyle | null } = {};
+    if (style.text !== from.text) patch.text = style.text;
+    if (style.fontFamily !== from.fontFamily) patch.fontFamily = style.fontFamily;
+    if (style.fontSize !== from.fontSize) patch.fontSize = style.fontSize;
+    if (style.color !== from.color) patch.color = style.color;
+    if (!sameOutline(from.outline, style.outline)) patch.outline = style.outline;
+    return Object.keys(patch).length > 0 ? patch : null;
   }
 
   /**
@@ -1388,11 +1485,22 @@ export abstract class EditorCommands {
 
   /**
    * A text control changed (SPEC §6): restyle the selected text layers, if
-   * any, and keep the change for the next new text either way.
+   * any, and keep the change for the next new text either way. While a text
+   * edit is open the change goes into the pending edit style instead (SPM-87,
+   * owner decision 2026-11-30): the text being edited restyles live in the
+   * overlay, the document and its history stay untouched — Enter lands the
+   * edit as one step, Esc drops it.
    */
   restyle(patch: Partial<NextStyle>): void {
-    const ids = this.session ? this.session.selectedTexts.map((l) => l.id) : [];
+    const edit = this.editStyle;
     this.nextStyle = nextStyleAfter(this.nextStyle, patch);
+    if (edit) {
+      this.command(() => {
+        this.editStyle = { ...edit, ...patch };
+      });
+      return; // the render pass restyles the open overlay from it
+    }
+    const ids = this.session ? this.session.selectedTexts.map((l) => l.id) : [];
     if (ids.length > 0) void this.run(() => this.restyleLayers(ids, patch));
     else this.announce(); // was refresh(): the new style shows in the controls
   }

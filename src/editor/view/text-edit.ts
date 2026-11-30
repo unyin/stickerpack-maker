@@ -10,13 +10,22 @@
 // The one style the overlay cannot show is the outline (SPM-18): a Rust
 // stroke on the glyph outlines, it appears on the committed canvas render,
 // not while typing — a deliberate omission (SPEC §6), not an oversight.
+//
+// SPM-87: a blur to one of the Text tab's style controls PARKS the edit
+// instead of committing it — the overlay stays open and unfocused while the
+// control restyles the text being edited, and the control hands focus back
+// (refocus) so typing continues. Every other blur commits as before.
 import { overlayFontFamily, type OverlayPlacement } from "./geometry";
 
-export interface TextEditRequest {
-  readonly text: string;
+/** The style fields the overlay can show; the outline is a Rust stroke, committed render only (SPEC §6). */
+export interface OverlayStyle {
   readonly fontFamily: string;
   readonly fontSize: number;
   readonly color: string;
+}
+
+export interface TextEditRequest extends OverlayStyle {
+  readonly text: string;
   /** Line spacing in px at scale 1 (the Rust layout's), or null for CSS `normal`. */
   readonly lineHeight: number | null;
   readonly placement: OverlayPlacement;
@@ -26,12 +35,23 @@ export interface TextEditHandlers {
   /** The edited text (may be blank: the caller decides what that means). */
   commit(text: string): void;
   cancel(): void;
+  /**
+   * True when a blur to `target` parks the edit instead of committing it:
+   * the target is one of the Text tab's style controls (SPM-87).
+   */
+  parks?(target: EventTarget | null): boolean;
 }
 
 export class TextEditOverlay {
   private textarea: HTMLTextAreaElement | null = null;
+  /** The open overlay's commit/cancel decision, so a view-driven commit ends it the same way. */
+  private finish: ((commit: boolean) => void) | null = null;
   /** Marks the open overlay as decided, so removing it (blur) does not commit. */
   private settle: (() => void) | null = null;
+  /** True while the open overlay lost focus to a Text-tab style control (SPM-87). */
+  private parked = false;
+  /** The style the open overlay shows now: the live-restyle guard. */
+  private shownStyle: OverlayStyle | null = null;
 
   /**
    * `onWheel` gets the wheel events that land on the open overlay: it sits
@@ -45,6 +65,16 @@ export class TextEditOverlay {
 
   get isOpen(): boolean {
     return this.textarea !== null;
+  }
+
+  /** True when the open overlay lost focus to a Text-tab style control (SPM-87). */
+  get isParked(): boolean {
+    return this.parked;
+  }
+
+  /** True when `target` is the open overlay's own textarea: a press there is typing, not a click elsewhere. */
+  owns(target: EventTarget | null): boolean {
+    return this.textarea !== null && target === this.textarea;
   }
 
   /** Open the overlay (closing any open one without a decision) and focus it. */
@@ -71,6 +101,7 @@ export class TextEditOverlay {
       if (commit) handlers.commit(text);
       else handlers.cancel();
     };
+    this.finish = finish;
     this.settle = () => (done = true);
     area.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
@@ -81,7 +112,17 @@ export class TextEditOverlay {
         finish(true);
       }
     });
-    area.addEventListener("blur", () => finish(true));
+    area.addEventListener("blur", (e) => {
+      // A blur to a Text-tab style control parks the edit (SPM-87): the
+      // overlay stays open and unfocused while the control restyles the text
+      // being edited. Any other blur commits, as it always did.
+      if (handlers.parks?.(e.relatedTarget)) {
+        this.parked = true;
+        return;
+      }
+      finish(true);
+    });
+    area.addEventListener("focus", () => (this.parked = false)); // clicking back in resumes typing
     area.addEventListener("input", () => this.fit(area));
     area.addEventListener(
       "wheel",
@@ -93,10 +134,59 @@ export class TextEditOverlay {
     );
     this.host.appendChild(area);
     this.textarea = area;
+    this.shownStyle = { fontFamily: request.fontFamily, fontSize: request.fontSize, color: request.color };
     this.place(request.placement);
     this.fit(area);
     area.focus();
     area.select();
+  }
+
+  /** Commit the open edit as the blur would (SPM-87): a press outside the overlay, or a style control handing focus outside its cluster, ends it. */
+  commitOpen(): void {
+    this.finish?.(true);
+  }
+
+  /** Cancel the open edit as Esc does (SPM-87): a parked edit's Esc path, which no key inside the textarea owns. */
+  cancelOpen(): void {
+    this.finish?.(false);
+  }
+
+  /**
+   * Hand focus back to the open textarea after a style control restyled the
+   * text being edited (SPM-87), with the caret where it was — not a fresh
+   * selection — so typing continues.
+   */
+  refocus(): void {
+    const area = this.textarea;
+    if (!area) return;
+    this.parked = false;
+    area.focus();
+  }
+
+  /**
+   * Restyle the open overlay live, as the text controls change the pending
+   * edit style (SPM-87): family, size and colour, re-fitted when the metrics
+   * change. The style the overlay shows is tracked here (the CSSOM would
+   * re-serialise the colours, so the DOM is no guard), so an unchanged style
+   * costs nothing. The line height falls back to CSS `normal` on a family or
+   * size change, because the new metrics are unknown until Rust renders the
+   * text — the same accepted approximation as a new text's overlay (SPEC §6).
+   * The outline never shows here: it is a Rust stroke on the committed render.
+   */
+  restyle(style: OverlayStyle): void {
+    const area = this.textarea;
+    const shown = this.shownStyle;
+    if (!area || !shown) return;
+    const metrics = shown.fontFamily !== style.fontFamily || shown.fontSize !== style.fontSize;
+    if (!metrics && shown.color === style.color) return;
+    this.shownStyle = { fontFamily: style.fontFamily, fontSize: style.fontSize, color: style.color };
+    Object.assign(area.style, {
+      fontFamily: overlayFontFamily(style.fontFamily),
+      fontSize: `${style.fontSize}px`,
+      color: style.color,
+      ...(metrics ? { lineHeight: "normal" } : {}),
+    });
+    if (metrics) this.fit(area);
   }
 
   /** Move the open overlay, e.g. when the view is panned or zoomed while typing. */
@@ -115,6 +205,9 @@ export class TextEditOverlay {
     const area = this.textarea;
     this.settle?.();
     this.settle = null;
+    this.finish = null;
+    this.parked = false;
+    this.shownStyle = null;
     this.textarea = null;
     area?.remove();
   }

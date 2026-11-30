@@ -16,7 +16,7 @@ import { errorMessage } from "../../ui";
 import { applyEffect } from "../api";
 import { BRUSH_SIZE } from "../model/brush";
 import { STICKER, type ConstraintSet } from "../model/constraints";
-import { layerIndex, layerInput, type ResizeSide } from "../model/document";
+import { layerIndex, layerInput, type ResizeSide, type TextStyle } from "../model/document";
 import { nextEffectBasis, outlineTextPatch, type EffectBasis, type EffectResult } from "../model/effects";
 import { SessionEmoji, type EmojiStore } from "../model/emoji";
 import type { EditorSession } from "../model/session";
@@ -69,7 +69,13 @@ export class EditorController extends EditorCommands {
   // What the left button does on the canvas: move layers, or draw the cut selection.
   tool: CanvasTool = "move";
   // The text layer the open overlay edits (null: new text), to keep it placed as the view moves.
+  // beginTextEdit writes it and commitTextEdit/cancelTextEdit clear it (SPM-87).
   overlayLayerId: string | null = null;
+  // The style the open text edit will commit, null when no edit is open
+  // (SPM-87): a Text-tab control used mid-edit writes here and to nextStyle,
+  // never to the document or its history, so Enter lands the text and every
+  // style change made during the edit as ONE undo step and Esc drops them all.
+  editStyle: TextStyle | null = null;
   // The installed font families, loaded once (null while loading), and why
   // there are none. Never changed after loading.
   fonts: readonly string[] | null = null;

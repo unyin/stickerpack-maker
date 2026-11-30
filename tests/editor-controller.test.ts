@@ -55,7 +55,7 @@ test("setTool notifies once, with its tab write nested inside it", () => {
 test("openTextEditing notifies once for the pair: Move, then the Text tab", () => {
   const { controller } = started();
   const notifies = counter(controller);
-  controller.openTextEditing(); // what the view's editText() calls
+  controller.openTextEditing(); // what beginTextEdit (the view's editText) nests
   expect(notifies()).toBe(1); // setTool and surfaceLeftTab are nested in it
   expect(controller.tool).toBe("move");
   expect(controller.leftTab).toBe("text"); // the editing surface's tab wins the pass

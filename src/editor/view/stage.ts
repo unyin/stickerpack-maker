@@ -542,6 +542,11 @@ export class EditorStage {
     return true;
   }
 
+  /** True while a canvas colour pick runs: the eyedroppers' sampling press, never a click elsewhere (SPM-87). */
+  isPicking(): boolean {
+    return this.pick !== null;
+  }
+
   /** Paint with `handler` while the warp tool is active (SPM-8). */
   onBrush(handler: BrushHandler): void {
     this.brush = handler;

@@ -488,9 +488,10 @@ pass.
   Cut, Apply or a discarded preview — surfaces that tool's category; opening text editing (Add
   text, Edit text, a double-click on a text layer) surfaces Text and the panel goes back to the
   active tool when the edit ends, because the panel follows the active editing surface, not
-  just the pointer tool. Selecting or deselecting layers never switches — text layers
-  included, the owner dropped the auto-switch — and neither do undo/redo, saving, or a view
-  change.
+  just the pointer tool; using the Text tab's five style controls does NOT end an open edit
+  or leave Text (SPM-87, below) — the tab stays while they restyle the text being edited.
+  Selecting or deselecting layers never switches — text layers included, the owner dropped
+  the auto-switch — and neither do undo/redo, saving, or a view change.
 - **Single-key tool shortcuts**, active only while no text field or typing overlay has focus
   (like Delete and Ctrl+Z today): **V** Move, **R** Rectangle, **L** Lasso, **W** Wand,
   **E** Erase, **Shift+E** Restore, **B** Warp, **O** Outline, **G** Glow, **T** activates the
@@ -923,6 +924,25 @@ pass.
     with Delete). While text is typed, every key (Delete, undo/redo, Esc) acts on the text,
     never on the layers. The text box follows the view when it is panned or zoomed while
     typing, and the wheel zooms even with the pointer over the text box.
+  - **The style controls work on the text being typed** (SPM-87, owner decision
+    2026-11-30): while a text is open in the typing overlay — an existing layer or a new
+    one — the font, size, colour, outline colour and outline width controls keep the edit
+    open and restyle the text BEING EDITED, live in the overlay (family, size and colour;
+    the outline still shows on the committed render only, as below), the Text tab staying
+    shown, and focus returns to the overlay afterwards so typing continues. A mid-edit font
+    or size change leaves the overlay's line spacing at the DOM's own (`normal`) until the
+    commit, the new style's Rust metrics being known only then — the same accepted
+    approximation class as the overlay's fonts. For a new
+    text they set its style the same way before its first commit. Enter (or a committing
+    blur, a click on the canvas) then lands the text and every style change made during the
+    edit as ONE undo step; Esc cancels the whole edit, style changes included — the
+    next-text style keeps them, per the carry-over rule below — and a blank commit still
+    creates or changes nothing. Nothing is written to the document or its history while the
+    edit is open, so undo never sees a half-restyled text. A control use that ends without a
+    change — a cancelled colour dialog, re-picking the font already set — leaves the edit
+    PARKED: open, with the overlay unfocused. Esc then cancels the whole edit, and a click
+    outside the style controls and the text box commits it, as a click elsewhere does while
+    typing; a click back into the text box resumes typing.
   - The font list is the system's installed families, shown in a font picker where each
     name is drawn in its own typeface and typing filters the list (names starting with
     the typed text first); arrow keys move, Enter or a click picks, Esc or leaving the
@@ -938,15 +958,18 @@ pass.
     is removed — and a new text starts with none. The width is in the layer's own px like
     the font size, so a resized text layer scales its outline with it, and the outline
     colour applies when a width is set. The font, size, colour and outline controls
-    restyle the selected text layers (one undo step), and every change also sticks for
-    the next new text, so the last font, size, colour and outline used carry over (owner
-    re-test 2026-11-22). Only the property changed carries over; selecting a
-    text layer alone changes nothing, so while one is selected the controls show its style
-    and Add text still uses the next-text style (owner decision 2026-11-22). To set the
-    next text's style without restyling a layer, deselect first (Esc).
+    restyle the selected text layers (one undo step) — unless that layer is open in the
+    typing overlay, where they restyle the PENDING edit instead (SPM-87, above) — and
+    every change also sticks for the next new text, so the last font, size, colour and
+    outline used carry over (owner re-test 2026-11-22). Only the property changed carries
+    over; selecting a text layer alone changes nothing, so while one is selected the
+    controls show its style and Add text still uses the next-text style (owner decision
+    2026-11-22). To set the next text's style without restyling a layer, deselect first
+    (Esc).
     After a committed change on the font list, size field or colour picker, the control
     gives up focus so Ctrl+Z, Delete, Esc and Ctrl+V work at once (typing in the size field
-    is not intercepted).
+    is not intercepted); during an open edit the focus goes back to the overlay instead,
+    so typing continues (SPM-87).
   - Text is laid out and rasterised in Rust (left-aligned lines, the font's own line
     spacing, kerning). Since SPM-20 (owner decision 2026-11-22, superseding the
     2026-11-21 leave-as-is call) a character the chosen font lacks is no longer lost: it
