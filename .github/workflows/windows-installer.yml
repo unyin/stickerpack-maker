@@ -62,13 +62,29 @@ jobs:
           $installer = $found[0]
           $sha256 = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 
-          Write-Host "File:   $($installer.Name)"
-          Write-Host "Size:   $($installer.Length) bytes"
-          Write-Host "SHA256: $sha256"
+          # The version comes off the installer's name, Stickerpack Maker_<version>_x64-setup.exe,
+          # which is the version that was actually built. The version group is full semver, so a
+          # pre-release such as 1.2.0-beta.1 still parses. Throw rather than fall back to a guess:
+          # an unparsed version would upload the installer under the wrong name.
+          if ($installer.Name -match '^Stickerpack Maker_(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)_x64-setup\.exe$') {
+            $version = $Matches[1]
+          } else {
+            throw "Could not read the app version from the installer name '$($installer.Name)'; expected Stickerpack Maker_<version>_x64-setup.exe."
+          }
+
+          $artifactName = "stickerpack-maker-$version-windows-installer"
+
+          Write-Host "File:     $($installer.Name)"
+          Write-Host "Size:     $($installer.Length) bytes"
+          Write-Host "SHA256:   $sha256"
+          Write-Host "Artifact: $artifactName"
 
           # Forward slashes and a repo-relative path: what upload-artifact matches on.
           $installerPath = 'src-tauri/target/release/bundle/nsis/' + $installer.Name
-          "path=$installerPath" | Add-Content -Path $env:GITHUB_OUTPUT -Encoding utf8
+          @(
+            "path=$installerPath"
+            "version=$version"
+          ) | Add-Content -Path $env:GITHUB_OUTPUT -Encoding utf8
 
           # Appended, so this adds a section to the run summary instead of replacing it.
           @(
@@ -83,6 +99,6 @@ jobs:
       - name: Upload the installer
         uses: actions/upload-artifact@v7
         with:
-          name: windows-nsis-installer
+          name: stickerpack-maker-${{ steps.installer.outputs.version }}-windows-installer
           path: ${{ steps.installer.outputs.path }}
           if-no-files-found: error
