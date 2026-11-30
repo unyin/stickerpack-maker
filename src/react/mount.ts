@@ -31,8 +31,9 @@ let shellRoot: Root | null = null;
 
 /**
  * Render `element` as the React view `id` inside `container`. A view already
- * mounted on this container is re-rendered in place (fresh props on a
- * re-boot); otherwise every tracked view is unmounted, the container emptied
+ * mounted on this container is re-rendered in place — the S01 contract's
+ * in-place case, which no current caller reaches (every mount path unmounts
+ * first); otherwise every tracked view is unmounted, the container emptied
  * and a new root rendered inside `flushSync`, so the first paint is complete
  * on return.
  */
