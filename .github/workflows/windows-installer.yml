@@ -1,0 +1,94 @@
+name: Windows installer
+
+# Builds the Windows NSIS installer and uploads it as an artifact. Run it from the
+# Actions tab (Run workflow); docs/RELEASING.md is the release process around it.
+#
+# No icon or licence generation step: src-tauri/icons/ and
+# src-tauri/licenses/THIRD-PARTY-NOTICES.txt are committed, and tauri.conf.json maps
+# them into the bundle. The first build downloads a prebuilt ONNX Runtime (`ort`'s
+# download-binaries), so the job needs the network, which GitHub runners have.
+
+on:
+  workflow_dispatch:
+
+  # TEMPORARY: runs the build on this branch only, so it can be tested before merge.
+  # Remove this push trigger (and this comment) before merging to main.
+  push:
+    branches: [spm-83-windows-ci]
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Build the NSIS installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # setup-bun caches the Bun download and, through the lockfile, the install itself.
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      # Explicit rather than the runner's preinstalled rustup: the Rust version the
+      # installer is built with is then visible here, and the target triple matches the
+      # x64 in the installer's file name.
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      # Caches ~/.cargo and src-tauri/target, which also keeps the ONNX Runtime download
+      # the first build leaves in the target directory.
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install the frontend dependencies
+        run: bun install --frozen-lockfile
+
+      # The version comes from src-tauri/tauri.conf.json, so the installer is named
+      # Stickerpack.Maker_<version>_x64-setup.exe.
+      - name: Build the app and the installer
+        run: bun run tauri build
+
+      - name: Locate the installer and record its SHA256
+        id: installer
+        shell: pwsh
+        run: |
+          $found = @(Get-ChildItem -Path 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
+          if ($found.Count -ne 1) {
+            throw "Expected exactly one NSIS installer under src-tauri/target/release/bundle/nsis/, found $($found.Count)."
+          }
+
+          $installer = $found[0]
+          $sha256 = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+
+          Write-Host "File:   $($installer.Name)"
+          Write-Host "Size:   $($installer.Length) bytes"
+          Write-Host "SHA256: $sha256"
+
+          # Forward slashes and a repo-relative path: what upload-artifact matches on.
+          $installerPath = 'src-tauri/target/release/bundle/nsis/' + $installer.Name
+          "path=$installerPath" | Add-Content -Path $env:GITHUB_OUTPUT -Encoding utf8
+          "sha256=$sha256" | Add-Content -Path $env:GITHUB_OUTPUT -Encoding utf8
+
+          # Appended, so this adds a section to the run summary instead of replacing it.
+          @(
+            '### Windows installer'
+            ''
+            '| File | Size | SHA256 |'
+            '| --- | --- | --- |'
+            "| $($installer.Name) | $($installer.Length) bytes | $sha256 |"
+            ''
+          ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-nsis-installer
+          path: ${{ steps.installer.outputs.path }}
+          if-no-files-found: error
