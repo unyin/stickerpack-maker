@@ -42,12 +42,17 @@ export function statusBadge(status: Pack["status"], reserve = false): HTMLElemen
 }
 
 /**
- * React twin of `statusBadge`, without `reserve`: the plain label. The Pack
- * list's status cell has no neighbour to hold still; the pack header's React
- * badge takes the reserved variant when that view ports.
+ * React twin of `statusBadge`: the plain label, or — in the pack header, where
+ * a neighbour holds still — the reserved variant. The Pack list's status cell
+ * has no neighbour, so it takes the plain one.
  */
-export function StatusBadge({ status }: { status: Pack["status"] }) {
-  return <span className={`pm-badge pm-badge-${status}`}>{statusLabel(status)}</span>;
+export function StatusBadge({ status, reserve = false }: { status: Pack["status"]; reserve?: boolean }) {
+  const label = statusLabel(status);
+  return (
+    <span className={`pm-badge pm-badge-${status}`}>
+      {reserve ? <ReservedLabel shown={label} other={statusLabel(status === "live" ? "draft" : "live")} /> : label}
+    </span>
+  );
 }
 
 /**
@@ -60,6 +65,18 @@ export function StatusBadge({ status }: { status: Pack["status"] }) {
  */
 export function reservedLabel(shown: string, other: string): HTMLElement {
   return el("span", { class: "pm-reserve" }, el("span", {}, shown), el("span", { class: "pm-reserve-twin", "aria-hidden": "true" }, other));
+}
+
+/** React twin of `reservedLabel`: the same markup, for the pack header's badge and status button. */
+export function ReservedLabel({ shown, other }: { shown: string; other: string }) {
+  return (
+    <span className="pm-reserve">
+      <span>{shown}</span>
+      <span className="pm-reserve-twin" aria-hidden="true">
+        {other}
+      </span>
+    </span>
+  );
 }
 
 /**

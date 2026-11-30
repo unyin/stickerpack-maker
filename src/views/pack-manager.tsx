@@ -3,15 +3,23 @@
 // the tab again re-reads the pack list, or the open pack (the Editor may have
 // saved into it), but never re-scans an open pack for Missing files (desync
 // checks run on pack open, Refresh and each show of the Pack list, SPEC §4).
+//
+// The controller below is headless — the list's store, the open pack's store
+// and the shell-facing reports, all holding state no component owns. The one
+// React view mounts from the shell's `mountScreen`, through the phase-2 mount
+// registry, so which of list / open pack shows is controller state here, never
+// a mount. Its commands run from event handlers and `await` continuations —
+// `packManagerShown()` from the navigation handler, after the mount — never
+// from an effect.
 import "../pack-manager/pack-manager.css";
-import { el, errorMessage } from "../ui";
+import { useSyncExternalStore, type ReactElement } from "react";
+import { errorMessage } from "../ui";
 import { packMemory } from "../pack-manager/model/pack-memory";
 import type { StickerOrigin } from "../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../shared/thumbnail-origin";
-import { buildPackView, type PackViewHandle } from "../pack-manager/view/pack-view";
+import { buildPackView, PackViewScreen, type PackViewStore } from "../pack-manager/view/pack-view";
 import { PackList } from "../pack-manager/view/pack-list";
 import { PackListStore } from "../pack-manager/view/pack-list-store";
-import { bridgeInPlace } from "../react/bridge";
 import { changed, NO_PACK_MANAGER, type PackManagerState } from "../pack-manager/model/shell-state";
 
 export interface PackManagerNav {
@@ -21,7 +29,7 @@ export interface PackManagerNav {
   openThumbnailInEditor(path: string, origin: ThumbnailOrigin): void;
 }
 
-let cached: { library: string | null; root: HTMLElement; shown(): void; showList(): void; dispose(): void } | null = null;
+let cached: PackManagerController | null = null;
 
 /**
  * Which pack is open and whether it is busy, for the top bar (SPM-26): the
@@ -75,11 +83,20 @@ export function revealThumbnailOnShow(packId: number): void {
   pendingReveal = { packId, stickerId: null };
 }
 
-export function renderPackManager(library: string | null, nav: PackManagerNav): HTMLElement {
+/** The Pack Manager's one view, for `mountScreen` to mount into the content leaf. */
+export function renderPackManager(library: string | null, nav: PackManagerNav): ReactElement {
   if (cached?.library !== library) forgetPackManager();
-  cached ??= build(library, nav);
-  cached.shown();
-  return cached.root;
+  cached ??= new PackManagerController(library, nav);
+  return <PackManager controller={cached} />;
+}
+
+/**
+ * Run the controller's one show step. The navigation handler calls this after
+ * the mount's render flushed, outside React: from a mount effect it would be a
+ * command driven by an effect, inside a commit (plan.md contracts #1, #4).
+ */
+export function packManagerShown(): void {
+  cached?.shown();
 }
 
 /**
@@ -93,105 +110,141 @@ export function forgetPackManager(): void {
   cached = null;
 }
 
-function build(library: string | null, nav: PackManagerNav): NonNullable<typeof cached> {
-  const root = el("div", { class: "pm" });
-  // The list's state and commands live outside React, owned here, so the list
-  // keeps everything while its section is moved in and out of `.pm` and the
-  // store's commands work whether or not a component is subscribed.
-  const list = new PackListStore();
-  // The list's section, built here (out of React) and moved whole: it stays the
-  // PackList root's container, in place, so React's event delegation and the
-  // store's rendered state survive every show (plan.md binding contract #1/#2).
-  const listSection = el("section", { class: "view pm-list" });
-  const listRoot = bridgeInPlace(listSection, <PackList store={list} onOpen={(id) => void openPack(id)} />);
-  let pack: PackViewHandle | null = null;
-  let openId: number | null = null;
-  let disposed = false;
+/**
+ * The Pack Manager's headless controller: the list's store, the open pack's
+ * store, and the reports the shell listens to. The one React view subscribes
+ * here, so a list <-> pack switch is a render, not a root swap.
+ */
+class PackManagerController {
+  /** The list's state and commands, owned here (S04), so they work whether or not a component is subscribed. */
+  readonly list = new PackListStore();
+  /** The open pack's state and commands, or null while the list shows. */
+  pack: PackViewStore | null = null;
+  private packId: number | null = null;
+  private disposed = false;
   // Whatever the user asked for last (another pack, the list, a reveal in the open pack) supersedes an open still loading.
-  let opening = 0;
+  private opening = 0;
+  private version = 0;
+  private readonly listeners = new Set<() => void>();
 
-  function showList(): void {
-    opening++;
-    pack?.destroy();
-    pack = null;
-    openId = null;
-    packMemory.openPackId = null;
-    publish(NO_PACK_MANAGER);
-    root.replaceChildren(listSection);
-    list.clearMessage(); // each show starts clear; openPack's showError comes after
-    void list.reload();
+  constructor(
+    readonly library: string | null,
+    private readonly nav: PackManagerNav,
+  ) {}
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  readonly getSnapshot = (): number => this.version;
+
+  /** Publish the switch between the list and an open pack; each pack's own changes publish through its store. */
+  private commit(): void {
+    this.version++;
+    for (const listener of this.listeners) listener();
   }
 
-  async function openPack(packId: number): Promise<boolean> {
-    const mine = ++opening;
+  showList(): void {
+    this.opening++;
+    this.pack?.destroy();
+    this.pack = null;
+    this.packId = null;
+    packMemory.openPackId = null;
+    publish(NO_PACK_MANAGER);
+    this.commit();
+    this.list.clearMessage(); // each show starts clear; openPack's showError comes after
+    void this.list.reload();
+  }
+
+  async openPack(packId: number): Promise<boolean> {
+    const mine = ++this.opening;
     try {
-      let handleRef: PackViewHandle | null = null;
+      let handleRef: PackViewStore | null = null;
       let latest = { title: "", busy: false }; // the view's reports, including its first, made before it has a handle
-      const handle = await buildPackView(packId, {
+      const store = await buildPackView(packId, {
         report: (title, busy) => {
           latest = { title, busy };
-          // A report counts only from the handle that is the open pack: never one still opening, a destroyed one, or none open.
-          if (handleRef !== null && handleRef === pack) publish({ open: { id: packId, title }, busy });
+          // A report counts only from the store that is the open pack: never one still opening, a destroyed one, or none open.
+          if (handleRef !== null && handleRef === this.pack) publish({ open: { id: packId, title }, busy });
         },
-        openInEditor: nav.openInEditor,
-        openThumbnailInEditor: nav.openThumbnailInEditor,
+        openInEditor: this.nav.openInEditor,
+        openThumbnailInEditor: this.nav.openThumbnailInEditor,
       });
-      if (disposed || mine !== opening) {
+      if (this.disposed || mine !== this.opening) {
         // This open no longer counts: the Library changed (publishing would put the old Library's pack on the rebuilt shell),
         // or a later click superseded it (the last pack asked for wins).
-        handle.destroy();
+        store.destroy();
         return false;
       }
-      pack?.destroy();
-      pack = handle;
-      handleRef = handle;
-      openId = packId;
+      this.pack?.destroy();
+      this.pack = store;
+      handleRef = store;
+      this.packId = packId;
       packMemory.openPackId = packId; // pack pickers start on it
       publish({ open: { id: packId, title: latest.title }, busy: latest.busy });
-      root.replaceChildren(handle.element);
+      this.commit();
       return true;
     } catch (err) {
-      if (disposed || mine !== opening) return false; // same reason: a failure nobody waits for stays silent
-      showList();
-      list.showError(`Cannot open the pack: ${errorMessage(err)}`);
+      if (this.disposed || mine !== this.opening) return false; // same reason: a failure nobody waits for stays silent
+      this.showList();
+      this.list.showError(`Cannot open the pack: ${errorMessage(err)}`);
       return false;
     }
   }
 
   /** Open pack `packId` unless it is open, then select sticker `stickerId` there (null: the thumbnail slot). */
-  async function showSticker(packId: number, stickerId: number | null): Promise<void> {
-    if (openId === packId && pack) {
-      opening++;
-      pack.reveal(stickerId, false);
-    } else if (await openPack(packId)) pack?.reveal(stickerId, true);
+  private async showSticker(packId: number, stickerId: number | null): Promise<void> {
+    if (this.packId === packId && this.pack) {
+      this.opening++;
+      this.pack.reveal(stickerId, false);
+    } else if (await this.openPack(packId)) this.pack?.reveal(stickerId, true);
   }
 
-  root.replaceChildren(listSection);
-  return {
-    library,
-    root,
-    showList,
-    shown: () => {
-      const reveal = pendingReveal;
-      pendingReveal = null;
-      if (reveal) void showSticker(reveal.packId, reveal.stickerId);
-      // The Editor may have saved into a pack meanwhile (SPM-10).
-      else if (pack) pack.reload();
-      else {
-        list.clearMessage();
-        void list.reload();
-      }
-    },
-    dispose: () => {
-      disposed = true;
-      pack?.destroy();
-      pack = null;
-      openId = null;
-      packMemory.openPackId = null;
-      publish(NO_PACK_MANAGER);
-      // The list's root is this build's to discard (bridgeInPlace), synchronously
-      // and outside React: forgetting the Pack Manager is what ends it.
-      listRoot.unmount();
-    },
-  };
+  /** The one show step: consume the pending reveal, else re-read what shows. */
+  shown(): void {
+    const reveal = pendingReveal;
+    pendingReveal = null;
+    if (reveal) void this.showSticker(reveal.packId, reveal.stickerId);
+    // The Editor may have saved into a pack meanwhile (SPM-10).
+    else if (this.pack) this.pack.reload();
+    else {
+      this.list.clearMessage();
+      void this.list.reload();
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.pack?.destroy();
+    this.pack = null;
+    this.packId = null;
+    packMemory.openPackId = null;
+    publish(NO_PACK_MANAGER);
+  }
+}
+
+/**
+ * The Pack Manager's one view: the pack list, or the open pack. Both are plain
+ * JSX children now, in the same `.pm` element the el() view built; `PackList`
+ * keeps its store prop and renders as before, so no list state moved.
+ */
+function PackManager({ controller }: { controller: PackManagerController }) {
+  // Re-render on every controller change; the snapshot is only the version
+  // counter, so the open pack is read from the controller itself.
+  useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const pack = controller.pack;
+  return (
+    <div className="pm">
+      {pack === null ? (
+        <section className="view pm-list">
+          <PackList store={controller.list} onOpen={(id) => void controller.openPack(id)} />
+        </section>
+      ) : (
+        <PackViewScreen store={pack} />
+      )}
+    </div>
+  );
 }

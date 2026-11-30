@@ -10,6 +10,7 @@ import type { StickerOrigin } from "./shared/sticker-origin";
 import type { ThumbnailOrigin } from "./shared/thumbnail-origin";
 import {
   forgetPackManager,
+  packManagerShown,
   setPackManagerListener,
   packManagerState,
   renderPackManager,
@@ -190,9 +191,11 @@ export function renderShell(
   function mountScreen(view: ViewId): void {
     const content = contentRef.current!;
     if (view === "editor") mountDomView(content, "editor", renderEditor());
-    else if (view === "pack-manager")
-      mountDomView(content, "pack-manager", renderPackManager(state.libraryPath, { openInEditor, openThumbnailInEditor }));
-    else mountView(content, "settings", <SettingsView state={state} onLibraryChanged={onLibraryChanged} />);
+    else if (view === "pack-manager") {
+      mountView(content, "pack-manager", renderPackManager(state.libraryPath, { openInEditor, openThumbnailInEditor }));
+      // After the flushSync render: the show step is a command from here, never from an effect.
+      packManagerShown();
+    } else mountView(content, "settings", <SettingsView state={state} onLibraryChanged={onLibraryChanged} />);
   }
 
   mountShell(container, <Shell state={state} contentRef={contentRef} mountScreen={mountScreen} />);
