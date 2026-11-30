@@ -124,7 +124,7 @@ export class EditorController extends EditorCommands {
   /**
    * The message row's state (SPEC §6): `say()` writes it, the render pass
    * draws it. `run()` clears the line (and its tone) with `say("")` before an
-   * action, so an error `withMessage` writes always shows in the error tone.
+   * action, so the error `run()`'s catch writes always shows in the error tone.
    */
   message: EditorMessage = { text: "", tone: "error", links: [] };
   /** The active left tool tab: a tab click, `setTool` or text editing writes it. */
