@@ -63,13 +63,15 @@ jobs:
           $sha256 = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 
           # The version comes off the installer's name, Stickerpack Maker_<version>_x64-setup.exe,
-          # which is the version that was actually built. Throw rather than fall back to a guess:
+          # which is the version that was actually built. The version group is full semver, so a
+          # pre-release such as 1.2.0-beta.1 still parses. Throw rather than fall back to a guess:
           # an unparsed version would upload the installer under the wrong name.
-          if ($installer.Name -notmatch '^Stickerpack Maker_(\d+\.\d+\.\d+)_x64-setup\.exe$') {
+          if ($installer.Name -match '^Stickerpack Maker_(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)_x64-setup\.exe$') {
+            $version = $Matches[1]
+          } else {
             throw "Could not read the app version from the installer name '$($installer.Name)'; expected Stickerpack Maker_<version>_x64-setup.exe."
           }
 
-          $version = $Matches[1]
           $artifactName = "stickerpack-maker-$version-windows-installer"
 
           Write-Host "File:     $($installer.Name)"
@@ -82,7 +84,6 @@ jobs:
           @(
             "path=$installerPath"
             "version=$version"
-            "artifact-name=$artifactName"
           ) | Add-Content -Path $env:GITHUB_OUTPUT -Encoding utf8
 
           # Appended, so this adds a section to the run summary instead of replacing it.
@@ -98,6 +99,6 @@ jobs:
       - name: Upload the installer
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.installer.outputs.artifact-name }}
+          name: stickerpack-maker-${{ steps.installer.outputs.version }}-windows-installer
           path: ${{ steps.installer.outputs.path }}
           if-no-files-found: error
