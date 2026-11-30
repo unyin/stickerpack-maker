@@ -97,6 +97,10 @@ dragged straight out of the app or from the explorer.
 - A **fresh** library + DB can always be created from scratch (first run, or re-point at an
   empty folder). **Reconstructing** metadata (titles, short names, emoji, status, thumbnails)
   from orphaned image files is out of scope for v1.
+- A successful **re-point or fresh-Library creation from Settings** re-boots the app and keeps
+  it on Settings, showing the new path at once. First run and a normal app start still open the
+  Editor, and an unusable Library still starts on Settings with its banner (owner decision
+  2026-11-30).
 - An older Library's database is upgraded to the current schema when the app opens it: the
   migrations it lacks are applied once, in order, in one transaction (owner decision
   2026-11-21; ADR-0007).

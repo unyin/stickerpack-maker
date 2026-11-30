@@ -17,7 +17,7 @@ import {
   revealThumbnailOnShow,
   showPackList,
 } from "./views/pack-manager";
-import { asSentence, backButtonState, BACK_TO_LIST_TITLE, packTabLabel, tabClickAction, type ViewId } from "./shell-model";
+import { asSentence, backButtonState, BACK_TO_LIST_TITLE, packTabLabel, startingScreen, tabClickAction, type ViewId } from "./shell-model";
 import type { PackManagerState } from "./pack-manager/model/shell-state";
 import { resetPackMemory } from "./pack-manager/model/pack-memory";
 import { SettingsView } from "./views/settings";
@@ -27,11 +27,6 @@ const TABS: Array<{ id: ViewId; label: string; icon: IconName }> = [
   { id: "pack-manager", label: "Pack Manager", icon: "layers" },
   { id: "settings", label: "Settings", icon: "cog" },
 ];
-
-/** A broken Library lands the user on Settings; otherwise start in the Editor. */
-function initialScreen(state: AppState): ViewId {
-  return state.libraryStatus === "invalid" ? "settings" : "editor";
-}
 
 // The Pack Manager state as an external store: a thin adapter over
 // setPackManagerListener, which has no unset API. The unsubscribe restores a
@@ -61,14 +56,16 @@ function subscribePackManager(onChange: () => void): () => void {
  */
 function Shell({
   state,
+  startScreen,
   contentRef,
   mountScreen,
 }: {
   state: AppState;
+  startScreen: ViewId;
   contentRef: RefObject<HTMLElement | null>;
   mountScreen: (view: ViewId) => void;
 }) {
-  const [screen, setScreen] = useState<ViewId>(() => initialScreen(state));
+  const [screen, setScreen] = useState<ViewId>(startScreen);
   const pm: PackManagerState = useSyncExternalStore(subscribePackManager, packManagerState);
 
   /**
@@ -165,15 +162,17 @@ function Shell({
 export function renderShell(
   container: HTMLElement,
   state: AppState,
-  onChanged: () => void,
+  onChanged: (preferred?: ViewId) => void,
+  preferred?: ViewId,
 ): void {
   const contentRef = createRef<HTMLElement>();
+  const start = startingScreen(state, preferred ?? null);
 
   const onLibraryChanged = (): void => {
     forgetPackManager(); // a new Library may sit at the same path
     resetPackMemory(); // pack pickers must not start on a pack of the old one
     forgetEditorOrigin(); // nor may a save replace a sticker id of the old one
-    onChanged();
+    onChanged("settings"); // the re-boot stays on Settings, showing the new path
   };
 
   /** Pack Manager -> Editor: the Editor asks about unsaved changes, then switches tabs and opens the file. */
@@ -195,6 +194,6 @@ export function renderShell(
     else mountView(content, "settings", <SettingsView state={state} onLibraryChanged={onLibraryChanged} />);
   }
 
-  mountShell(container, <Shell state={state} contentRef={contentRef} mountScreen={mountScreen} />);
-  mountScreen(initialScreen(state));
+  mountShell(container, <Shell state={state} startScreen={start} contentRef={contentRef} mountScreen={mountScreen} />);
+  mountScreen(start);
 }
