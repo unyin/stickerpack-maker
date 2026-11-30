@@ -420,8 +420,9 @@ export class PackViewStore {
     if (e.key === "Escape") {
       if (escapeAction(this.mode) === "exit-reorder") this.setMode("normal");
       else {
-        this.selection = NO_SELECTION;
-        this.publish();
+        this.command(() => {
+          this.selection = NO_SELECTION;
+        });
       }
     } else if (e.key === "Delete" && selectionActive(this.mode) && (this.selection.ids.length > 0 || (this.selection.thumbnail && this.view.pack.thumbnail))) {
       // The thumbnail slot deletes through its own confirmation (SPM-12); an
@@ -583,8 +584,9 @@ export class PackViewStore {
   reveal(id: number | null, fresh: boolean): void {
     // run() would skip it silently while another action works: say so instead.
     if (this.busy) {
-      this.message = REVEAL_BUSY;
-      this.publish();
+      this.command(() => {
+        this.message = REVEAL_BUSY;
+      });
       return;
     }
     void this.run(async () => {
