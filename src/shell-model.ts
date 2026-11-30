@@ -31,6 +31,12 @@ export function tabClickAction(target: ViewId, screen: ViewId, state: PackManage
   return "show";
 }
 
+/** Ends a message as a sentence, because the banner joins the Library error straight onto a following sentence. */
+export function asSentence(message: string): string {
+  const trimmed = message.trimEnd();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
 /** The top-bar back button: visible only while the Pack Manager shows a pack; disabled while that pack is busy. */
 export function backButtonState(screen: ViewId, state: PackManagerState): { visible: boolean; disabled: boolean } {
   const visible = screen === "pack-manager" && state.open !== null;

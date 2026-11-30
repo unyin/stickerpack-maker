@@ -1,6 +1,6 @@
 // The top bar's pure decisions (SPM-26).
 import { expect, test } from "bun:test";
-import { backButtonState, packTabLabel, tabClickAction } from "../src/shell-model";
+import { asSentence, backButtonState, packTabLabel, tabClickAction } from "../src/shell-model";
 import { changed, NO_PACK_MANAGER, type PackManagerState } from "../src/pack-manager/model/shell-state";
 
 const open: PackManagerState = { open: { id: 7, title: "Cat Moods" }, busy: false };
@@ -59,6 +59,30 @@ test("the back button is not disabled while hidden, even if the pack reports bus
   expect(backButtonState("editor", busy)).toEqual({ visible: false, disabled: false });
   expect(backButtonState("settings", busy)).toEqual({ visible: false, disabled: false });
   expect(backButtonState("pack-manager", { open: null, busy: true })).toEqual({ visible: false, disabled: false });
+});
+
+test("a message with no full stop gets one, so the banner's next sentence starts a sentence", () => {
+  expect(asSentence("E:\\Stickerpack is not an existing folder")).toBe("E:\\Stickerpack is not an existing folder.");
+});
+
+test("a message already ending in a full stop is left alone, never given a second one", () => {
+  expect(
+    asSentence(
+      "E:\\Stickerpack does not contain library.db. Re-pointing expects an intact Library (database included); reconstructing a Library from orphaned files is not supported.",
+    ),
+  ).toBe(
+    "E:\\Stickerpack does not contain library.db. Re-pointing expects an intact Library (database included); reconstructing a Library from orphaned files is not supported.",
+  );
+});
+
+test("a message ending in a question or exclamation mark needs no full stop", () => {
+  expect(asSentence("Was the Library moved?")).toBe("Was the Library moved?");
+  expect(asSentence("That Library is gone!")).toBe("That Library is gone!");
+});
+
+test("trailing whitespace is dropped before the ending is judged", () => {
+  expect(asSentence("E:\\Stickerpack is not an existing folder  \n")).toBe("E:\\Stickerpack is not an existing folder.");
+  expect(asSentence("Not supported. ")).toBe("Not supported.");
 });
 
 test("a published state counts as changed only when the pack, its Title or busy differ", () => {
