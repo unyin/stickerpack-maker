@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { getAppState } from "./api";
 import { applyEmojiStyle } from "./emoji-style";
 import { renderShell } from "./shell";
+import type { ViewId } from "./shell-model";
 import { initTheme } from "./theme";
 import { mountView, unmountShell, unmountViews } from "./react/mount";
 import { FirstRun } from "./views/first-run";
@@ -18,8 +19,12 @@ const root: HTMLElement = rootElement;
  * - unconfigured -> first-run Library chooser
  * - ready        -> app shell (Editor / Pack Manager / Settings)
  * - invalid      -> app shell with a banner, starting on Settings
+ *
+ * The re-boot callback may name a starting screen: a Library change made from
+ * Settings re-boots onto Settings, so the new path shows at once. First-run
+ * Library creation and app start pass none and keep today's starting screen.
  */
-async function boot(): Promise<void> {
+async function boot(preferred?: ViewId): Promise<void> {
   try {
     const state = await getAppState();
     if (state.libraryStatus === "unconfigured") {
@@ -35,7 +40,7 @@ async function boot(): Promise<void> {
       // shown in Settings (applyEmojiStyle never throws).
       await applyEmojiStyle(state.emojiStyle, state.customEmojiFontPath);
       unmountViews();
-      renderShell(root, state, () => void boot());
+      renderShell(root, state, (preferred) => void boot(preferred), preferred);
     }
   } catch (err) {
     unmountViews();

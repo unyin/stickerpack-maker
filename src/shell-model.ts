@@ -1,7 +1,9 @@
-// The top bar's pure decisions (SPEC §5 "Top bar", SPM-26): what the Pack
-// Manager tab says, what clicking it does, and when the back button shows.
+// The shell's pure decisions: the top bar's (SPEC §5 "Top bar", SPM-26) — what
+// the Pack Manager tab says, what clicking it does, and when the back button
+// shows — plus the screen a boot starts on (SPEC §3 "Library", SPM-86).
 // shell.ts wires them to the DOM.
 
+import type { AppState } from "./api";
 import type { OpenPack, PackManagerState } from "./pack-manager/model/shell-state";
 
 export type ViewId = "editor" | "pack-manager" | "settings";
@@ -35,6 +37,11 @@ export function tabClickAction(target: ViewId, screen: ViewId, state: PackManage
 export function asSentence(message: string): string {
   const trimmed = message.trimEnd();
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+/** The shell's starting screen (SPEC §3, SPM-86): a broken Library means Settings, under its banner; a re-boot Settings asked for after a successful re-point or fresh-Library creation stays on Settings; every other boot starts in the Editor. */
+export function startingScreen(state: Pick<AppState, "libraryStatus">, preferred: ViewId | null): ViewId {
+  return state.libraryStatus === "invalid" ? "settings" : (preferred ?? "editor");
 }
 
 /** The top-bar back button: visible only while the Pack Manager shows a pack; disabled while that pack is busy. */

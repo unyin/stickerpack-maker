@@ -1,10 +1,14 @@
-// The top bar's pure decisions (SPM-26).
+// The shell's pure decisions (SPM-26; the starting screen, SPM-86).
 import { expect, test } from "bun:test";
-import { asSentence, backButtonState, packTabLabel, tabClickAction } from "../src/shell-model";
+import type { AppState } from "../src/api";
+import { asSentence, backButtonState, packTabLabel, startingScreen, tabClickAction } from "../src/shell-model";
 import { changed, NO_PACK_MANAGER, type PackManagerState } from "../src/pack-manager/model/shell-state";
 
 const open: PackManagerState = { open: { id: 7, title: "Cat Moods" }, busy: false };
 const busy: PackManagerState = { open: open.open, busy: true };
+
+const ready: Pick<AppState, "libraryStatus"> = { libraryStatus: "ready" };
+const invalid: Pick<AppState, "libraryStatus"> = { libraryStatus: "invalid" };
 
 test("the tab is plain with no pack open, on every screen", () => {
   for (const screen of ["editor", "pack-manager", "settings"] as const) {
@@ -93,4 +97,17 @@ test("a published state counts as changed only when the pack, its Title or busy 
   expect(changed(open, { open: { id: 8, title: "Cat Moods" }, busy: false })).toBe(true);
   expect(changed(open, NO_PACK_MANAGER)).toBe(true);
   expect(changed(NO_PACK_MANAGER, open)).toBe(true);
+});
+
+test("a broken Library starts on Settings, banners and all, whatever the boot was for", () => {
+  expect(startingScreen(invalid, null)).toBe("settings");
+  expect(startingScreen(invalid, "settings")).toBe("settings");
+});
+
+test("a re-boot that names Settings stays on Settings (a Library change from there)", () => {
+  expect(startingScreen(ready, "settings")).toBe("settings");
+});
+
+test("every other boot starts in the Editor: app start and first-run pass no screen", () => {
+  expect(startingScreen(ready, null)).toBe("editor");
 });
