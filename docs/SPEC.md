@@ -485,9 +485,11 @@ pass.
     2026-11-25).
 - **Panel switching** (owner decision 2026-11-25): a tab click shows its category and stays
   there; ANY tool activation — its button, its shortcut, or the automatic return to Move after
-  Cut, Apply or a discarded preview — surfaces that tool's category; opening text editing (Add
-  text, Edit text, a double-click on a text layer) surfaces Text and the panel goes back to the
-  active tool when the edit ends, because the panel follows the active editing surface, not
+  Cut or a discarded preview — surfaces that tool's category; an Outline or Glow **Cancel or
+  Apply** returns to Move but **keeps the Effects tab** (owner decision 2026-11-30), so the
+  next effect starts where the last one ended; opening text editing (Add text, Edit text, a
+  double-click on a text layer) surfaces Text and the panel goes back to the active tool when
+  the edit ends, because the panel follows the active editing surface, not
   just the pointer tool. Selecting or deselecting layers never switches — text layers
   included, the owner dropped the auto-switch — and neither do undo/redo, saving, or a view
   change.

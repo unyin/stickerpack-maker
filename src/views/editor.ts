@@ -227,7 +227,7 @@ function buildEditor(): HTMLElement {
     change: () => controller.effectSettingsChanged(),
     pick: (apply) => controller.stage?.beginColorPick(apply),
     apply: () => void controller.run(() => controller.applyEffectTool()),
-    cancel: () => controller.setTool("move"),
+    cancel: () => controller.setTool("move", "keep-panel"),
   });
   // The island stays the view's; the commands reach it through the port
   // (SPM-47 step 6), so the settings live in one place and no closure holds

@@ -197,10 +197,20 @@ export type ToolsPanelTab = "select" | "paint" | "effects" | "text";
 export type RightTab = "layers" | "actions" | "emoji";
 
 /**
+ * What setTool does with the left panel when the tool changes: surface that
+ * tool's category, or leave the panel where it is (owner decision 2026-11-30,
+ * SPM-88 — an Outline or Glow Cancel or Apply returns to Move and keeps the
+ * Effects tab).
+ */
+export type ToolPanelSwitch = "surface-panel" | "keep-panel";
+
+/**
  * The category a tool surfaces when it is activated — its button, its
- * shortcut, or an automatic return to Move (SPEC §6 Layout, owner decision
- * 2026-11-25). The reverse direction does not exist: a tab click shows its
- * category and never changes the tool.
+ * shortcut, or the automatic return to Move after Cut or a discarded preview
+ * (SPEC §6 Layout, owner decision 2026-11-25). The reverse direction does not
+ * exist: a tab click shows its category and never changes the tool. An
+ * Outline or Glow Cancel or Apply returns to Move without surfacing anything
+ * (owner decision 2026-11-30, SPM-88), so this map is not consulted there.
  */
 export const TOOL_PANEL: Record<CanvasTool, ToolsPanelTab> = {
   move: "select",
@@ -801,16 +811,21 @@ export abstract class EditorCommands {
   /**
    * Choose the canvas tool. EVERY tool activation surfaces its category
    * (SPEC §6 Layout): the buttons and the single-key shortcuts both land
-   * here, and so do the automatic returns to Move after Cut, Apply and a
-   * discarded preview — and a tool whose category already shows re-shows it,
-   * as today's direct tab write did.
+   * here, and so do the automatic returns to Move after Cut and a discarded
+   * preview — and a tool whose category already shows re-shows it, as
+   * today's direct tab write did.
+   *
+   * `panel` is the owner's one exception (2026-11-30, SPM-88): an Outline or
+   * Glow Cancel or Apply returns the tool to Move and KEEPS the left panel
+   * where it is (on Effects), so a second effect starts where the first one
+   * ended. Only those two effect paths pass "keep-panel".
    */
-  setTool(next: CanvasTool): void {
+  setTool(next: CanvasTool, panel: ToolPanelSwitch = "surface-panel"): void {
     this.command(() => {
       this.tool = next;
       this.basis = this.session && effectKindOf(next) ? effectBasis(this.session.doc, this.session.selection) : null;
       this.stage?.setTool(next);
-      this.surfaceLeftTab(TOOL_PANEL[next]);
+      if (panel === "surface-panel") this.surfaceLeftTab(TOOL_PANEL[next]);
     });
   }
 
@@ -1019,7 +1034,8 @@ export abstract class EditorCommands {
    * Apply (CMT-183): bake the previewed effect into the layer's pixels as
    * ONE undo step: the very result the preview shows (or, when the settings
    * just changed, the one being drawn). The Move tool comes back, as after
-   * Cut. Since SPM-18, Outline on a TEXT layer commits a STYLE change
+   * Cut — but the Effects tab stays (owner decision 2026-11-30, SPM-88).
+   * Since SPM-18, Outline on a TEXT layer commits a STYLE change
    * instead: the layer keeps its text and its place, one undo step, no
    * conversion note — only Glow on text still bakes pixels.
    */
@@ -1042,7 +1058,7 @@ export abstract class EditorCommands {
           return await this.outlinedTextRender(patch.layer, patch.outline);
         },
         ({ style, render }) => {
-          this.setTool("move"); // drops the preview first: the styled text replaces it
+          this.setTool("move", "keep-panel"); // drops the preview first: the styled text replaces it
           current.apply("Outline", (d) => setTextStyle(d, req.layerId, style, render));
         },
       );
@@ -1053,7 +1069,7 @@ export abstract class EditorCommands {
       { doing: `drawing the ${kind}`, done: "applied" },
       () => this.preview.result(req),
       (result) => {
-        this.setTool("move"); // drops the preview first: the baked pixels replace it
+        this.setTool("move", "keep-panel"); // drops the preview first: the baked pixels replace it
         current.apply(kind === "glow" ? "Glow" : "Outline", (d) => applyEffectResult(d, req.layerId, result));
         const notice = effectTextNotice(layer, kind);
         if (notice) this.say(notice, "note");

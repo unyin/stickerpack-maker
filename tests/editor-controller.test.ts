@@ -52,6 +52,22 @@ test("setTool notifies once, with its tab write nested inside it", () => {
   expect(controller.leftTabShows).toBe(1); // one write, for the render pass to show
 });
 
+// SPM-88 (owner decision 2026-11-30): an Outline or Glow Cancel or Apply
+// returns to Move and keeps the Effects tab, so the next effect starts where
+// the last one ended. The seam is setTool's own option; the notify shape is
+// today's — one command, no extra tab write.
+test("setTool \"keep-panel\" moves the tool and leaves the left tab where it is", () => {
+  const { controller } = started();
+  controller.setTool("outline"); // its category shows
+  expect(controller.leftTab).toBe("effects");
+  const notifies = counter(controller);
+  controller.setTool("move", "keep-panel"); // what effect Cancel and Apply run
+  expect(notifies()).toBe(1);
+  expect(controller.tool).toBe("move");
+  expect(controller.leftTab).toBe("effects"); // still Effects, not Select
+  expect(controller.leftTabShows).toBe(1); // no write, so no re-show
+});
+
 test("openTextEditing notifies once for the pair: Move, then the Text tab", () => {
   const { controller } = started();
   const notifies = counter(controller);
@@ -180,6 +196,7 @@ test("a stage-driven session change whose basis discards notifies once, its setT
   addLayer(session); // the stage's own edit: the session notifies, the forwarder relays it
   expect(notifies()).toBe(1);
   expect(controller.tool).toBe("move"); // the discard ran inside that one notify
+  expect(controller.leftTab).toBe("select"); // a discard still surfaces Select (SPM-88)
   expect(controller.basis).toBeNull();
 });
 
