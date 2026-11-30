@@ -315,6 +315,15 @@ function buildEditor(): HTMLElement {
   const withinStyleCluster = (target: EventTarget | null): boolean =>
     target instanceof Node && styleCluster.some((control) => control.contains(target));
   /**
+   * True when `target` sits in the label row that owns one of the five
+   * controls (the Size and Outline rows): the label's own default behaviour
+   * focuses its input, which is the cluster's park path, so those presses stay
+   * with the blur/park machinery instead of being swallowed as blank space
+   * (SPM-87, owner decision 2026-11-30).
+   */
+  const withinLabelOfStyleControl = (target: EventTarget | null): boolean =>
+    target instanceof Node && styleCluster.some((control) => control.closest("label")?.contains(target) ?? false);
+  /**
    * The control's focus after a committed style change: back to the open text
    * overlay, so typing continues (SPM-87); with no edit open the control gives
    * up focus, so the editor's shortcuts (Ctrl+Z, Delete, Esc, Ctrl+V) work at
@@ -721,6 +730,14 @@ function buildEditor(): HTMLElement {
     el("div", { class: "editor-tools-body" }, selectSection, paintSection, effectsSection, textSection),
   );
   leftTabs.show("select");
+  /**
+   * True when a press lands anywhere in the Text category's own panel content
+   * — its blank space, labels and padding included (SPM-87, owner decision
+   * 2026-11-30). The two action buttons are excluded: Add text and Edit text
+   * still end an open edit, as a press on any other control does.
+   */
+  const withinTextSection = (target: EventTarget | null): boolean =>
+    target instanceof Node && textSection.contains(target) && !textButton.contains(target) && !editTextButton.contains(target);
 
   // ---- The right tabbed panel (SPEC §6 Layout, SPM-15 D3) ----
   //
@@ -898,18 +915,28 @@ function buildEditor(): HTMLElement {
   // runtime — does by focusing a button on click; the press edge below works
   // whatever the blur reports. Two edges end the parked edit, as today's blur
   // did:
-  //  - a LEFT press anywhere outside the overlay and outside the style
-  //    cluster commits BEFORE the pressed element's own handlers run (the
-  //    capture phase): the canvas, a tool button, a tab, a layer row, the Add
-  //    text button — clicking elsewhere still finishes the edit, and a
-  //    command that follows the press (Add text, a tool) runs on a closed
-  //    edit. The cluster's own presses never commit, and a canvas colour pick
-  //    is not a click elsewhere: the eyedroppers' sample restyles the pending
-  //    style. A press while the overlay still holds focus commits here too,
-  //    which is idempotent with the blur that follows it. Only the primary
-  //    button commits: a middle-button pan or a right-click while typing
-  //    keeps the edit open, as before SPM-87 (SPEC §6: the box follows the
-  //    view while it is panned).
+  //  - a LEFT press anywhere outside the overlay, the style cluster and the
+  //    Text tab's own panel commits BEFORE the pressed element's own handlers
+  //    run (the capture phase): the canvas, a tool button, a tab, another
+  //    category, a layer row, the right panel — clicking elsewhere still
+  //    finishes the edit, and a command that follows the press (a tool) runs
+  //    on a closed edit. The cluster's own presses never commit, and a canvas
+  //    colour pick is not a click elsewhere: the eyedroppers' sample restyles
+  //    the pending style. A press while the overlay still holds focus commits
+  //    here too, which is idempotent with the blur that follows it. Only the
+  //    primary button commits: a middle-button pan or a right-click while
+  //    typing keeps the edit open, as before SPM-87 (SPEC §6: the box follows
+  //    the view while it is panned).
+  //  - a LEFT press INSIDE the Text tab's own panel — its blank space, the
+  //    padding around a row, anything that is neither one of the five style
+  //    controls and their eyedroppers nor the Add text / Edit text buttons —
+  //    ends nothing (owner decision 2026-11-30, SPM-87): the press is
+  //    suppressed in the capture phase with preventDefault, so it never moves
+  //    focus, the textarea never blurs, and typing continues with the caret
+  //    where it was. A label row that owns one of the five controls is the
+  //    exception left to the machinery below: the label focuses its input,
+  //    which is the cluster's park path. The two action buttons commit as
+  //    before — Add text runs on a closed edit and starts a fresh one.
   //  - a style control handing focus to a control OUTSIDE its cluster (a
   //    button, a tab, another input) commits — the keyboard and Tab path.
   //    Focus going back into the overlay's own textarea is the exception, as
@@ -927,6 +954,14 @@ function buildEditor(): HTMLElement {
       if (e.button !== 0) return;
       if (!textOverlay.isOpen || textOverlay.owns(e.target) || withinStyleCluster(e.target)) return;
       if (controller.stage?.isPicking()) return;
+      if (withinTextSection(e.target)) {
+        // The label rows that own one of the five controls are the cluster's
+        // own park path: the press goes through and the label focuses its
+        // input. Every other press here is blank space.
+        if (withinLabelOfStyleControl(e.target)) return;
+        e.preventDefault(); // a blank press in the Text tab keeps the edit open
+        return;
+      }
       textOverlay.commitOpen();
     },
     true,

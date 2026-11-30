@@ -72,9 +72,10 @@ export class EditorController extends EditorCommands {
   // beginTextEdit writes it and commitTextEdit/cancelTextEdit clear it (SPM-87).
   overlayLayerId: string | null = null;
   // The style the open text edit will commit, null when no edit is open
-  // (SPM-87): a Text-tab control used mid-edit writes here and to nextStyle,
-  // never to the document or its history, so Enter lands the text and every
-  // style change made during the edit as ONE undo step and Esc drops them all.
+  // (SPM-87): a Text-tab control used mid-edit writes here, never to the
+  // document, its history or nextStyle, so Enter lands the text and every
+  // style change made during the edit as ONE undo step, carrying that style
+  // into the next-text style, while Esc drops them all.
   editStyle: TextStyle | null = null;
   // The installed font families, loaded once (null while loading), and why
   // there are none. Never changed after loading.
@@ -141,7 +142,11 @@ export class EditorController extends EditorCommands {
    * action, so the error `run()`'s catch writes always shows in the error tone.
    */
   message: EditorMessage = { text: "", tone: "error", links: [] };
-  /** The active left tool tab: a tab click, `setTool` or text editing writes it. */
+  /**
+   * The active left tool tab: a tab click, a non-Move `setTool` (the Move hotkey's
+   * exception included) or text editing writes it — `surfaceLeftTab`'s doc lists the
+   * writers.
+   */
   leftTab: ToolsPanelTab = "select";
   /** The active right panel tab. */
   rightTab: RightTab = "layers";

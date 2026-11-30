@@ -126,10 +126,11 @@ test("beginTextEdit refuses without a session, or for an id that is no text laye
   expect(session.actionTrail()).toEqual(trail);
 });
 
-test("restyle during an open edit writes the pending style only: no document, no undo step, one notify", () => {
+test("restyle during an open edit writes the pending style only: no document, no undo step, no next-text style, one notify", () => {
   const { controller, session, id } = startedWithText();
   controller.beginTextEdit(id);
   const before = session.doc;
+  const next = controller.nextStyle;
   calls.length = 0;
   const notifies = counter(controller);
   controller.restyle({ fontFamily: "Comic Sans MS", fontSize: 80, color: "#0000ff" });
@@ -139,8 +140,8 @@ test("restyle during an open edit writes the pending style only: no document, no
   expect(session.doc).toBe(before);
   expect(session.canUndo).toBe(false);
   expect(controller.editStyle).toEqual({ ...HI, fontFamily: "Comic Sans MS", fontSize: 80, color: "#0000ff" });
-  // The carry-over rule stands: the change also sticks for the next new text.
-  expect(controller.nextStyle).toEqual({ fontFamily: "Comic Sans MS", fontSize: 80, color: "#0000ff", outline: null });
+  // Owner decision 2026-11-30: the next-text style waits for the commit.
+  expect(controller.nextStyle).toBe(next);
 });
 
 test("commitTextEdit lands the text and every mid-edit style change as ONE undo step", async () => {
@@ -151,7 +152,7 @@ test("commitTextEdit lands the text and every mid-edit style change as ONE undo 
   controller.commitTextEdit("bye");
   expect(controller.editStyle).toBeNull(); // the edit surface ends first, one command
   expect(controller.overlayLayerId).toBeNull();
-  expect(controller.leftTab).toBe("select"); // the panel goes back to Move's category
+  expect(controller.leftTab).toBe("text"); // the Move rule: ending an edit leaves the panel on Text
   await settle(controller);
   expect(calls).toEqual(["editor_render_text"]); // one render for the whole edit
   const trail = session.actionTrail();
@@ -165,11 +166,44 @@ test("commitTextEdit lands the text and every mid-edit style change as ONE undo 
     "#ff0000",
     { color: "#000000", width: 3 },
   ]);
+  // A committed non-blank edit carries its style into the next-text style:
+  // the two fields the edit changed, over the next-text style as it was.
+  expect(controller.nextStyle).toEqual({ fontFamily: "", fontSize: 80, color: "#000000", outline: { color: "#000000", width: 3 } });
+});
+
+test("a mid-edit restyle carries into the next-text style only when the edit commits non-blank text", async () => {
+  const { controller, id } = startedWithText();
+  const before = controller.nextStyle;
+  controller.beginTextEdit(id);
+  controller.restyle({ fontFamily: "Impact", fontSize: 96, color: "#00ff00", outline: { color: "#ffffff", width: 2 } });
+  expect(controller.nextStyle).toBe(before); // pending only
+  controller.commitTextEdit("bye");
+  await settle(controller);
+  expect(controller.nextStyle).toEqual({ fontFamily: "Impact", fontSize: 96, color: "#00ff00", outline: { color: "#ffffff", width: 2 } });
+});
+
+test("Esc leaves the next-text style exactly as it was before the edit opened", () => {
+  const { controller, session, id } = startedWithText();
+  controller.nextStyle = { fontFamily: "Impact", fontSize: 72, color: "#00ff00", outline: { color: "#000000", width: 4 } };
+  const next = controller.nextStyle;
+  // An existing layer's edit: the layer is Arial at 50 px, so every field
+  // restyled here would carry over if Esc kept the changes.
+  controller.beginTextEdit(id);
+  controller.restyle({ fontFamily: "Comic Sans MS", fontSize: 20, color: "#0000ff", outline: null });
+  controller.cancelTextEdit();
+  expect(controller.nextStyle).toBe(next);
+  expect(textLayer(session, id).fontSize).toBe(50); // the document never saw it
+  // A new text's edit starts from the next-text style, so it has the same rule.
+  controller.beginTextEdit(null);
+  controller.restyle({ fontSize: 30, outline: { color: "#000000", width: 9 } });
+  controller.cancelTextEdit();
+  expect(controller.nextStyle).toBe(next);
 });
 
 test("a blank commit changes nothing, its mid-edit style changes discarded with it", async () => {
   const { controller, session, id } = startedWithText();
   const before = session.doc;
+  const next = controller.nextStyle;
   controller.beginTextEdit(id);
   controller.restyle({ fontSize: 80 });
   calls.length = 0;
@@ -180,7 +214,7 @@ test("a blank commit changes nothing, its mid-edit style changes discarded with 
   expect(calls).toEqual([]);
   expect(session.doc).toBe(before);
   expect(session.canUndo).toBe(false);
-  expect(controller.nextStyle.fontSize).toBe(80); // the next text still gets the change
+  expect(controller.nextStyle).toBe(next); // a blank commit carries nothing over
 });
 
 test("committing unchanged text and unchanged style lands no step and makes no Rust call", async () => {
@@ -217,11 +251,15 @@ test("a new text commits as ONE Add text step, with the style set during the edi
     null,
   ]);
   expect(session.selection).toEqual([added.id]);
+  // A committed new text's style sticks for the next one, as a committed
+  // restyle does (owner decision 2026-11-30).
+  expect(controller.nextStyle).toEqual({ fontFamily: "Impact", fontSize: 96, color: "#00ff00", outline: null });
 });
 
 test("a blank new text creates no layer", async () => {
   const { controller, session } = startedWithText();
   const before = session.doc;
+  const next = controller.nextStyle;
   controller.beginTextEdit(null);
   controller.restyle({ fontSize: 96 });
   calls.length = 0;
@@ -231,11 +269,13 @@ test("a blank new text creates no layer", async () => {
   expect(calls).toEqual([]);
   expect(session.doc).toBe(before);
   expect(session.canUndo).toBe(false);
+  expect(controller.nextStyle).toBe(next); // nothing committed, nothing carried over
 });
 
-test("cancelTextEdit ends the edit with no document write, keeping the next-text style", () => {
+test("cancelTextEdit ends the edit with no document write and leaves the next-text style as it was", () => {
   const { controller, session, id } = startedWithText();
   const before = session.doc;
+  const next = controller.nextStyle;
   controller.beginTextEdit(id);
   controller.restyle({ color: "#00ff00" });
   const notifies = counter(controller);
@@ -243,10 +283,10 @@ test("cancelTextEdit ends the edit with no document write, keeping the next-text
   expect(notifies()).toBe(1);
   expect(controller.editStyle).toBeNull();
   expect(controller.overlayLayerId).toBeNull();
-  expect(controller.leftTab).toBe("select");
+  expect(controller.leftTab).toBe("text"); // the Move rule: the panel stays where the edit opened it
   expect(session.doc).toBe(before);
   expect(session.canUndo).toBe(false);
-  expect(controller.nextStyle.color).toBe("#00ff00"); // Esc drops the edit, not the carry-over
+  expect(controller.nextStyle).toBe(next); // Esc drops the edit, the abandoned style with it
 });
 
 test("beginTextEdit over an open edit replaces its pending state in one command", () => {
@@ -288,7 +328,7 @@ test("ending an edit twice changes nothing the second time", () => {
   controller.commitTextEdit("bye");
   expect(notifies()).toBe(0);
   expect(controller.leftTabShows).toBe(shows); // one tab write for the one edit, not two
-  expect(controller.leftTab).toBe("select");
+  expect(controller.leftTab).toBe("text");
 });
 
 test("endSession drops an open edit's pending state with the session", () => {
@@ -311,4 +351,29 @@ test("restyle with no edit open is unchanged: the selected text layers restyle a
   expect(trail.labels).toEqual([null, "Restyle text"]);
   expect(textLayer(session, id).color).toBe("#00ff00");
   expect(session.selection).toEqual([id]);
+});
+
+test("ending a text edit leaves the left panel on Text, committed or cancelled (the Move rule)", () => {
+  // Committing: the edit ends on Move, which never surfaces its own tab, so
+  // the panel stays where opening the edit put it (SPEC §6 Layout, SPM-88).
+  const committed = startedWithText();
+  committed.controller.beginTextEdit(committed.id);
+  expect(committed.controller.leftTab).toBe("text");
+  const commitShows = committed.controller.leftTabShows;
+  committed.controller.commitTextEdit("bye");
+  expect(committed.controller.leftTab).toBe("text");
+  expect(committed.controller.leftTabShows).toBe(commitShows); // no tab write at all
+
+  // Cancelling: the same, and a new text's edit too.
+  const cancelled = startedWithText();
+  cancelled.controller.beginTextEdit(cancelled.id);
+  cancelled.controller.cancelTextEdit();
+  expect(cancelled.controller.leftTab).toBe("text");
+  cancelled.controller.beginTextEdit(null);
+  cancelled.controller.cancelTextEdit();
+  expect(cancelled.controller.leftTab).toBe("text");
+
+  // The one Move path that does surface Select still does: Move's shortcut.
+  cancelled.controller.setToolByShortcut("move");
+  expect(cancelled.controller.leftTab).toBe("select");
 });

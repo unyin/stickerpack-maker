@@ -894,10 +894,12 @@ export abstract class EditorCommands {
 
   /**
    * End the edit surface without deciding anything (SPM-87): no pending
-   * style, no overlay layer, the edited layer drawn again, and the panel back
-   * on the active tool's category (the panel follows the active editing
-   * surface, SPEC §6 Layout). One command: the commit and the cancel each go
-   * on with their own work.
+   * style, no overlay layer, the edited layer drawn again. The left panel
+   * stays where it is, on Text, where opening the edit put it: an edit always
+   * ends on Move, and Move never surfaces its own tab (`surfacedTab`, owner
+   * decision 2026-11-30, SPM-88) — the panel follows the active editing
+   * surface, and that surface has just closed (SPEC §6 Layout). One command:
+   * the commit and the cancel each go on with their own work.
    */
   private endTextEdit(): void {
     if (this.editStyle === null && this.overlayLayerId === null) return; // no edit open: nothing to end
@@ -905,7 +907,8 @@ export abstract class EditorCommands {
       this.editStyle = null;
       this.overlayLayerId = null;
       this.stage?.setEditing(null);
-      this.surfaceLeftTab(TOOL_PANEL[this.tool]);
+      const tab = surfacedTab(this.tool);
+      if (tab) this.surfaceLeftTab(tab);
     });
   }
 
@@ -917,6 +920,11 @@ export abstract class EditorCommands {
    * touched the document, so the one step is the whole edit. Blank text
    * creates or changes nothing, its style changes discarded with it; text and
    * style both unchanged land no step and no Rust round-trip at all.
+   *
+   * A committed non-blank edit carries its style changes into the next-text
+   * style, exactly as a restyle of a selected layer does (owner decision
+   * 2026-11-30, SPEC §6): only the fields the edit changed carry over, and
+   * the write rides the commit's own render pass, so it adds no notify.
    */
   commitTextEdit(text: string): void {
     const current = this.session;
@@ -924,40 +932,72 @@ export abstract class EditorCommands {
     const id = this.overlayLayerId;
     this.endTextEdit();
     if (!current || !style || isBlankText(text)) return;
+    const committed: TextStyle = { ...style, text };
     if (id === null) {
-      void this.run(() => this.addText({ ...style, text }));
+      // A new text opened from the next-text style, so that style is the
+      // "before" its changes carry over from.
+      this.carryTextStyle({ ...this.nextStyle, text }, committed);
+      void this.run(() => this.addText(committed));
       return;
     }
     const layer = current.doc.layers.find((l) => l.id === id);
     if (!layer || layer.kind !== "text") return;
-    const patch = this.textPatch(textStyleOf(layer), { ...style, text });
+    // The layer is still the pre-edit document's (mid-edit changes never
+    // reached it), so its own style is the "before" of every change.
+    const from = textStyleOf(layer);
+    this.carryTextStyle(from, committed);
+    const patch = this.textPatch(from, committed);
     if (patch) void this.run(() => this.restyleLayers([id], patch));
   }
 
   /**
    * The typing overlay's Esc: end the edit surface and write nothing
    * (SPM-87). The mid-edit style changes go with it — the document never saw
-   * them — while the next-text style keeps them (the standing carry-over
-   * rule, SPEC §6).
+   * them, and the next-text style is exactly as it was before the edit
+   * opened (owner decision 2026-11-30, SPEC §6), so the next new text does not
+   * inherit the abandoned restyle.
    */
   cancelTextEdit(): void {
     this.endTextEdit();
   }
 
   /**
-   * The fields `style` changes in `from`, text included, or null when it
-   * changes none (outlines compare by the model's own value rule,
-   * `sameOutline`): what the commit's ONE step carries, and why an unchanged
-   * edit lands no step.
+   * Write one committed edit's style changes into the next-text style, as a
+   * restyle of a selected layer writes its own change there (SPEC §6, owner
+   * decision 2026-11-30): only the fields `style` changes in `from` carry
+   * over, so an unchanged field keeps whatever the next text already had.
    */
-  private textPatch(from: TextStyle, style: TextStyle): Partial<TextStyle> | null {
-    // A writable copy of TextStyle's own fields: the style's are readonly.
-    const patch: { text?: string; fontFamily?: string; fontSize?: number; color?: string; outline?: OutlineStyle | null } = {};
-    if (style.text !== from.text) patch.text = style.text;
+  private carryTextStyle(from: TextStyle, style: TextStyle): void {
+    const patch = this.styleChange(from, style);
+    if (patch) this.nextStyle = nextStyleAfter(this.nextStyle, patch);
+  }
+
+  /**
+   * The style fields (font family, size, colour, outline) `style` changes in
+   * `from`, or null when it changes none: the text patch's style-only half.
+   */
+  private styleChange(from: TextStyle, style: TextStyle): Partial<NextStyle> | null {
+    const patch: { fontFamily?: string; fontSize?: number; color?: string; outline?: OutlineStyle | null } = {};
     if (style.fontFamily !== from.fontFamily) patch.fontFamily = style.fontFamily;
     if (style.fontSize !== from.fontSize) patch.fontSize = style.fontSize;
     if (style.color !== from.color) patch.color = style.color;
     if (!sameOutline(from.outline, style.outline)) patch.outline = style.outline;
+    return Object.keys(patch).length > 0 ? patch : null;
+  }
+
+  /**
+   * The fields `style` changes in `from`, text included, or null when it
+   * changes none (outlines compare by the model's own value rule,
+   * `sameOutline`): what the commit's ONE step carries, and why an unchanged
+   * edit lands no step. Its style-only half is `styleChange`, which the
+   * next-text carry-over uses.
+   */
+  private textPatch(from: TextStyle, style: TextStyle): Partial<TextStyle> | null {
+    // A writable copy of TextStyle's own fields: the style's are readonly.
+    const patch: { text?: string; fontFamily?: string; fontSize?: number; color?: string; outline?: OutlineStyle | null } = {
+      ...this.styleChange(from, style),
+    };
+    if (style.text !== from.text) patch.text = style.text;
     return Object.keys(patch).length > 0 ? patch : null;
   }
 
@@ -1524,20 +1564,21 @@ export abstract class EditorCommands {
   /**
    * A text control changed (SPEC §6): restyle the selected text layers, if
    * any, and keep the change for the next new text either way. While a text
-   * edit is open the change goes into the pending edit style instead (SPM-87,
+   * edit is open the change goes into the pending edit style ONLY (SPM-87,
    * owner decision 2026-11-30): the text being edited restyles live in the
-   * overlay, the document and its history stay untouched — Enter lands the
-   * edit as one step, Esc drops it.
+   * overlay, the document and its history stay untouched, and the next-text
+   * style is left alone — the commit carries the edit's style changes into it,
+   * while Esc (and a blank commit) drops them with the edit.
    */
   restyle(patch: Partial<NextStyle>): void {
     const edit = this.editStyle;
-    this.nextStyle = nextStyleAfter(this.nextStyle, patch);
     if (edit) {
       this.command(() => {
         this.editStyle = { ...edit, ...patch };
       });
       return; // the render pass restyles the open overlay from it
     }
+    this.nextStyle = nextStyleAfter(this.nextStyle, patch);
     const ids = this.session ? this.session.selectedTexts.map((l) => l.id) : [];
     if (ids.length > 0) void this.run(() => this.restyleLayers(ids, patch));
     else this.announce(); // was refresh(): the new style shows in the controls

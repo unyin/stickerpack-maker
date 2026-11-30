@@ -938,14 +938,27 @@ pass.
     approximation class as the overlay's fonts. For a new
     text they set its style the same way before its first commit. Enter (or a committing
     blur, a click on the canvas) then lands the text and every style change made during the
-    edit as ONE undo step; Esc cancels the whole edit, style changes included — the
-    next-text style keeps them, per the carry-over rule below — and a blank commit still
-    creates or changes nothing. Nothing is written to the document or its history while the
+    edit as ONE undo step, and the style fields the edit changed also stick for the next
+    text, as a restyle of a selected layer does (below); Esc cancels the whole edit, style
+    changes included, leaving the next-text style exactly as it was before the edit opened,
+    and a blank commit does the same and still creates or changes nothing. Nothing is
+    written to the document or its history while the
     edit is open, so undo never sees a half-restyled text. A control use that ends without a
     change — a cancelled colour dialog, re-picking the font already set — leaves the edit
     PARKED: open, with the overlay unfocused. Esc then cancels the whole edit, and a click
-    outside the style controls and the text box commits it, as a click elsewhere does while
-    typing; a click back into the text box resumes typing.
+    outside the style controls, the text box and the Text tab's own panel commits it (the
+    Text tab's blank space keeps the edit open, next bullet), as a click elsewhere does
+    while typing; a click back into the text box resumes typing.
+  - **Blank space in the Text tab keeps the edit open** (owner decision 2026-11-30): a left
+    press anywhere in the Text category's panel — its blank space, the padding around a
+    row, anything that is neither one of the five style controls and their eyedroppers nor
+    the Add text / Edit text buttons — ends nothing.
+    The text box keeps focus, so typing continues with the caret where it was; the press is
+    swallowed before it can move focus, and no commit fires. A press on one of the five
+    controls (or their eyedroppers), or on the label of the Size and Outline rows, still
+    parks and refocuses as above — the label focuses its own field; a press on the Add
+    text or Edit text buttons, on the canvas, on another category, on a layer row or on the
+    right panel commits as it always did, and Esc still cancels.
   - The font list is the system's installed families, shown in a font picker where each
     name is drawn in its own typeface and typing filters the list (names starting with
     the typed text first); arrow keys move, Enter or a click picks, Esc or leaving the
@@ -963,9 +976,11 @@ pass.
     colour applies when a width is set. The font, size, colour and outline controls
     restyle the selected text layers (one undo step) — unless that layer is open in the
     typing overlay, where they restyle the PENDING edit instead (SPM-87, above) — and
-    every change also sticks for the next new text, so the last font, size, colour and
-    outline used carry over (owner re-test 2026-11-22). Only the property changed carries
-    over; selecting a text layer alone changes nothing, so while one is selected the
+    every committed change also sticks for the next new text, so the last font, size,
+    colour and outline used carry over (owner re-test 2026-11-22), a committed text edit's
+    changes included. A mid-edit change stays pending until that commit; Esc and a blank
+    commit drop it, leaving the next-text style as it was. Only the property changed
+    carries over; selecting a text layer alone changes nothing, so while one is selected the
     controls show its style and Add text still uses the next-text style (owner decision
     2026-11-22). To set the next text's style without restyling a layer, deselect first
     (Esc).
