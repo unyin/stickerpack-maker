@@ -11,11 +11,6 @@ name: Windows installer
 on:
   workflow_dispatch:
 
-  # TEMPORARY: runs the build on this branch only, so it can be tested before merge.
-  # Remove this push trigger (and this comment) before merging to main.
-  push:
-    branches: [spm-83-windows-ci]
-
 permissions:
   contents: read
 
