@@ -18,5 +18,9 @@ export default defineConfig({
   build: {
     target: "es2022",
     outDir: "dist",
+    // Assets ship inside the installer and load from local disk, so
+    // the 500 kB download guard buys nothing here; the React port
+    // grows the bundle past it.
+    chunkSizeWarningLimit: 1000,
   },
 });
