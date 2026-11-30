@@ -63,40 +63,27 @@ function revoke(url: Promise<string | null> | null | undefined): void {
  * What the preview promises settled with, by promise: a React tile reads a
  * settled URL at render instead of through an effect, so a remount over a
  * cached promise paints its image in the first frame, as today's `.then`
- * microtask does before paint. Filled as each promise settles, by whichever
- * tile watched it first — an el() tile's own `.then` (below), or
- * `PreviewImage`'s effect. The `Previews` caches themselves stay as they were.
+ * microtask does before paint. Filled as each promise settles, by the
+ * `PreviewImage` that watched it first. The `Previews` caches themselves stay
+ * as they were.
  */
 const settled = new WeakMap<Promise<string | null>, string | null>();
 
 /** The URL a preview promise settled with, or `undefined` while it is still pending. */
-export function settledPreview(url: Promise<string | null>): string | null | undefined {
+function settledPreview(url: Promise<string | null>): string | null | undefined {
   return settled.get(url);
 }
 
-/** An <img> that fills in once its preview resolves (empty when unreadable). */
-export function previewImage(url: Promise<string | null>, alt: string, className: string): HTMLImageElement {
-  const img = document.createElement("img");
-  img.className = className;
-  img.alt = alt;
-  img.draggable = false;
-  void url.then((u) => {
-    settled.set(url, u);
-    if (u) img.src = u;
-    else img.classList.add("unreadable");
-  });
-  return img;
-}
-
 /**
- * React twin of `previewImage`: the same <img>, `unreadable` on null. A promise
- * that has already settled is read synchronously at render, so a remount never
- * paints a blank tile; only a pending one goes through the effect + setState.
- * A changed `promise` on the same node is derived state, reset during render —
- * the settled URL if the map has it, else today's placeholder (no src, no
- * `unreadable`) while the new one settles, and a superseded promise's late
- * resolution is ignored. So no consumer needs to re-key a tile: a cache drop
- * that hands it a new promise shows the new image, never the old revoked one.
+ * An <img> that fills in once its preview resolves, `unreadable` on null. A
+ * promise that has already settled is read synchronously at render, so a
+ * remount never paints a blank tile; only a pending one goes through the
+ * effect + setState. A changed `promise` on the same node is derived state,
+ * reset during render — the settled URL if the map has it, else today's
+ * placeholder (no src, no `unreadable`) while the new one settles, and a
+ * superseded promise's late resolution is ignored. So no consumer needs to
+ * re-key a tile: a cache drop that hands it a new promise shows the new image,
+ * never the old revoked one.
  */
 export function PreviewImage({
   promise,
