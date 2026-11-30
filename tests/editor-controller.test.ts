@@ -5,7 +5,7 @@
 // view renders from, so its notify counts are what "one synchronous render
 // per command" rests on.
 import { expect, test } from "bun:test";
-import { EditorController, editorController } from "../src/editor/app/editor-controller";
+import { EditorController, editorController, surfacedTab, TOOL_PANEL } from "../src/editor/app/editor-controller";
 import { startCanvas, STICKER } from "../src/editor/model/constraints";
 import { addRasterLayer, centeredPlacement, IDENTITY, newDocument, type RgbaImage } from "../src/editor/model/document";
 import { SessionEmoji } from "../src/editor/model/emoji";
@@ -52,20 +52,66 @@ test("setTool notifies once, with its tab write nested inside it", () => {
   expect(controller.leftTabShows).toBe(1); // one write, for the render pass to show
 });
 
-// SPM-88 (owner decision 2026-11-30): an Outline or Glow Cancel or Apply
-// returns to Move and keeps the Effects tab, so the next effect starts where
-// the last one ended. The seam is setTool's own option; the notify shape is
+// SPM-88 (owner decision 2026-11-30): Move is the one tool that never surfaces
+// its tab. Its button, and every automatic return to Move (Cut, an effect
+// Cancel or Apply, a discarded preview, a text edit ending), leave the left
+// panel where it is; only Move's shortcut surfaces Select. The notify shape is
 // today's — one command, no extra tab write.
-test("setTool \"keep-panel\" moves the tool and leaves the left tab where it is", () => {
+test("setTool(\"move\") moves the tool and leaves the left tab where it is", () => {
   const { controller } = started();
   controller.setTool("outline"); // its category shows
   expect(controller.leftTab).toBe("effects");
   const notifies = counter(controller);
-  controller.setTool("move", "keep-panel"); // what effect Cancel and Apply run
+  controller.setTool("move"); // what effect Cancel and Apply run
   expect(notifies()).toBe(1);
   expect(controller.tool).toBe("move");
   expect(controller.leftTab).toBe("effects"); // still Effects, not Select
   expect(controller.leftTabShows).toBe(1); // no write, so no re-show
+});
+
+test("setTool(\"move\") leaves the Text tab alone too", () => {
+  const { controller } = started();
+  controller.surfaceLeftTab("text");
+  const notifies = counter(controller);
+  controller.setTool("move"); // a text edit ending: the tool is Move then
+  expect(notifies()).toBe(1);
+  expect(controller.tool).toBe("move");
+  expect(controller.leftTab).toBe("text"); // the panel stays where it was
+});
+
+// SPM-88 (owner decision 2026-11-30): the non-Move branch is the whole table —
+// every tool but Move surfaces its category through setTool, and surfacedTab
+// itself is that table for all of them. The keys are the CanvasTool union, so
+// the loop covers every tool the app can select.
+test("setTool surfaces the category of every non-Move tool", () => {
+  const tools = (Object.keys(TOOL_PANEL) as (keyof typeof TOOL_PANEL)[]).filter((tool) => tool !== "move");
+  for (const tool of tools) {
+    expect(surfacedTab(tool)).toBe(TOOL_PANEL[tool]); // the decision, for every tool
+    const { controller } = started();
+    controller.setTool(tool);
+    expect(controller.leftTab).toBe(TOOL_PANEL[tool]); // and what setTool writes
+  }
+});
+
+test("a non-Move hotkey surfaces its category, in its one command", () => {
+  const { controller } = started();
+  controller.surfaceLeftTab("paint"); // the panel starts away from Select
+  const notifies = counter(controller);
+  controller.setToolByShortcut("rect"); // what the keydown handler's tool branch calls
+  expect(notifies()).toBe(1); // setTool and its tab write are nested in it
+  expect(controller.tool).toBe("rect");
+  expect(controller.leftTab).toBe("select");
+});
+
+test("the Move hotkey surfaces Select: the one Move path that writes the tab", () => {
+  const { controller } = started();
+  controller.setTool("outline"); // the panel starts away from Select
+  expect(controller.leftTab).toBe("effects");
+  const notifies = counter(controller);
+  controller.setToolByShortcut("move"); // what the keydown handler's tool branch calls
+  expect(notifies()).toBe(1); // setTool and the tab write are nested in it
+  expect(controller.tool).toBe("move");
+  expect(controller.leftTab).toBe("select");
 });
 
 test("openTextEditing notifies once for the pair: Move, then the Text tab", () => {
@@ -75,7 +121,7 @@ test("openTextEditing notifies once for the pair: Move, then the Text tab", () =
   expect(notifies()).toBe(1); // setTool and surfaceLeftTab are nested in it
   expect(controller.tool).toBe("move");
   expect(controller.leftTab).toBe("text"); // the editing surface's tab wins the pass
-  expect(controller.leftTabShows).toBe(2); // two writes; the one pass shows leftTab once
+  expect(controller.leftTabShows).toBe(1); // Move writes no tab, so only Text is shown
 });
 
 test("a left tab click notifies once and writes the tab", () => {
@@ -196,7 +242,7 @@ test("a stage-driven session change whose basis discards notifies once, its setT
   addLayer(session); // the stage's own edit: the session notifies, the forwarder relays it
   expect(notifies()).toBe(1);
   expect(controller.tool).toBe("move"); // the discard ran inside that one notify
-  expect(controller.leftTab).toBe("select"); // a discard still surfaces Select (SPM-88)
+  expect(controller.leftTab).toBe("effects"); // the discard keeps the outline's tab (SPM-88)
   expect(controller.basis).toBeNull();
 });
 

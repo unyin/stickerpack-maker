@@ -17,7 +17,7 @@
 // command's single notify renders, so no command writes view DOM.
 import "../editor/editor.css";
 import { cancelBackgroundDownload, IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
-import { editorController, TOOL_PANEL, type EditorNav, type ToolsPanelTab } from "../editor/app/editor-controller";
+import { editorController, surfacedTab, type EditorNav, type ToolsPanelTab } from "../editor/app/editor-controller";
 import { backgroundTarget } from "../editor/model/background";
 import { BRUSH_SIZE, brushSizeProblem } from "../editor/model/brush";
 import { readoutStatus, TEXT_FONT_SIZE, TEXT_OUTLINE_WIDTH } from "../editor/model/constraints";
@@ -227,7 +227,7 @@ function buildEditor(): HTMLElement {
     change: () => controller.effectSettingsChanged(),
     pick: (apply) => controller.stage?.beginColorPick(apply),
     apply: () => void controller.run(() => controller.applyEffectTool()),
-    cancel: () => controller.setTool("move", "keep-panel"),
+    cancel: () => controller.setTool("move"),
   });
   // The island stays the view's; the commands reach it through the port
   // (SPM-47 step 6), so the settings live in one place and no closure holds
@@ -868,8 +868,15 @@ function buildEditor(): HTMLElement {
     if (layer && layer.kind !== "text") return;
     const style: TextStyle = layer ? textStyleOf(layer) : { ...controller.nextStyle, text: "" };
     controller.openTextEditing(); // Move, and the Text tab (one command, one render)
-    // Closing the overlay puts the tab back wherever the tool actually is.
-    const panelAfterEdit = (): void => controller.surfaceLeftTab(TOOL_PANEL[controller.tool]);
+    // Closing the overlay leaves the left panel where it is: the tool is Move
+    // then unless a tool button was clicked while the overlay was open (the
+    // blur commits first, then the button's own setTool may already have
+    // changed the tool). Move never surfaces its tab, any other tool still
+    // does (owner decision 2026-11-30, SPM-88).
+    const panelAfterEdit = (): void => {
+      const tab = surfacedTab(controller.tool);
+      if (tab) controller.surfaceLeftTab(tab);
+    };
     if (layer) {
       current.select(layer.id);
       stage.setEditing(layer.id);
@@ -1321,13 +1328,14 @@ function buildEditor(): HTMLElement {
     }
     // The single-key tool shortcuts (SPEC §6 Layout): the table and matcher
     // are src/editor/model/shortcuts.ts; this caller owns the guards above
-    // (no session, overlay open, busy, a text field has focus). Each tool
-    // activation runs the button's own path, so it surfaces its category;
-    // T is the Text category's switch, not a tool.
+    // (no session, overlay open, busy, a text field has focus). Every tool
+    // shortcut surfaces its category, and the hotkey is the ONE Move path that
+    // surfaces Select (owner decision 2026-11-30, SPM-88); T is the Text
+    // category's switch, not a tool.
     const shortcut = shortcutOf(e);
     if (shortcut) {
       if (shortcut === "text-tab") controller.surfaceLeftTab("text");
-      else controller.setTool(shortcut);
+      else controller.setToolByShortcut(shortcut);
       e.preventDefault();
       return;
     }
