@@ -540,17 +540,19 @@ export class PackViewStore {
   }
 
   /**
-   * The detail panel's and the Upload list's save. Not behind the busy guard:
-   * the change event fires on blur, often from the very click that starts
-   * another action, and must never be dropped. The Rust LibraryLock serializes
-   * it with that action.
+   * The detail panel's save. Not behind the busy guard: the change event fires
+   * on blur, often from the very click that starts another action, and must
+   * never be dropped. The Rust LibraryLock serializes it with that action.
+   * Resolves with the stored string (non-emoji stripped), or null when the
+   * save failed (the message line shows the error).
    */
-  private async saveEmoji(sticker: StickerView, emojiString: string): Promise<void> {
+  private async saveEmoji(sticker: StickerView, emojiString: string): Promise<string | null> {
     try {
-      await this.persistEmoji(sticker, emojiString);
+      return await this.persistEmoji(sticker, emojiString);
     } catch (err) {
       this.message = errorMessage(err);
       this.publish();
+      return null;
     }
   }
 

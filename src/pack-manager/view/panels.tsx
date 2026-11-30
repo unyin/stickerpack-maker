@@ -3,6 +3,7 @@
 // detail panel, several the aggregate panel, the thumbnail slot its own.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Icon } from "../../react/Icon";
+import { useMounted } from "../../react/use-mounted";
 import type { PackView, StickerView } from "../api";
 import { emojiCount, emojiWarning, EMOJI_MAX } from "../model/emoji";
 import {
@@ -31,7 +32,8 @@ export interface PanelActions {
   send(stickers: StickerView[]): void;
   reveal(sticker: StickerView): void;
   remove(stickers: StickerView[]): void;
-  saveEmoji(sticker: StickerView, emojiString: string): Promise<void>;
+  /** Save a sticker's Emoji String like the Upload list does; resolves with the stored string (non-emoji stripped), or null when the save failed (the message line shows the error). */
+  saveEmoji(sticker: StickerView, emojiString: string): Promise<string | null>;
   revealThumbnail(): void;
   editThumbnail(): void;
   removeThumbnail(): void;
@@ -98,7 +100,21 @@ export function DetailPanel({ sticker, previews, actions }: { sticker: StickerVi
   // `emoji`: the box's text, so its count and warning follow every keystroke.
   // The box itself is uncontrolled: the handlers write its value, as they did.
   const [emoji, setEmoji] = useState(sticker.emojiString);
-  const boxRef = useEmojiSave((value) => void actions.saveEmoji(sticker, value));
+  // A save can answer after the panel was replaced or unmounted: the box and
+  // its count go with it, so the answer is dropped.
+  const live = useMounted();
+  const boxRef = useEmojiSave((value) => {
+    void actions.saveEmoji(sticker, value).then((stored) => {
+      // A failed save leaves the typed text alone: the message line shows the error.
+      if (stored === null || !live.current) return;
+      const box = boxRef.current;
+      // Typed on since: the text, the count and the warning are the user's now.
+      if (!box || box.value !== value) return;
+      box.value = stored; // stripped to its emoji, as saved
+      setEmoji(stored);
+      fitHeight(); // the shorter text shrinks the grown box back
+    });
+  });
   const warning = emojiWarning(emoji);
 
   // Grow instead of scrolling past 20 emoji: a scrollbar would narrow the box
