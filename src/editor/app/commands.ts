@@ -198,10 +198,10 @@ export type ToolsPanelTab = "select" | "paint" | "effects" | "text";
 export type RightTab = "layers" | "actions" | "emoji";
 
 /**
- * The category a tool surfaces when it is activated — its button, its
- * shortcut, or an automatic return to Move (SPEC §6 Layout, owner decision
- * 2026-11-25). The reverse direction does not exist: a tab click shows its
- * category and never changes the tool.
+ * The category a tool surfaces when it is activated (SPEC §6 Layout). The
+ * reverse direction does not exist: a tab click shows its category and never
+ * changes the tool. Move is the one tool that never surfaces its tab, so its
+ * entry is read only by the keyboard-shortcut path (see `setToolByShortcut`).
  */
 export const TOOL_PANEL: Record<CanvasTool, ToolsPanelTab> = {
   move: "select",
@@ -214,6 +214,19 @@ export const TOOL_PANEL: Record<CanvasTool, ToolsPanelTab> = {
   outline: "effects",
   glow: "effects",
 };
+
+/**
+ * The left tab a tool activation surfaces, or null for none (SPEC §6 Layout,
+ * owner decision 2026-11-30, SPM-88). Move is the one tool that never surfaces
+ * its tab: every other tool surfaces its category when activated, by button or
+ * shortcut, while Move's button and every automatic return to Move (Cut, an
+ * effect Cancel or Apply, a discarded preview, a text edit ending) leave the
+ * left panel where it is. The shortcut path is the one exception, and it reads
+ * TOOL_PANEL.move itself (`setToolByShortcut`).
+ */
+export function surfacedTab(tool: CanvasTool): ToolsPanelTab | null {
+  return tool === "move" ? null : TOOL_PANEL[tool];
+}
 
 /**
  * The message row as state (SPEC §6): the wording, the tone, and the `extra`
@@ -805,18 +818,38 @@ export abstract class EditorCommands {
   // ---- Cut and paste (SPM-9) ----
 
   /**
-   * Choose the canvas tool. EVERY tool activation surfaces its category
-   * (SPEC §6 Layout): the buttons and the single-key shortcuts both land
-   * here, and so do the automatic returns to Move after Cut, Apply and a
-   * discarded preview — and a tool whose category already shows re-shows it,
-   * as today's direct tab write did.
+   * Choose the canvas tool. Every non-Move activation surfaces that tool's
+   * category (SPEC §6 Layout): the buttons land here, and the single-key
+   * shortcuts reach it through `setToolByShortcut`. A tool whose category
+   * already shows re-shows it, as today's direct tab write did.
+   *
+   * Move never surfaces its tab (owner decision 2026-11-30, SPM-88): its
+   * toolbar button, and every automatic return to Move — Cut, an Outline or
+   * Glow Cancel or Apply, a discarded preview, a text edit ending — leave the
+   * left panel where it is. The keyboard-shortcut path (`setToolByShortcut`)
+   * is the only Move path that surfaces Select.
    */
   setTool(next: CanvasTool): void {
     this.command(() => {
       this.tool = next;
       this.basis = this.session && effectKindOf(next) ? effectBasis(this.session.doc, this.session.selection) : null;
       this.stage?.setTool(next);
-      this.surfaceLeftTab(TOOL_PANEL[next]);
+      const tab = surfacedTab(next);
+      if (tab) this.surfaceLeftTab(tab);
+    });
+  }
+
+  /**
+   * The tool shortcuts' path to `setTool` (SPEC §6 Layout): the same change,
+   * plus the one exception to the Move rule — pressing Move's own shortcut (V)
+   * surfaces Select (owner decision 2026-11-30, SPM-88). This is the ONLY Move
+   * path that moves the left panel; `setTool("move")` itself never does. One
+   * command for the pair, so the view renders once (as `openTextEditing`).
+   */
+  setToolByShortcut(next: CanvasTool): void {
+    this.command(() => {
+      this.setTool(next);
+      if (next === "move") this.surfaceLeftTab(TOOL_PANEL.move);
     });
   }
 
@@ -824,9 +857,11 @@ export abstract class EditorCommands {
    * Opening text editing: the pointer tool goes to Move and the Text tab
    * surfaces, in one command — the view renders once for the pair, as today's
    * single pass did. It surfaces Text even though the pointer tool stays Move
-   * (SPEC §6 Layout): the panel follows the active editing surface. Closing
-   * the overlay puts the tab back wherever the tool actually is
-   * (endTextEdit). The view opens through `beginTextEdit`, which nests this.
+   * (SPEC §6 Layout): the panel follows the active editing surface. Move writes
+   * no tab itself, so Text is the pass's one write, and closing the overlay
+   * leaves the panel where it is (`endTextEdit`, which never surfaces Move —
+   * owner decision 2026-11-30, SPM-88). The view opens through `beginTextEdit`,
+   * which nests this.
    */
   openTextEditing(): void {
     this.command(() => {
@@ -928,9 +963,10 @@ export abstract class EditorCommands {
 
   /**
    * Surface one left tools category: a tab click, the T shortcut, `setTool`
-   * and opening text editing all write it. Each write bumps the tab-show
-   * counter, so the render pass runs the set's own show() (and its afterShow
-   * reveal) once per write, never on a pass without one.
+   * (every non-Move tool), the tool shortcuts' Move exception and opening text
+   * editing all write it. Each write bumps the tab-show counter, so the render
+   * pass runs the set's own show() (and its afterShow reveal) once per write,
+   * never on a pass without one.
    */
   surfaceLeftTab(name: ToolsPanelTab): void {
     this.command(() => {
@@ -1116,7 +1152,9 @@ export abstract class EditorCommands {
    * Apply (CMT-183): bake the previewed effect into the layer's pixels as
    * ONE undo step: the very result the preview shows (or, when the settings
    * just changed, the one being drawn). The Move tool comes back, as after
-   * Cut. Since SPM-18, Outline on a TEXT layer commits a STYLE change
+   * Cut, and the left panel stays where it is — Move never surfaces its tab
+   * (owner decision 2026-11-30, SPM-88).
+   * Since SPM-18, Outline on a TEXT layer commits a STYLE change
    * instead: the layer keeps its text and its place, one undo step, no
    * conversion note — only Glow on text still bakes pixels.
    */

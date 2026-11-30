@@ -1425,13 +1425,14 @@ function buildEditor(): HTMLElement {
     }
     // The single-key tool shortcuts (SPEC §6 Layout): the table and matcher
     // are src/editor/model/shortcuts.ts; this caller owns the guards above
-    // (no session, overlay open, busy, a text field has focus). Each tool
-    // activation runs the button's own path, so it surfaces its category;
-    // T is the Text category's switch, not a tool.
+    // (no session, overlay open, busy, a text field has focus). Every tool
+    // shortcut surfaces its category, and the hotkey is the ONE Move path that
+    // surfaces Select (owner decision 2026-11-30, SPM-88); T is the Text
+    // category's switch, not a tool.
     const shortcut = shortcutOf(e);
     if (shortcut) {
       if (shortcut === "text-tab") controller.surfaceLeftTab("text");
-      else controller.setTool(shortcut);
+      else controller.setToolByShortcut(shortcut);
       e.preventDefault();
       return;
     }
