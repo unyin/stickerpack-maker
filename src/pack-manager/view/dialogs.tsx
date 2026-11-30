@@ -1,6 +1,7 @@
 // The Pack Manager's dialogs (SPEC §5): create pack, sticker delete
 // confirmations with previews, Send to pack, and the hard block for files
 // that are not valid stickers.
+import { createRef, useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import { el, errorMessage } from "../../ui";
 import { Combobox } from "../../combobox";
 import { defaultPackId, initialFocus, packMemory } from "../model/pack-memory";
@@ -31,12 +32,22 @@ import {
   thumbnailFormat,
 } from "../model/messages";
 import { confirmChoice, openDialog, type DialogHandle } from "../../dialog";
+import { bridgeDialog } from "../../react/bridge";
 import { previewImage, type Previews } from "./previews";
 
 /** `reserve`: keep the width of the other status's label too (the pack header; see reservedLabel). */
 export function statusBadge(status: Pack["status"], reserve = false): HTMLElement {
   const label = statusLabel(status);
   return el("span", { class: `pm-badge pm-badge-${status}` }, reserve ? reservedLabel(label, statusLabel(status === "live" ? "draft" : "live")) : label);
+}
+
+/**
+ * React twin of `statusBadge`, without `reserve`: the plain label. The Pack
+ * list's status cell has no neighbour to hold still; the pack header's React
+ * badge takes the reserved variant when that view ports.
+ */
+export function StatusBadge({ status }: { status: Pack["status"] }) {
+  return <span className={`pm-badge pm-badge-${status}`}>{statusLabel(status)}</span>;
 }
 
 /**
@@ -109,23 +120,137 @@ export function newPackFields(onEnter: () => void, onChange: () => void = () => 
   return { fields, title, problem, read: () => ({ title: title.value, shortName: edited ? rustTrim(shortName.value) : null }) };
 }
 
+/** What a React `NewPackFields` exposes its orchestrator: the el() twin's `title`, `problem()` and `read()`. */
+export interface NewPackFieldsHandle {
+  /** The Title field, which the create dialog focuses once the body has rendered. */
+  readonly title: HTMLInputElement;
+  /** Why the form cannot be submitted (null = fine). */
+  problem(): string | null;
+  /** The Title and the Short Name to send (null = auto-derive). */
+  read(): { title: string; shortName: string | null };
+}
+
+/**
+ * React twin of `newPackFields` above, for the create dialog's bridged body:
+ * the same fields, hint and rules. `problem()` and `read()` read the inputs'
+ * current values through their refs, never React state, so the orchestrator's
+ * `onChange` (which gates the Create button) never sees a value one keystroke
+ * stale. The derivation's request-counter race guard and the hint flip are the
+ * el() twin's, verbatim.
+ */
+export function NewPackFields({
+  ref,
+  onEnter,
+  onChange,
+}: {
+  ref?: Ref<NewPackFieldsHandle>;
+  onEnter: () => void;
+  onChange: () => void;
+}) {
+  const titleRef = useRef<HTMLInputElement>(null);
+  const shortNameRef = useRef<HTMLInputElement>(null);
+  const hintRef = useRef<HTMLParagraphElement>(null);
+  // `edited`: the Short Name is the user's now, so it is never derived again
+  // until they clear it. `request`: only the latest suggestion writes the field
+  // (every keystroke asks, and the answers can arrive out of order).
+  const edited = useRef(false);
+  const request = useRef(0);
+  const preview = (): void => {
+    if (edited.current) return;
+    const mine = ++request.current;
+    suggestShortName(titleRef.current!.value)
+      .then((name) => {
+        if (mine === request.current && !edited.current) shortNameRef.current!.value = name;
+      })
+      .catch(() => {});
+  };
+  // The derived Short Name shows before the first keystroke, as the el() twin's
+  // own `preview()` call did; one mount-time ask, so a re-render never asks again.
+  useEffect(() => {
+    preview();
+  }, []);
+  useImperativeHandle(
+    ref,
+    () => ({
+      get title(): HTMLInputElement {
+        return titleRef.current!;
+      },
+      problem: () => titleProblem(titleRef.current!.value) ?? shortNameProblem(shortNameRef.current!.value),
+      read: () => ({
+        title: titleRef.current!.value,
+        shortName: edited.current ? rustTrim(shortNameRef.current!.value) : null,
+      }),
+    }),
+    [],
+  );
+  /** A Short Name edit: the value becomes the user's (freezing derivation) or, cleared, derived again. */
+  const onShortNameInput = (): void => {
+    const input = shortNameRef.current!;
+    onChange();
+    edited.current = rustTrim(input.value) !== "";
+    hintRef.current!.textContent = edited.current
+      ? "Your Short Name: letters, digits and single underscores, starting with a letter. Clear it to derive it from the Title again."
+      : "Derived from the Title; you can edit it while the pack is Draft.";
+    if (!edited.current) preview();
+  };
+  const onKeyDown = (e: { key: string }): void => {
+    if (e.key === "Enter") onEnter();
+  };
+  // The hint's text is the twin's to flip, exactly as the el() version writes
+  // `hint.textContent`: React renders this node once, and this component has no
+  // state and no changing prop, so no re-render ever writes its text back.
+  return (
+    <div className="pm-fields">
+      <label className="field-label">
+        Title
+        <input
+          ref={titleRef}
+          className="pm-input"
+          type="text"
+          aria-label="Title"
+          onInput={() => {
+            preview();
+            onChange();
+          }}
+          onKeyDown={onKeyDown}
+        />
+      </label>
+      <label className="field-label">
+        Short Name
+        <input
+          ref={shortNameRef}
+          className="pm-input pm-mono"
+          type="text"
+          spellCheck={false}
+          aria-label="Short Name"
+          onInput={onShortNameInput}
+          onKeyDown={onKeyDown}
+        />
+      </label>
+      <p className="muted pm-hint" ref={hintRef}>
+        Derived from the Title; you can edit it while the pack is Draft.
+      </p>
+    </div>
+  );
+}
+
 /** Create a Draft pack (SPEC §5). Resolves with it, or null when cancelled. */
 export async function createPackDialog(): Promise<Pack | null> {
-  const message = el("p", { class: "message", role: "alert" });
+  const form = createRef<NewPackFieldsHandle>();
+  const message = createRef<HTMLParagraphElement>();
   let created: Pack | null = null;
   let handle: DialogHandle<"create" | "cancel"> | null = null;
   const syncCreate = () => {
     const create = handle?.buttons.get("create");
-    if (!create) return;
-    const why = form.problem();
+    if (!create || !form.current) return;
+    const why = form.current.problem();
     create.disabled = why !== null;
     create.title = why ?? "";
-    message.textContent = rustTrim(form.title.value) === "" ? "" : (why ?? "");
+    message.current!.textContent = rustTrim(form.current.title.value) === "" ? "" : (why ?? "");
   };
-  const form = newPackFields(() => handle?.buttons.get("create")?.click(), syncCreate);
   handle = openDialog<"create" | "cancel">(
     "New pack",
-    [form.fields, el("p", { class: "muted" }, "New packs start as Draft."), message],
+    [],
     [
       {
         label: "Create",
@@ -133,11 +258,11 @@ export async function createPackDialog(): Promise<Pack | null> {
         variant: "primary",
         action: async () => {
           try {
-            const { title, shortName } = form.read();
+            const { title, shortName } = form.current!.read();
             created = await createPack(title, shortName);
             return true;
           } catch (err) {
-            message.textContent = errorMessage(err);
+            message.current!.textContent = errorMessage(err);
             return false;
           }
         },
@@ -146,8 +271,20 @@ export async function createPackDialog(): Promise<Pack | null> {
     ],
     "cancel",
   );
+  // The body renders inside `flushSync` (bridgeDialog), so its fields and its
+  // message line exist on the next line. The message is React's node with no
+  // React children: the orchestrator writes its text, React never does, and the
+  // body keeps today's three children — no wrapper element.
+  bridgeDialog(
+    handle,
+    <>
+      <NewPackFields ref={form} onEnter={() => handle?.buttons.get("create")?.click()} onChange={syncCreate} />
+      <p className="muted">New packs start as Draft.</p>
+      <p className="message" role="alert" ref={message} />
+    </>,
+  );
   syncCreate();
-  form.title.focus();
+  form.current!.title.focus();
   return (await handle.result) === "create" ? created : null;
 }
 

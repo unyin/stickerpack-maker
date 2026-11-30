@@ -8,8 +8,10 @@ import { el, errorMessage } from "../ui";
 import { packMemory } from "../pack-manager/model/pack-memory";
 import type { StickerOrigin } from "../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../shared/thumbnail-origin";
-import { buildPackList } from "../pack-manager/view/pack-list";
 import { buildPackView, type PackViewHandle } from "../pack-manager/view/pack-view";
+import { PackList } from "../pack-manager/view/pack-list";
+import { PackListStore } from "../pack-manager/view/pack-list-store";
+import { bridgeInPlace } from "../react/bridge";
 import { changed, NO_PACK_MANAGER, type PackManagerState } from "../pack-manager/model/shell-state";
 
 export interface PackManagerNav {
@@ -93,7 +95,15 @@ export function forgetPackManager(): void {
 
 function build(library: string | null, nav: PackManagerNav): NonNullable<typeof cached> {
   const root = el("div", { class: "pm" });
-  const list = buildPackList((id) => void openPack(id));
+  // The list's state and commands live outside React, owned here, so the list
+  // keeps everything while its section is moved in and out of `.pm` and the
+  // store's commands work whether or not a component is subscribed.
+  const list = new PackListStore();
+  // The list's section, built here (out of React) and moved whole: it stays the
+  // PackList root's container, in place, so React's event delegation and the
+  // store's rendered state survive every show (plan.md binding contract #1/#2).
+  const listSection = el("section", { class: "view pm-list" });
+  const listRoot = bridgeInPlace(listSection, <PackList store={list} onOpen={(id) => void openPack(id)} />);
   let pack: PackViewHandle | null = null;
   let openId: number | null = null;
   let disposed = false;
@@ -107,7 +117,7 @@ function build(library: string | null, nav: PackManagerNav): NonNullable<typeof 
     openId = null;
     packMemory.openPackId = null;
     publish(NO_PACK_MANAGER);
-    root.replaceChildren(list.element);
+    root.replaceChildren(listSection);
     list.clearMessage(); // each show starts clear; openPack's showError comes after
     void list.reload();
   }
@@ -156,7 +166,7 @@ function build(library: string | null, nav: PackManagerNav): NonNullable<typeof 
     } else if (await openPack(packId)) pack?.reveal(stickerId, true);
   }
 
-  root.replaceChildren(list.element);
+  root.replaceChildren(listSection);
   return {
     library,
     root,
@@ -179,6 +189,9 @@ function build(library: string | null, nav: PackManagerNav): NonNullable<typeof 
       openId = null;
       packMemory.openPackId = null;
       publish(NO_PACK_MANAGER);
+      // The list's root is this build's to discard (bridgeInPlace), synchronously
+      // and outside React: forgetting the Pack Manager is what ends it.
+      listRoot.unmount();
     },
   };
 }
