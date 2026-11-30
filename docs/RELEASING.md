@@ -19,7 +19,8 @@ step 5 stays in. **Phase 2** starts after that move and has no Windows test (see
    on a branch whose head is that commit (normally `main`, once the version bump has merged;
    the dispatch builds the branch head, not a commit you pick). The trigger is `workflow_dispatch`
    only, so nothing builds by itself.
-3. **Download the artifact** named `windows-nsis-installer` from that run. It holds one file,
+3. **Download the artifact** named `stickerpack-maker-<version>-windows-installer` (today
+   `stickerpack-maker-1.1.0-windows-installer`) from that run. It holds one file,
    `Stickerpack Maker_<version>_x64-setup.exe` (a space, as `productName` spells it; the v1.1.0
    release asset was renamed to dots when it was uploaded).
 4. **Record its SHA256.** The run's summary shows the file name, size and SHA256, and the log
