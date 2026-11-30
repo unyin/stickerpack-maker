@@ -46,7 +46,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       # The version comes from src-tauri/tauri.conf.json, so the installer is named
-      # Stickerpack.Maker_<version>_x64-setup.exe.
+      # Stickerpack Maker_<version>_x64-setup.exe.
       - name: Build the app and the installer
         run: bun run tauri build
 
@@ -69,7 +69,6 @@ jobs:
           # Forward slashes and a repo-relative path: what upload-artifact matches on.
           $installerPath = 'src-tauri/target/release/bundle/nsis/' + $installer.Name
           "path=$installerPath" | Add-Content -Path $env:GITHUB_OUTPUT -Encoding utf8
-          "sha256=$sha256" | Add-Content -Path $env:GITHUB_OUTPUT -Encoding utf8
 
           # Appended, so this adds a section to the run summary instead of replacing it.
           @(
