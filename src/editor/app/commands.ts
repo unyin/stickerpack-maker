@@ -1,10 +1,14 @@
 // The Editor's commands (SPM-47): every controller method a view event, a
 // keyboard shortcut or an async continuation enters. A command writes
-// controller state only — never view DOM — and notifies once, at its end
-// (plan.md contract #4, the depth bracket in ./editor-controller). The split
-// from editor-controller.ts (state + store + lifecycle) is the phase file's
-// ~600-LOC rule, not a design choice: the method bodies are the same ones the
-// el() view kept in buildEditor()'s closure.
+// controller state and notifies once, at its end (plan.md contract #4, the
+// depth bracket in ./editor-controller); it never writes the view's mounted
+// DOM — the el() render pass mounts what the commands decide. The message
+// row's `links` are controller-state nodes/strings by design (session S07
+// step 4: the extra nodes/strings of today's say(...), data from S11 on), so
+// building them in stickerLink/thumbnailLink builds state, not view DOM. The
+// split from editor-controller.ts (state + store + lifecycle) is the phase
+// file's ~600-LOC rule, not a design choice: the method bodies are the same
+// ones the el() view kept in buildEditor()'s closure.
 import { openDialog } from "../../dialog";
 import { loadPackView, type Sticker } from "../../pack-manager/api";
 import { markStickerFileChanged, markThumbnailChanged } from "../../pack-manager/model/changed-files";
@@ -334,16 +338,6 @@ export abstract class EditorCommands {
     this.message = { text, tone: this.message.tone, links: [] };
   }
 
-  /** Today's `withMessage(message, action)`: clear the line, route a failure into it. */
-  private async withMessage(action: () => Promise<void>): Promise<void> {
-    this.setMessageText("");
-    try {
-      await action();
-    } catch (err) {
-      this.setMessageText(errorMessage(err));
-    }
-  }
-
   /** Undo and redo take the neutral note back with them (owner decision 2026-11-22); errors stay. */
   clearNote(): void {
     if (this.message.tone === "note") this.say("");
@@ -354,16 +348,25 @@ export abstract class EditorCommands {
     if (this.busy) return;
     this.busy = true;
     this.stage?.setInteractive(false); // nothing is edited while an action works
-    // Its own notifies are exactly two: this one (busy on, after say("")) and
-    // the finally's. What the action's continuations notify during the run is
-    // theirs, not run()'s.
-    this.command(() => this.say("")); // a note never carries over into the action's error
+    // Its own notifies are exactly two: the start bracket below (busy on, after
+    // say("")) and the finally's. What the action's continuations notify during
+    // the run is theirs, not run()'s.
+    let working: Promise<void> = Promise.resolve();
     try {
-      await this.withMessage(action);
+      this.command(() => {
+        this.say(""); // a note never carries over into the action's error (nested)
+        this.setMessageText(""); // today's withMessage's first write (nested state write)
+        // The action's synchronous prefix runs inside this bracket; its first
+        // await exits it, so everything after that notifies on its own.
+        working = action();
+      });
+      await working;
+    } catch (err) {
+      this.setMessageText(errorMessage(err)); // withMessage's catch: the text alone, the tone untouched
     } finally {
       this.busy = false;
       this.stage?.setInteractive(true);
-      this.announce();
+      this.announce(); // run's second own notify (busy off)
     }
   }
 
@@ -789,6 +792,21 @@ export abstract class EditorCommands {
       this.basis = this.session && effectKindOf(next) ? effectBasis(this.session.doc, this.session.selection) : null;
       this.stage?.setTool(next);
       this.surfaceLeftTab(TOOL_PANEL[next]);
+    });
+  }
+
+  /**
+   * Opening text editing: the pointer tool goes to Move and the Text tab
+   * surfaces, in one command — the view renders once for the pair, as today's
+   * single pass did. It surfaces Text even though the pointer tool stays Move
+   * (SPEC §6 Layout): the panel follows the active editing surface. Closing
+   * the overlay puts the tab back wherever the tool actually is
+   * (`panelAfterEdit`, the view's own tab write).
+   */
+  openTextEditing(): void {
+    this.command(() => {
+      this.setTool("move");
+      this.surfaceLeftTab("text");
     });
   }
 

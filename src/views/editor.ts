@@ -290,8 +290,7 @@ function buildEditor(): HTMLElement {
     const size = Number(fontSizeInput.value);
     const problem = fontSizeProblem(size);
     if (problem) {
-      controller.say(problem);
-      refresh(); // shows the current size again
+      controller.say(problem); // the say() command's own render pass shows the current size again
       return;
     }
     controller.restyle({ fontSize: size });
@@ -325,8 +324,7 @@ function buildEditor(): HTMLElement {
     const width = raw === "" ? NaN : Number(raw);
     const problem = outlineWidthProblem(width);
     if (problem) {
-      controller.say(problem);
-      refresh(); // shows the current width again
+      controller.say(problem); // the say() command's own render pass shows the current width again
       return;
     }
     // The colour the picker shows rides along, so width first, colour
@@ -853,11 +851,8 @@ function buildEditor(): HTMLElement {
     const layer = id === null ? null : current.doc.layers.find((l) => l.id === id);
     if (layer && layer.kind !== "text") return;
     const style: TextStyle = layer ? textStyleOf(layer) : { ...controller.nextStyle, text: "" };
-    controller.setTool("move");
-    // Opening text editing surfaces Text even though the pointer tool stays
-    // Move (SPEC §6 Layout): the panel follows the active editing surface.
-    // Closing the overlay puts it back wherever the tool actually is.
-    controller.surfaceLeftTab("text");
+    controller.openTextEditing(); // Move, and the Text tab (one command, one render)
+    // Closing the overlay puts the tab back wherever the tool actually is.
     const panelAfterEdit = (): void => controller.surfaceLeftTab(TOOL_PANEL[controller.tool]);
     if (layer) {
       current.select(layer.id);

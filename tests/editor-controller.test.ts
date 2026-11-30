@@ -52,6 +52,16 @@ test("setTool notifies once, with its tab write nested inside it", () => {
   expect(controller.leftTabShows).toBe(1); // one write, for the render pass to show
 });
 
+test("openTextEditing notifies once for the pair: Move, then the Text tab", () => {
+  const { controller } = started();
+  const notifies = counter(controller);
+  controller.openTextEditing(); // what the view's editText() calls
+  expect(notifies()).toBe(1); // setTool and surfaceLeftTab are nested in it
+  expect(controller.tool).toBe("move");
+  expect(controller.leftTab).toBe("text"); // the editing surface's tab wins the pass
+  expect(controller.leftTabShows).toBe(2); // two writes; the one pass shows leftTab once
+});
+
 test("a left tab click notifies once and writes the tab", () => {
   const { controller } = started();
   const notifies = counter(controller);
@@ -111,6 +121,18 @@ test("run() notifies exactly twice: its start and its finally", async () => {
   const notifies = counter(controller);
   await controller.run(async () => {});
   expect(notifies()).toBe(2);
+});
+
+test("run()'s start bracket holds the action's synchronous prefix: a command in it adds none", async () => {
+  const { controller } = started();
+  const notifies = counter(controller);
+  await controller.run(async () => {
+    controller.say("Preparing…", "note"); // nested in the start bracket
+    controller.surfaceLeftTab("paint"); // nested too
+  });
+  expect(notifies()).toBe(2); // still the start and the finally only
+  expect(controller.message.text).toBe("Preparing…");
+  expect(controller.leftTab).toBe("paint");
 });
 
 test("the bracket is never held across an await: a tab click mid-run notifies at once", async () => {
