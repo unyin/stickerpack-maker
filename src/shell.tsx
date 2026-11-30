@@ -17,7 +17,7 @@ import {
   revealThumbnailOnShow,
   showPackList,
 } from "./views/pack-manager";
-import { backButtonState, BACK_TO_LIST_TITLE, packTabLabel, tabClickAction, type ViewId } from "./shell-model";
+import { asSentence, backButtonState, BACK_TO_LIST_TITLE, packTabLabel, tabClickAction, type ViewId } from "./shell-model";
 import type { PackManagerState } from "./pack-manager/model/shell-state";
 import { resetPackMemory } from "./pack-manager/model/pack-memory";
 import { SettingsView } from "./views/settings";
@@ -153,7 +153,7 @@ function Shell({
       {state.libraryStatus === "invalid" ? (
         <div className="banner" role="alert">
           <strong>Library problem. </strong>
-          {state.libraryError ?? "The configured Library is not usable."}
+          {asSentence(state.libraryError || "The configured Library is not usable.")}
           {" Open Settings to re-point at an intact Library or create a fresh one."}
         </div>
       ) : null}
