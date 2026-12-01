@@ -1,5 +1,5 @@
 // The §2 title contract's two helpers, shared by the Editor's React panels
-// and the still-el() code in src/views/editor.ts.
+// and the dialogs in src/views/editor.ts.
 import { shortcutLabel, type ShortcutAction } from "../../editor/model/shortcuts";
 
 /**

@@ -55,7 +55,7 @@ function SavedNoteLink({ link }: { link: SavedLink }) {
 }
 
 export function EditorApp() {
-  // The lazy el() build: only the Text section and EffectControls, built once
+  // The lazy build of the one imperative piece: EffectControls, built once
   // and cached for the page's life (it also registers the effects port and loads
   // the fonts). Pure of mounting, so rendering it here is stable.
   const parts = renderEditor();

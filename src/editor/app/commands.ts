@@ -378,7 +378,7 @@ export abstract class EditorCommands {
   }
 
   /**
-   * `withMessage`'s two writes (ui.ts:47 and :51) as state: the text alone,
+   * the old message helper's two writes as state: the text alone,
    * the links emptied, and the tone untouched — so an action that said a
    * neutral note before throwing keeps the note tone for its error, exactly
    * as today.
@@ -402,7 +402,7 @@ export abstract class EditorCommands {
     // the run is theirs, not run()'s.
     try {
       const working = this.command(() => {
-        // The line and its tone go as the action starts: today's withMessage
+        // The line and its tone go as the action starts: the old message helper's
         // textContent-clear, so a note never carries over into the action's
         // error (nested).
         this.say("");
@@ -412,7 +412,7 @@ export abstract class EditorCommands {
       });
       await working;
     } catch (err) {
-      this.setMessageText(errorMessage(err)); // withMessage's catch: the text alone, the tone untouched
+      this.setMessageText(errorMessage(err)); // the old helper's catch: the text alone, the tone untouched
     } finally {
       this.busy = false;
       this.stage?.setInteractive(true);
@@ -1513,7 +1513,7 @@ export abstract class EditorCommands {
         },
       );
     } catch (err) {
-      // withMessage would keep the neutral note tone set by "Removing the background…", so say errors again in the error tone.
+      // the old helper would keep the neutral note tone set by "Removing the background…", so say errors again in the error tone.
       this.say(errorMessage(err));
     }
   }
