@@ -1,0 +1,114 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+@import "./styles/style-vega.css" layer(base);
+@import "./styles/style-nova.css" layer(base);
+@import "./styles/style-maia.css" layer(base);
+@import "./styles/style-lyra.css" layer(base);
+@import "./styles/style-mira.css" layer(base);
+@import "./styles/style-luma.css" layer(base);
+@import "./styles/style-sera.css" layer(base);
+@import "./styles/style-rhea.css" layer(base);
+@source "./index.html";
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+/* shadcn's standard token wiring (@theme inline), radius multipliers as in current shadcn. */
+@theme inline {
+  --font-sans: var(--font-ui);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted-sx);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent-sx);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border-sx);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--card);
+  --color-sidebar-foreground: var(--foreground);
+  --color-sidebar-primary: var(--primary);
+  --color-sidebar-primary-foreground: var(--primary-foreground);
+  --color-sidebar-accent: var(--accent-sx);
+  --color-sidebar-accent-foreground: var(--foreground);
+  --color-sidebar-border: var(--border-sx);
+  --color-sidebar-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* App colours mapped into shadcn's variables. The app's own names (--muted,
+   --border, --accent) collide with shadcn's, so shadcn's three are *-sx and
+   re-exposed through @theme above. */
+.sx {
+  --radius: 0.625rem;
+  --background: var(--bg);
+  --foreground: var(--text);
+  --card: var(--panel);
+  --card-foreground: var(--text);
+  --popover: var(--panel);
+  --popover-foreground: var(--text);
+  --primary: var(--accent);
+  --primary-foreground: var(--accent-text);
+  --secondary: var(--panel);
+  --secondary-foreground: var(--text);
+  --muted-sx: var(--bg);
+  --muted-foreground: var(--muted);
+  --accent-sx: var(--bg);
+  --accent-foreground: var(--text);
+  --destructive: var(--danger-text);
+  --border-sx: var(--border);
+  --input: var(--border);
+  --ring: var(--accent-ink);
+  --success: var(--success-text);
+  --warning: var(--warn-text);
+  font-family: var(--font-ui);
+  color: var(--text);
+  background: var(--panel);
+}
+
+/* Preflight essentials the no-Preflight setup (T1) lacks; in layer(base) so the style rules win. */
+@layer base {
+.sx :where(button, input, select) {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0 solid;
+  border-radius: 0;
+  appearance: none;
+}
+.sx :where(*, ::before, ::after) { border-color: var(--border); box-sizing: border-box; }
+.sx :where(h2, p) { margin: 0; font-size: inherit; font-weight: inherit; }
+.sx :where(svg) { display: block; }
+.sx :where(button) { cursor: pointer; }
+}
+
+
+/* Custom utilities from shadcn's own globals.css that the style files @apply. */
+@utility no-scrollbar { scrollbar-width: none; }
+
+/* TUNED variant (?fix=1): the minimal token/border changes that bring the
+   neutral and tinted control boundaries to >= 3:1. Same for every style. */
+:root[data-fix] .sx { --input: #7d8f9f; }
+:root[data-fix][data-theme="dark"] .sx { --input: #5d7184; }
+:root[data-fix] .sx .cn-button-variant-default { border-color: var(--accent-ink); }
+:root[data-fix] .sx .cn-button-variant-destructive { border-color: var(--danger-border); }
+:root[data-fix] .sx .cn-button-variant-outline { border-color: var(--input); }
+:root[data-fix] .sx .cn-checkbox[data-checked] { border-color: var(--accent-ink); }
