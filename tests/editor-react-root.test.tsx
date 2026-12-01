@@ -12,7 +12,9 @@ import { editorController } from "../src/editor/app/editor-controller";
 import { startCanvas, STICKER } from "../src/editor/model/constraints";
 import { newDocument } from "../src/editor/model/document";
 import { showStickerLink } from "../src/editor/save";
+import { SessionEmoji } from "../src/editor/model/emoji";
 import { EditorSession } from "../src/editor/model/session";
+import { originNow } from "../src/editor/view/save-dialog";
 
 // The Tauri webview binding is not loadable outside the app (its effect never runs here).
 // It counts live drag-drop registrations: a registration is live until its unlisten runs.
@@ -106,6 +108,30 @@ test("the message row renders the controller's text, tone and links (a SavedLink
   const { text, label } = showStickerLink(sticker, "Cats");
   const button = `<button type="button" class="editor-link" aria-label="${label}" title="${label}">${text}</button>`;
   expect(html).toContain(`<p class="message editor-message is-note" role="alert">Saved. ${button} tail</p>`);
+});
+
+test("a view mounted after a Library re-point shows the disabled Emoji box and the other-Library Replace refusal at once", async () => {
+  // The Editor is off screen (nothing rendered): the Settings re-point runs headless.
+  const c = editorController;
+  try {
+    c.session = new EditorSession(newDocument({ width: 2, height: 2, pixels: new Uint8ClampedArray(16) }, "image", startCanvas(STICKER)));
+    c.origin = { stickerId: 1, packId: 2, position: 0, packTitle: "Pack" };
+    c.emoji = new SessionEmoji({ kind: "origin", stickerId: 1, packId: 2, otherLibrary: false }, c.emojiStore);
+    c.forgetOrigin();
+    // Then the Editor is switched to: its first render already shows the stale state.
+    const html = renderToStaticMarkup(<EditorApp />);
+    const box = html.match(/<textarea[^>]*id="editor-emoji-input"[^>]*>/)?.[0] ?? "";
+    expect(box).toContain('disabled=""');
+    expect(box).toContain(`title="Emoji String — ${c.emoji.blocked?.message}`);
+    expect(c.emoji.blocked?.message).toContain("Library");
+    // Replace's lookup (the save dialog's and the close warning's ONE lookup) refuses with the other-Library wording.
+    const lookup = await originNow(c.origin);
+    expect("gone" in lookup && lookup.gone).toContain("belongs to the Library used before, so it cannot be replaced");
+  } finally {
+    c.session = null;
+    c.origin = null;
+    c.emoji = null;
+  }
 });
 
 // Exit criterion: after three tab-switch round trips, one drag-drop handler and

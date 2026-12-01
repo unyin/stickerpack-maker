@@ -1,7 +1,8 @@
 // The Editor's left tools panel (S09, SPM-49): the four category tabs and the
 // Select, Paint and Effects sections, ported line by line from the el() build
-// they replace. The Text section is TextControls.tsx (S11, SPM-51). EffectControls' blocks embed at their slots (that island is
-// never ported); the effect-sync lines of the old refresh() run here, after
+// they replace. The Text section is TextControls.tsx (S11, SPM-51).
+// EffectControls' blocks embed at their slots (that island is never ported);
+// the effect-sync lines of the old refresh() run here, after
 // every render, as the panel's one post-render effect.
 //
 // The panel is a tab set (SPEC §6 Layout, SPM-15 D2): browser-style leaves on
@@ -28,7 +29,6 @@ import { ImperativeNode } from "../../react/ImperativeNode";
 import { blockedTitle, toolTitle } from "./titles";
 import { TextControls } from "./TextControls";
 import { useControllerVersion, useNativeChange } from "./store";
-
 
 const TABS: readonly ToolsPanelTab[] = ["select", "paint", "effects", "text"];
 const TAB_LABELS: Record<ToolsPanelTab, string> = { select: "Select", paint: "Paint", effects: "Effects", text: "Text" };

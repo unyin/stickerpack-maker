@@ -45,15 +45,37 @@ const editTextTitle = `${editTextStem} — Edit the selected text layer's text (
  * selected text layer's, else the next new text's.
  */
 function shownTextStyle(): NextStyle {
-  const edit = controller.editStyle;
-  if (edit) return edit;
   const texts = controller.session?.selectedTexts ?? [];
-  return texts.length > 0 ? textStyleOf(texts[0]) : controller.nextStyle;
+  switch (shownStyleSource()) {
+    case "edit":
+      return controller.editStyle!;
+    case "selected":
+      return textStyleOf(texts[0]);
+    default:
+      return controller.nextStyle;
+  }
 }
 
-/** The outline the controls act on, from the same shown style (the open edit's pending one included). */
-function shownOutline() {
-  return shownTextStyle().outline;
+/** Which style the controls show and act on (the precedence shownTextStyle's doc states), for the titles' wording too. */
+function shownStyleSource(): "edit" | "selected" | "next" {
+  if (controller.editStyle) return "edit";
+  return (controller.session?.selectedTexts.length ?? 0) > 0 ? "selected" : "next";
+}
+
+/** Text colour commit shared by the picker and its eyedropper. */
+function commitTextColor(hex: string): void {
+  controller.restyle({ color: hex });
+}
+
+/**
+ * Outline colour commit shared by the picker and its eyedropper. It commits
+ * only when an outline exists (a width above 0): with none it commits nothing
+ * and the picker KEEPS the choice — the next width commit takes it along, so
+ * colour first, width second works too.
+ */
+function commitOutlineColor(hex: string): void {
+  const width = shownTextStyle().outline?.width ?? 0;
+  if (width > 0) controller.restyle({ outline: { color: hex, width } });
 }
 
 /**
@@ -101,6 +123,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   initial.current ??= shownTextStyle();
   const embeds = useRef<Embeds | null>(null);
   if (embeds.current === null) {
+    // Created per Editor mount: leaving the Editor drops only the combobox's open state and search text.
     // Font names shown in their own typeface, with type-to-search (owner, 2026-11-22).
     const fontPicker = new FontPicker(fontStem);
     // The text controls' busy/text-reason disable loop; the eyedroppers beside
@@ -111,7 +134,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
       () =>
         controller.stage?.beginColorPick((hex) => {
           colorInput.current!.value = hex;
-          controller.restyle({ color: hex });
+          commitTextColor(hex);
           afterStyleChange(textEyedropper);
         }),
       enrolled,
@@ -120,8 +143,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
       () =>
         controller.stage?.beginColorPick((hex) => {
           outlineColorInput.current!.value = hex;
-          const width = shownOutline()?.width ?? 0;
-          if (width > 0) controller.restyle({ outline: { color: hex, width } });
+          commitOutlineColor(hex);
           afterStyleChange(outlineEyedropper);
         }),
       enrolled,
@@ -149,18 +171,11 @@ export const TextControls = memo(function TextControls({ section }: { section: R
     afterStyleChange(input);
   });
   useNativeChange(colorInput, (input) => {
-    if (isHexColor(input.value)) controller.restyle({ color: input.value.toLowerCase() });
+    if (isHexColor(input.value)) commitTextColor(input.value.toLowerCase());
     afterStyleChange(input);
   });
-  // An outline colour change commits only when an outline exists (a width
-  // above 0): with none it commits nothing and the picker KEEPS the choice
-  // — the next width commit takes it along, so colour first, width second
-  // works too.
   useNativeChange(outlineColorInput, (input) => {
-    if (isHexColor(input.value)) {
-      const width = shownOutline()?.width ?? 0;
-      if (width > 0) controller.restyle({ outline: { color: input.value.toLowerCase(), width } });
-    }
+    if (isHexColor(input.value)) commitOutlineColor(input.value.toLowerCase());
     afterStyleChange(input);
   });
   useNativeChange(outlineWidthInput, (input) => {
@@ -207,11 +222,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   const editReason = session ? editTextBlocker(textReason, session.doc, session.selection) : null;
   // What the titles say the controls act on: the open edit's pending style
   // (SPM-87), else the first selected text layer's, else the next new text's.
-  const target = controller.editStyle
-    ? "the text being edited"
-    : (session?.selectedTexts.length ?? 0) > 0
-      ? "the selected text"
-      : "the next text";
+  const target = { edit: "the text being edited", selected: "the selected text", next: "the next text" }[shownStyleSource()];
   const disabled = busy || textReason !== null;
 
   // The old refresh()'s Text section as this component's post-render sync:

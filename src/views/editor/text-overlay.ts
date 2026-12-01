@@ -7,16 +7,9 @@
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { textBlocker, textOverlayPlacement, type ViewTransform } from "../../editor/view/geometry";
 
-
-/**
- * The Text tab's style controls and their eyedroppers, registered by the
- * mounted TextControls (SPM-87). `withinStyleCluster` and `editText` read it.
- */
-let styleClusterNodes: readonly HTMLElement[] = [];
-
 /** True when `target` belongs to the style cluster: a blur there parks the open edit instead of committing it. */
 export function withinStyleCluster(target: EventTarget | null): boolean {
-  return target instanceof Node && styleClusterNodes.some((control) => control.contains(target));
+  return target instanceof Node && controller.styleCluster.some((control) => control.contains(target));
 }
 
 /**
@@ -93,7 +86,7 @@ export interface TextEditNodes {
  * 2026-11-30). The two action buttons are excluded: Add text and Edit text
  * still end an open edit, as a press on any other control does.
  */
-export function withinTextSection(nodes: TextEditNodes, target: EventTarget | null): boolean {
+function withinTextSection(nodes: TextEditNodes, target: EventTarget | null): boolean {
   const section = nodes.section();
   return (
     target instanceof Node && section !== null && section.contains(target) && !nodes.actions.some((button) => button.contains(target))
@@ -149,7 +142,7 @@ export function withinTextSection(nodes: TextEditNodes, target: EventTarget | nu
  * the overlay resumes typing.
  */
 export function bindTextEditGuards(nodes: TextEditNodes): () => void {
-  styleClusterNodes = nodes.cluster;
+  controller.attachStyleCluster(nodes.cluster);
   const pointerdown = (e: PointerEvent): void => {
     if (e.button !== 0) return;
     const overlay = controller.textOverlay;
@@ -172,6 +165,6 @@ export function bindTextEditGuards(nodes: TextEditNodes): () => void {
   return () => {
     document.removeEventListener("pointerdown", pointerdown, true);
     for (const control of nodes.cluster) control.removeEventListener("focusout", focusout);
-    if (styleClusterNodes === nodes.cluster) styleClusterNodes = [];
+    controller.detachStyleCluster(nodes.cluster);
   };
 }

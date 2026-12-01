@@ -74,6 +74,10 @@ export class EditorController extends EditorCommands {
   // the el()-built panels and the keyboard ladder reach it without owning it.
   // Null while the Editor is not mounted.
   textOverlay: TextEditOverlay | null = null;
+  // The Text tab's style controls and their eyedroppers while TextControls is
+  // mounted (SPM-87): a blur into one parks an open edit instead of ending it.
+  // Registered like textOverlay; empty while the controls are not mounted.
+  styleCluster: readonly HTMLElement[] = [];
   // The stage's last zoom/pan, saved by CanvasPanel's cleanup on a pure
   // unmount and restored into the rebuilt stage (S08). Reset to null by every
   // session start and end, so a new session fits as ever.
@@ -344,6 +348,16 @@ export class EditorController extends EditorCommands {
   /** Register the mounted Editor's typing overlay (S08). Registration only: no notify. */
   attachTextOverlay(overlay: TextEditOverlay): void {
     this.textOverlay = overlay;
+  }
+
+  /** Register the mounted Text controls' style cluster (SPM-87). Registration only: no notify. */
+  attachStyleCluster(cluster: readonly HTMLElement[]): void {
+    this.styleCluster = cluster;
+  }
+
+  /** Its inverse; a no-op when `cluster` is no longer the registered one. Registration only: no notify. */
+  detachStyleCluster(cluster: readonly HTMLElement[]): void {
+    if (this.styleCluster === cluster) this.styleCluster = [];
   }
 
   /** Save the stage's view on unmount so a remount restores it (S08). Registration only: no notify, no version bump. */
