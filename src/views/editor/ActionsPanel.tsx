@@ -11,6 +11,7 @@ export function ActionsPanel({ rightTab }: { rightTab: RightTab }) {
   // The reveal on tab show: a render reveals too (ActionsList), but a switch to
   // this tab is its own trigger, so any route that lands on Actions finds the
   // present row. No counter: it keys on the shown tab (owner, 2026-11-25).
+  // Mirrors the old afterShow hook on purpose; a no-op when ActionsList's every-render effect already revealed.
   useLayoutEffect(() => {
     if (list.current) revealCurrentAction(list.current);
   }, [rightTab]);

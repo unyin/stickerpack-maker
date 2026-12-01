@@ -289,7 +289,7 @@ export class EditorController extends EditorCommands {
     // Thumbnail mode and is recomputed on EVERY notify from the session's
     // mode, never set once, so a Thumbnail session handing off to a Sticker
     // session brings it back. The panel goes back to Layers whenever the
-    // visible tab set changes. Guarded on a session: today the rule ran only
+    // visible tab set changes. Guarded on a session: at 11bacb6 the rule ran only
     // after refresh()'s no-session return, and endSession resets `constraints`
     // to STICKER, so an unguarded recompute would flip the leaf on Close and
     // send a reopened Thumbnail session from Actions to Layers.

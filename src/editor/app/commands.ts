@@ -662,8 +662,6 @@ export abstract class EditorCommands {
       this.origin = null;
       this.thumbnailOrigin = null;
       this.emoji = null;
-      // Back to the default set: the toolbar's labels and rules read it.
-      this.constraints = STICKER;
       // The text overlay is the view's (SPM-47): its handler closes it here,
       // where today's close() ran, before the stage goes. An open edit goes
       // with it, pending style and all (SPM-87): that handler closes the
@@ -678,6 +676,10 @@ export abstract class EditorCommands {
       // notify runs the pre-notify step, whose Emoji-leaf rule is guarded on a
       // session and must not see the reset constraints with one still open.
       this.session = null;
+      // Back to the default set: the toolbar's labels and rules read it. Reset
+      // only once the session is gone, so a command a session-end listener
+      // fires synchronously cannot recompute the Emoji leaf against STICKER.
+      this.constraints = STICKER;
       this.detachStage();
       this.tool = "move";
       // The no-session UI shows at once: the effect bar hides and no tool

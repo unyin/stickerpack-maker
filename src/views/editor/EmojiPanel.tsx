@@ -10,7 +10,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { editorController as controller } from "../../editor/app/editor-controller";
 
-const STEM = "Emoji String";
+const EMOJI_STEM = "Emoji String";
 
 /** A control's title under the §2 contract: the name stem stays, a blocker reason replaces the description. */
 const blockedTitle = (name: string, reason: string | null, idle: string): string =>
@@ -40,7 +40,7 @@ export function EmojiPanel() {
   return (
     <>
       <label className="editor-emoji-label" htmlFor="editor-emoji-input">
-        {STEM}
+        {EMOJI_STEM}
       </label>
       <textarea
         ref={input}
@@ -48,12 +48,12 @@ export function EmojiPanel() {
         id="editor-emoji-input"
         rows={5}
         spellCheck={false}
-        aria-label={STEM}
+        aria-label={EMOJI_STEM}
         disabled={busy || emoji === null || block !== null}
         title={blockedTitle(
-          STEM,
+          EMOJI_STEM,
           block?.message || null,
-          `${STEM} — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed`,
+          `${EMOJI_STEM} — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed`,
         )}
         onKeyDown={(e) => {
           // Enter commits and gives up focus, so the editor's shortcuts work at

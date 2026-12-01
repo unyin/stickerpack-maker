@@ -49,6 +49,8 @@ function revealSelectedLayer(list: HTMLElement, id: string | null): void {
   }
 }
 
+const SELECT_ONE_TO_MOVE = "Select one layer to move it";
+
 export function LayersPanel({ rightTab }: { rightTab: RightTab }) {
   const list = useRef<HTMLOListElement>(null);
   const current = controller.session;
@@ -59,6 +61,7 @@ export function LayersPanel({ rightTab }: { rightTab: RightTab }) {
   useLayoutEffect(() => {
     if (list.current) revealSelectedLayer(list.current, selected);
   });
+  // Mirrors the old afterShow hook on purpose; a no-op when the every-render effect above already revealed.
   useLayoutEffect(() => {
     if (list.current) revealSelectedLayer(list.current, selected);
   }, [rightTab]);
@@ -127,7 +130,7 @@ export function LayersPanel({ rightTab }: { rightTab: RightTab }) {
           disabled={busy || !single || atTop}
           title={blockedTitle(
             UP_STEM,
-            !single ? "Select one layer to move it" : atTop ? "The layer is already at the top" : null,
+            !single ? SELECT_ONE_TO_MOVE : atTop ? "The layer is already at the top" : null,
             UP_TITLE,
           )}
           onClick={() => controller.moveSelected(+1)}
@@ -139,7 +142,7 @@ export function LayersPanel({ rightTab }: { rightTab: RightTab }) {
           disabled={busy || !single || index === 0}
           title={blockedTitle(
             DOWN_STEM,
-            !single ? "Select one layer to move it" : index === 0 ? "The layer is already at the bottom" : null,
+            !single ? SELECT_ONE_TO_MOVE : index === 0 ? "The layer is already at the bottom" : null,
             DOWN_TITLE,
           )}
           onClick={() => controller.moveSelected(-1)}

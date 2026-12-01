@@ -8,15 +8,10 @@ import { ACTION_LIST_ROWS, revealCurrentAction, type ActionListModel, type Actio
 
 /** One document row (a Select row owns its nested steps). */
 function Row({ row, children }: { row: ActionRow; children?: ReactNode }) {
-  return row.current ? (
-    <li className="is-current" aria-current="step">
+  return (
+    <li className={row.current ? "is-current" : undefined} aria-current={row.current ? "step" : undefined}>
       {row.text}
-      <span className="editor-actions-badge">current</span>
-      {children}
-    </li>
-  ) : (
-    <li>
-      {row.text}
+      {row.current && <span className="editor-actions-badge">current</span>}
       {children}
     </li>
   );

@@ -4,6 +4,7 @@
 // tab is `controller.rightTab` (controller state, so it survives a remount); a
 // tab click is the controller's `surfaceRightTab`. The whole aside is hidden
 // with no session (today's `layersPanel.hidden = current === null`).
+import type { ReactElement } from "react";
 import { editorController as controller, type RightTab } from "../../editor/app/editor-controller";
 import { ActionsPanel } from "./ActionsPanel";
 import { EmojiPanel } from "./EmojiPanel";
@@ -22,6 +23,12 @@ const TABS: readonly { name: RightTab; label: string; title: string }[] = [
   },
   { name: "emoji", label: "Emoji", title: "Emoji — The sticker's Emoji String; 1–20 emoji, empty allowed" },
 ];
+
+const BODIES: Record<RightTab, (rightTab: RightTab) => ReactElement> = {
+  layers: (rightTab) => <LayersPanel rightTab={rightTab} />,
+  actions: (rightTab) => <ActionsPanel rightTab={rightTab} />,
+  emoji: () => <EmojiPanel />,
+};
 
 export function RightPanel() {
   const rightTab = controller.rightTab;
@@ -58,13 +65,7 @@ export function RightPanel() {
             aria-labelledby={`editor-layer-tab-${name}`}
             hidden={rightTab !== name}
           >
-            {name === "layers" ? (
-              <LayersPanel rightTab={rightTab} />
-            ) : name === "actions" ? (
-              <ActionsPanel rightTab={rightTab} />
-            ) : (
-              <EmojiPanel />
-            )}
+            {BODIES[name](rightTab)}
           </section>
         ))}
       </div>
