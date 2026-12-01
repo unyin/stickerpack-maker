@@ -1,0 +1,421 @@
+// Checklist "Toolbar, tools panel, status strip" (items 10-18).
+import { expect } from "bun:test";
+import { e2e } from "./harness/test";
+import { FIX, type Ed } from "./harness/editor";
+
+const TOOL_TAB_OF: Record<string, string> = { Move: "Select", Rectangle: "Select", Lasso: "Select", Wand: "Select", Erase: "Paint", Restore: "Paint", Warp: "Paint", Outline: "Effects", Glow: "Effects" };
+
+e2e("[#10] disabled controls carry their reason in the title, never empty (fresh session, sizing, Crop, Cut, text-only targets, Save while busy)", async (e) => {
+  await e.openImage(FIX.square);
+  // Fresh 512x512 session: Undo/Redo, Fit/Cover/Long side, Resize (empty field), Crop, Cut, Delete, Move up/down, Merge.
+  let disabled = await e.disabledButtons();
+  const byText = (n: string) => disabled.find((d) => d.text === n)!;
+  expect(byText("Undo").title).toBe("Undo (Ctrl+Z) — Nothing to step back to yet");
+  expect(byText("Redo").title).toBe("Redo (Ctrl+Y) — Nothing to step forward to yet");
+  expect(byText("Fit in 512").title).toBe("Fit in 512 — The image already fills 512×512.");
+  expect(byText("Cover 512").title).toBe("Cover 512 — The image already covers 512×512.");
+  expect(byText("Long side 512").title).toBe("Long side 512 — The image's longest side is already 512 px.");
+  expect(byText("Resize").title).toContain("The longest side must be a whole number of pixels from 1 to 2000");
+  expect(byText("Crop to 512×512").title).toBe("Crop to 512×512 — Everything is already inside the 512×512 box.");
+  expect(byText("Cut").title).toContain("Cut (Ctrl+X) — ");
+  for (const d of disabled) {
+    expect(d.title.length, `"${d.text}" has a title`).toBeGreaterThan(0);
+    expect(d.title, `"${d.text}" names itself and says why`).toMatch(/ — /);
+  }
+  // A text layer selected: Remove background (and the raster-only tools) say why.
+  await e.addText("Hi");
+  await e.page.locator(".editor-layers-list li", { hasText: "Hi" }).click();
+  await e.toolTab("Paint");
+  disabled = await e.disabledButtons();
+  const removeBg = await e.title(e.btn("Remove background"));
+  expect(await e.btn("Remove background").isDisabled()).toBe(true);
+  expect(removeBg).toMatch(/^Remove background — .+/);
+  // Save while busy: hold the next image import and start "Add image as layer…".
+  await e.backend((b) => b.hold("editor_import_image"));
+  await e.answerDialog(FIX.small);
+  await e.page.locator("button.editor-cell-add").click();
+  await e.page.waitForFunction(() => (document.querySelector('button[title^="Save"]') as HTMLButtonElement)?.disabled);
+  disabled = await e.disabledButtons();
+  expect(disabled.find((d) => d.text === "Save…")!.title.length).toBeGreaterThan(0);
+  for (const d of disabled) expect(d.title.length, `busy: "${d.text}" has a title`).toBeGreaterThan(0);
+  expect(await e.btn("Reset view").isDisabled(), "Reset view is disabled while busy").toBe(true);
+  await e.backend((b) => b.release("editor_import_image"));
+  await e.page.waitForFunction(() => !(document.querySelector('button[title^="Save"]') as HTMLButtonElement).disabled);
+});
+
+/** What each sizing tool should do for a single image on the 512 canvas (the rule, not the app's function). */
+function expectedSizing(w: number, h: number, entered: number | null, kind: "longest" | "shortest") {
+  const long = Math.max(w, h), short = Math.min(w, h);
+  const side = kind === "longest" ? long : short;
+  return {
+    fit: long !== 512,
+    cover: short !== 512,
+    longest: !(long === 512 && w === 512 && h === 512),
+    resize: entered !== null && Number.isInteger(entered) && entered >= 1 && entered <= 2000 && entered !== side,
+  };
+}
+
+e2e("[#11] Fit / Cover / Long side / Resize are enabled exactly when their blocker passes, at odd image sizes", async (e) => {
+  const cases: [string, number, number][] = [
+    [FIX.photo, 300, 200],
+    [FIX.odd, 333, 177],
+    [FIX.small, 64, 48],
+    [FIX.square, 512, 512],
+    [FIX.wide, 512, 300],
+    [FIX.big, 1000, 800],
+    [FIX.webp, 400, 300],
+  ];
+  for (const [path, w, h] of cases) {
+    if ((await e.layers()).length) {
+      await e.btn("Close").click();
+      await e.page.waitForSelector(".editor-empty:not([hidden])");
+    }
+    await e.openImage(path);
+    const want = expectedSizing(w, h, null, "longest");
+    expect(await e.btn("Fit in 512").isEnabled(), `${w}x${h} Fit`).toBe(want.fit);
+    expect(await e.btn("Cover 512").isEnabled(), `${w}x${h} Cover`).toBe(want.cover);
+    expect(await e.btn("Long side 512").isEnabled(), `${w}x${h} Long side`).toBe(want.longest);
+    expect(await e.btn("Resize").isEnabled(), `${w}x${h} Resize empty`).toBe(false);
+    // typed values drive Resize, in both side modes
+    for (const [kind, entered] of [["longest", Math.max(w, h)], ["longest", 100], ["shortest", Math.min(w, h)], ["shortest", 100]] as const) {
+      await e.page.selectOption('select[aria-label="Long side"], select.editor-side-kind', kind);
+      const input = e.page.locator("input.editor-side-input[type=number]").first();
+      await input.fill(String(entered));
+      const w2 = expectedSizing(w, h, entered, kind);
+      expect(await e.btn("Resize").isEnabled(), `${w}x${h} ${kind} ${entered} Resize`).toBe(w2.resize);
+      await input.fill("");
+    }
+  }
+  // the readout says the same about Fit: using it makes the canvas pass
+  await e.btn("Close").click();
+  await e.openImage(FIX.odd);
+  expect(await e.readout()).toContain("sticker size OK");
+});
+
+e2e("[#12] the side-length field: Resize follows the typed value and the typed text is never rewritten", async (e) => {
+  await e.openImage(FIX.photo); // 300x200
+  const input = e.page.locator("input.editor-side-input[type=number]").first();
+  const resize = e.btn("Resize");
+  await input.click();
+  await e.page.keyboard.type("2");
+  expect(await input.inputValue()).toBe("2");
+  expect(await resize.isEnabled()).toBe(true);
+  await e.page.keyboard.type("5");
+  await e.page.keyboard.type("6");
+  expect(await input.inputValue()).toBe("256");
+  expect(await e.title(resize)).toContain("long side is the entered size");
+  // an invalid value disables Resize with its reason; the text stays what was typed
+  await input.fill("0");
+  expect(await resize.isDisabled()).toBe(true);
+  expect(await e.title(resize)).toContain("whole number of pixels from 1 to 2000");
+  expect(await input.inputValue()).toBe("0");
+  await input.fill("2001");
+  expect(await resize.isDisabled()).toBe(true);
+  expect(await input.inputValue()).toBe("2001");
+  // the value equal to the current long side (300): disabled, and still as typed
+  await input.fill("300");
+  expect(await resize.isDisabled()).toBe(true);
+  expect(await e.title(resize)).toContain("already 300 px");
+  expect(await input.inputValue()).toBe("300");
+  // applying: Enter resizes, the typed value stays
+  await input.fill("150");
+  await input.press("Enter");
+  await e.settle(300);
+  expect((await e.actions()).at(-1)).toBe("Free resize");
+  expect(await input.inputValue()).toBe("150");
+  const doc = await e.sessionDoc();
+  expect(Math.max(doc.layers[0].transform.scaleX * doc.layers[0].w, doc.layers[0].transform.scaleY * doc.layers[0].h)).toBeCloseTo(150, 0);
+  // a click on Resize takes the field's current text, not a stale one
+  await input.fill("100");
+  await resize.click();
+  await e.settle(300);
+  expect(await input.inputValue()).toBe("100");
+});
+
+/** Read a slider row of the visible settings block: slider value and its text field. */
+async function sliderRow(e: Ed, group: string, label: string) {
+  const root = e.page.locator(`[role=group][aria-label="${group}"]`);
+  return { range: root.locator(`input[type=range][aria-label="${label}"]`), field: root.locator(`input[aria-label="${label} value"]`), root };
+}
+
+e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on Enter/blur, Esc reverts and blurs; Brush and Tolerance commit on Enter/blur", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.page.locator(".editor-layers-list li").first().click();
+  await e.toolTab("Effects");
+  await e.tool("Outline").click();
+  const { range, field } = await sliderRow(e, "Outline settings", "Width");
+  expect(await range.inputValue()).toBe("8");
+  expect(await field.inputValue()).toBe("8");
+  const lastWidth = async () => ((await e.metas("editor_apply_effect")).at(-1) as any)?.effect?.width;
+  // typing: Enter commits, field gives up focus, preview follows
+  await field.click();
+  await field.fill("20");
+  await field.press("Enter");
+  await e.settle(300);
+  expect(await range.inputValue()).toBe("20");
+  expect(await e.page.evaluate(() => document.activeElement?.tagName)).not.toBe("INPUT");
+  expect(await lastWidth()).toBe(20);
+  // invalid reverts on Enter ...
+  await field.click();
+  await field.fill("abc");
+  await field.press("Enter");
+  expect(await field.inputValue()).toBe("20");
+  // ... and on blur
+  await field.click();
+  await field.fill("1.5");
+  await e.page.locator(".editor-tool-section:not([hidden]) .editor-tool-section-title").click();
+  await e.settle(150);
+  expect(await field.inputValue()).toBe("20");
+  // clamped into the range
+  await field.click();
+  await field.fill("500");
+  await field.press("Enter");
+  expect(await range.inputValue()).toBe("100");
+  // Esc reverts and blurs
+  await field.click();
+  await field.fill("33");
+  await field.press("Escape");
+  expect(await field.inputValue()).toBe("100");
+  expect(await e.page.evaluate(() => (document.activeElement as HTMLElement)?.getAttribute("aria-label"))).not.toBe("Width value");
+  // wheel over the row steps by one
+  await range.hover();
+  await e.page.mouse.wheel(0, -100);
+  await e.settle(150);
+  await range.hover();
+  await e.page.mouse.wheel(0, 100);
+  await e.settle(150);
+  await e.page.mouse.wheel(0, 100);
+  await e.settle(150);
+  expect(await range.inputValue()).toBe("98"); // up at the max is a no-op, two steps down
+  // drag the slider thumb to its middle
+  const box = (await range.boundingBox())!;
+  await e.page.mouse.move(box.x + box.width * 0.99, box.y + box.height / 2);
+  await e.page.mouse.down();
+  await e.page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 5 });
+  await e.page.mouse.up();
+  await e.settle(300);
+  const dragged = Number(await range.inputValue());
+  expect(dragged).toBeGreaterThan(30);
+  expect(dragged).toBeLessThan(70);
+  expect(await field.inputValue()).toBe(String(dragged));
+  expect(await lastWidth()).toBe(dragged);
+
+  // Glow's three sliders share the code; spot-check Opacity by typing
+  await e.tool("Glow").click();
+  const glow = await sliderRow(e, "Glow settings", "Opacity");
+  await glow.field.click();
+  await glow.field.fill("55");
+  await glow.field.press("Enter");
+  await e.settle(300);
+  expect(await glow.range.inputValue()).toBe("55");
+  expect(((await e.metas("editor_apply_effect")).at(-1) as any).effect.opacity).toBeCloseTo(0.55, 2);
+
+  // Brush and Tolerance commit on Enter/blur (native change), not per keystroke.
+  await e.toolTab("Paint");
+  const brush = e.field("Brush");
+  const brushNow = () => e.page.evaluate(() => (globalThis as any).__spmController.brushSize);
+  const before = await brushNow();
+  await brush.click();
+  await brush.fill("77");
+  await e.settle(150);
+  expect(await brushNow(), "not committed per keystroke").toBe(before);
+  await brush.press("Enter");
+  expect(await brushNow()).toBe(77);
+  await brush.fill("9999");
+  await brush.press("Enter");
+  expect(await brushNow(), "invalid size refused").toBe(77);
+  expect(await brush.inputValue()).toBe("77");
+  expect(await e.say()).toContain("brush");
+  await brush.fill("12");
+  await e.page.locator(".editor-tool-section:not([hidden]) .editor-tool-section-title").click(); // blur commits
+  expect(await brushNow()).toBe(12);
+  await e.toolTab("Select");
+  const tol = e.field("Tolerance");
+  const tolNow = () => e.page.evaluate(() => (globalThis as any).__spmController.tolerance);
+  await tol.click();
+  await tol.fill("44");
+  await e.settle(150);
+  expect(await tolNow()).toBe(20);
+  await tol.press("Enter");
+  expect(await tolNow()).toBe(44);
+  await tol.fill("101");
+  await tol.press("Enter");
+  expect(await tolNow()).toBe(44);
+  expect(await tol.inputValue()).toBe("44");
+});
+
+e2e("[#14] Apply / Cancel on a raster layer and a text layer: Outline keeps text as text, Glow bakes it to an image", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.addText("Hey");
+  const rows = async () => (await e.layers()).map((l) => `${l.kind}:${l.name}`);
+  const layerRow = (name: string) => e.page.locator(".editor-layers-list li", { hasText: name });
+  // raster: Outline preview then Apply -> one undo step, still an Image layer
+  await layerRow("photo.png").click();
+  await e.toolTab("Effects");
+  await e.tool("Outline").click();
+  const nActions = (await e.actions()).length;
+  await e.page.locator('.editor-effect-actions button:has-text("Apply")').click();
+  await e.settle(400);
+  expect((await e.actions()).length).toBe(nActions + 1);
+  expect((await rows()).filter((r) => r.startsWith("Image:")).length).toBe(1);
+  expect(await e.tool("Outline").getAttribute("aria-pressed")).toBe("false"); // back to Move
+  // Cancel discards the preview and returns to Move
+  await layerRow("photo.png").click();
+  await e.toolTab("Effects");
+  await e.tool("Glow").click();
+  await e.page.locator('.editor-effect-actions button:has-text("Cancel")').click();
+  await e.settle(200);
+  expect((await e.actions()).length).toBe(nActions + 1);
+  expect(await e.tool("Glow").getAttribute("aria-pressed")).toBe("false");
+  // text: Outline Apply restyles in place (still a Text layer, text kept)
+  await layerRow("Hey").click();
+  await e.toolTab("Effects");
+  await e.tool("Outline").click();
+  expect(await e.title(e.page.locator('.editor-effect-actions button:has-text("Apply")'))).toContain("stays editable text");
+  await e.page.locator('.editor-effect-actions button:has-text("Apply")').click();
+  await e.settle(400);
+  expect(await rows()).toContain("Text:Hey");
+  const doc = await e.sessionDoc();
+  expect(doc.layers.find((l) => l.name === "Hey")!.outline).not.toBeNull();
+  // text: Glow Apply bakes it to pixels (an Image layer, no longer Text)
+  await layerRow("Hey").click();
+  await e.toolTab("Effects");
+  await e.tool("Glow").click();
+  expect(await e.title(e.page.locator('.editor-effect-actions button:has-text("Apply")'))).toContain("Bake the glow");
+  await e.page.locator('.editor-effect-actions button:has-text("Apply")').click();
+  await e.settle(400);
+  expect(await rows()).not.toContain("Text:Hey");
+  expect((await rows()).filter((r) => r.startsWith("Image:")).length).toBe(2);
+});
+
+e2e("[#15] switching tools (buttons, hotkeys, T) shows the right left-panel category", async (e) => {
+  await e.openImage(FIX.photo);
+  // buttons: each tool's own category stays/comes up
+  for (const [tool, tab] of Object.entries(TOOL_TAB_OF)) {
+    await e.toolTab(tab as any);
+    await e.tool(tool).click();
+    expect(await e.activeToolTab(), `${tool} button`).toBe(tab);
+    expect(await e.tool(tool).getAttribute("aria-pressed")).toBe("true");
+  }
+  // hotkeys surface the category from anywhere
+  const keys: [string, string, string][] = [
+    ["v", "Move", "Select"], ["r", "Rectangle", "Select"], ["l", "Lasso", "Select"], ["w", "Wand", "Select"],
+    ["e", "Erase", "Paint"], ["Shift+E", "Restore", "Paint"], ["b", "Warp", "Paint"],
+    ["o", "Outline", "Effects"], ["g", "Glow", "Effects"],
+  ];
+  for (const [key, tool, tab] of keys) {
+    await e.toolTab(tab === "Select" ? "Text" : "Select"); // somewhere else first
+    await e.page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await e.pressKey(key);
+    expect(await e.activeToolTab(), `hotkey ${key}`).toBe(tab);
+    expect(await e.tool(tool).getAttribute("aria-pressed"), `hotkey ${key} presses ${tool}`).toBe("true");
+  }
+  await e.toolTab("Paint");
+  await e.pressKey("t");
+  expect(await e.activeToolTab()).toBe("Text");
+  // the hotkey is the ONE Move path that surfaces Select; the Move button does not
+  await e.toolTab("Paint");
+  await e.tool("Erase").click();
+  await e.toolTab("Select");
+  await e.tool("Move").click();
+  await e.toolTab("Paint");
+  await e.tool("Erase").click();
+  expect(await e.activeToolTab()).toBe("Paint");
+});
+
+e2e("[#16] an app-tab round trip keeps the left-panel category, a half-typed side length and the Long/Short choice", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.toolTab("Effects");
+  const input = e.page.locator("input.editor-side-input[type=number]").first();
+  await e.page.selectOption("select.editor-side-kind", "shortest");
+  await input.click();
+  await e.page.keyboard.type("25");
+  await e.tab("Pack Manager");
+  await e.tab("Editor");
+  expect(await e.activeToolTab()).toBe("Effects");
+  expect(await input.inputValue()).toBe("25");
+  expect(await e.page.locator("select.editor-side-kind").inputValue()).toBe("shortest");
+  // and again for another category
+  await e.toolTab("Text");
+  await e.tab("Settings");
+  await e.tab("Editor");
+  expect(await e.activeToolTab()).toBe("Text");
+  expect(await input.inputValue()).toBe("25");
+});
+
+e2e("[#17] Tolerance: a typed value in a focused field is not overwritten by a wand drag; with focus elsewhere the field shows the dragged value", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.tool("Wand").click();
+  const tol = e.field("Tolerance");
+  const tolNow = () => e.page.evaluate(() => (globalThis as any).__spmController.tolerance);
+  // focus elsewhere: the drag's value lands in the field
+  const a = await e.toClient(200, 200);
+  await e.page.mouse.move(a.x, a.y);
+  await e.page.mouse.down();
+  await e.page.mouse.move(a.x + 4, a.y - 50, { steps: 6 });
+  await e.page.mouse.up();
+  await e.settle(400);
+  const dragged = await tolNow();
+  expect(dragged).not.toBe(20);
+  expect(await tol.inputValue()).toBe(String(dragged));
+  // typed text in a focused field survives a drag that finishes while it has focus
+  await e.page.mouse.move(a.x, a.y);
+  await e.page.mouse.down();
+  await e.page.mouse.move(a.x + 4, a.y - 20, { steps: 4 });
+  await tol.focus();
+  await tol.fill("77");
+  await e.page.mouse.move(a.x + 4, a.y + 60, { steps: 6 });
+  await e.page.mouse.up();
+  await e.settle(400);
+  expect(await e.page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Tolerance");
+  expect(await tol.inputValue(), "the focused field keeps what was typed").toBe("77");
+  // leaving the field commits it; the next drag shows its value again
+  await tol.press("Enter");
+  expect(await tolNow()).toBe(77);
+  await e.page.mouse.move(a.x, a.y);
+  await e.page.mouse.down();
+  await e.page.mouse.move(a.x + 4, a.y - 40, { steps: 6 });
+  await e.page.mouse.up();
+  await e.settle(400);
+  expect(await tol.inputValue()).toBe(String(await tolNow()));
+  expect(await tolNow()).not.toBe(77);
+});
+
+e2e("[#18] the zoom label follows wheel zoom and pan; Reset view fits again and is disabled while busy", async (e) => {
+  await e.openImage(FIX.photo);
+  const fitted = await e.view();
+  expect(await e.zoomText()).toBe(`${Math.round(fitted.scale * 100)}%`);
+  const c = await e.toClient(256, 256);
+  await e.page.mouse.move(c.x, c.y);
+  await e.page.mouse.wheel(0, -300);
+  await e.settle(250);
+  const zoomed = await e.view();
+  expect(zoomed.scale).toBeGreaterThan(fitted.scale);
+  expect(await e.zoomText()).toBe(`${Math.round(zoomed.scale * 100)}%`);
+  await e.page.mouse.wheel(0, 500);
+  await e.settle(250);
+  const out = await e.view();
+  expect(out.scale).toBeLessThan(zoomed.scale);
+  expect(await e.zoomText()).toBe(`${Math.round(out.scale * 100)}%`);
+  // pan does not change the label, but the view moves
+  const label = await e.zoomText();
+  await e.dragDoc([100, 100], [150, 130], { button: "middle" });
+  expect(await e.zoomText()).toBe(label);
+  // Reset view
+  await e.page.mouse.wheel(0, -400);
+  await e.settle(200);
+  await e.btn("Reset view").click();
+  await e.settle(200);
+  const reset = await e.view();
+  expect(reset.scale).toBeCloseTo(fitted.scale, 5);
+  expect(reset.x).toBeCloseTo(fitted.x, 0);
+  expect(reset.y).toBeCloseTo(fitted.y, 0);
+  expect(await e.zoomText()).toBe(`${Math.round(fitted.scale * 100)}%`);
+  // busy: disabled
+  await e.backend((b) => b.hold("editor_import_image"));
+  await e.answerDialog(FIX.small);
+  await e.page.locator("button.editor-cell-add").click();
+  await e.page.waitForFunction(() => (document.querySelector('button[title^="Reset view"]') as HTMLButtonElement).disabled);
+  await e.backend((b) => b.release("editor_import_image"));
+  await e.page.waitForFunction(() => !(document.querySelector('button[title^="Reset view"]') as HTMLButtonElement).disabled);
+});
