@@ -331,6 +331,11 @@ export class EditorController extends EditorCommands {
     this.textOverlay = overlay;
   }
 
+  /** Save the stage's view on unmount so a remount restores it (S08). Registration only: no notify, no version bump. */
+  saveViewTransform(view: ViewTransform): void {
+    this.viewTransform = view;
+  }
+
   /** Its inverse; a no-op when `overlay` is no longer the registered one. Registration only: no notify. */
   detachTextOverlay(overlay: TextEditOverlay): void {
     if (this.textOverlay === overlay) this.textOverlay = null;

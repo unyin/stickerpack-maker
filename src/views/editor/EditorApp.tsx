@@ -46,6 +46,7 @@ export function EditorApp() {
   const parts = renderEditor();
   // Mutable-snapshot pattern (contract #4): the version is the snapshot, the
   // controller's fields are read below when this renders.
+  // The third argument (server snapshot) exists only for the server-render test.
   const version = useSyncExternalStore(subscribe, snapshot, snapshot);
   const [dropTarget, setDropTarget] = useState<DropTarget>(null);
 

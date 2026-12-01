@@ -1043,8 +1043,13 @@ export abstract class EditorCommands {
    */
   effectSettingsChanged(): void {
     this.command(() => {
-      this.warpRadius = this.effects.warp().radius; // the stage's brush radius source
+      this.syncWarpRadius();
     });
+  }
+
+  /** The stage's brush radius source: follows the effects port's warp radius. */
+  private syncWarpRadius(): void {
+    this.warpRadius = this.effects.warp().radius;
   }
 
   /** The free-resize side-kind choice (CMT-152): its label re-renders from it. */
@@ -1299,7 +1304,7 @@ export abstract class EditorCommands {
       const { press, gesture: g } = finished;
       if (g.dragged) {
         this.effects.setWarp({ radius: g.radius, strength: g.strength }); // for the next click
-        this.warpRadius = this.effects.warp().radius; // the stage's brush radius source follows
+        this.syncWarpRadius();
       }
       else press.place(g.center, g.radius, g.strength); // a click: the bar's values
       const image = press.finish();

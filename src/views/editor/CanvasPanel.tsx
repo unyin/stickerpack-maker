@@ -87,8 +87,9 @@ export function CanvasPanel({
     controller.preview.request(controller.previewRequest());
     return () => {
       // Only a pure unmount saves the view: on a session change the command's
-      // reset already ran and its null wins, so the new session fits.
-      if (controller.session === session) controller.viewTransform = stage.view();
+      // reset already ran and its null wins, so the new session fits. A stage
+      // that never fitted (0×0 host) has no view worth restoring.
+      if (controller.session === session && stage.viewSettled) controller.saveViewTransform(stage.view());
       // endSession already detached it; a later stage is not this one to detach.
       if (controller.stage === stage) controller.detachStage();
       stage.destroy();
