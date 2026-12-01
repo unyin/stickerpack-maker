@@ -168,9 +168,8 @@ export class EditorController extends EditorCommands {
   leftTab: ToolsPanelTab = "select";
   /** The active right panel tab. */
   rightTab: RightTab = "layers";
-  /** How often each tab set was written: the render pass shows it once per write. */
+  /** How often the left tab set was written: the render pass shows it once per write. */
   leftTabShows = 0;
-  rightTabShows = 0;
   /** A committed Emoji String waiting for the box to show it, else null. */
   emojiDraft: string | null = null;
   /** A wand drag's tolerance waiting for the field to show it, else null. */
@@ -286,6 +285,21 @@ export class EditorController extends EditorCommands {
    */
   private preNotify(): void {
     const current = this.session;
+    // The Emoji leaf's rule (S10, from refresh() at 11bacb6): the leaf hides in
+    // Thumbnail mode and is recomputed on EVERY notify from the session's
+    // mode, never set once, so a Thumbnail session handing off to a Sticker
+    // session brings it back. The panel goes back to Layers whenever the
+    // visible tab set changes. Guarded on a session: today the rule ran only
+    // after refresh()'s no-session return, and endSession resets `constraints`
+    // to STICKER, so an unguarded recompute would flip the leaf on Close and
+    // send a reopened Thumbnail session from Actions to Layers.
+    if (current) {
+      const emojiHidden = this.constraints.mode === "thumbnail";
+      if (emojiHidden !== this.emojiLeafHidden) {
+        this.emojiLeafHidden = emojiHidden;
+        this.rightTab = "layers";
+      }
+    }
     const basis = this.basis;
     if (!current || !basis) return;
     const next = nextEffectBasis(basis, current.doc, current.selection);

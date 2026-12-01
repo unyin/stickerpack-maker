@@ -338,7 +338,6 @@ export abstract class EditorCommands {
   declare leftTab: ToolsPanelTab;
   declare rightTab: RightTab;
   declare leftTabShows: number;
-  declare rightTabShows: number;
   declare emojiDraft: string | null;
   declare toleranceValue: number | null;
   declare cancelDownloadShown: boolean;
@@ -675,8 +674,11 @@ export abstract class EditorCommands {
       // The stage goes from the controller at once; CanvasPanel's cleanup
       // destroys the instance once this command's notify has rendered.
       this.viewTransform = null;
-      this.detachStage();
+      // The session goes before the stage detaches: detachStage's nested
+      // notify runs the pre-notify step, whose Emoji-leaf rule is guarded on a
+      // session and must not see the reset constraints with one still open.
       this.session = null;
+      this.detachStage();
       this.tool = "move";
       // The no-session UI shows at once: the effect bar hides and no tool
       // button stays pressed (SPM-8). run()'s closing notify covers the
@@ -1027,11 +1029,15 @@ export abstract class EditorCommands {
     });
   }
 
-  /** Surface one right panel tab; the same counter rule as surfaceLeftTab. */
+  /**
+   * Surface one right panel tab: a tab click writes it (one notify, even for
+   * the tab already shown). RightPanel renders `rightTab`, and its lists reveal
+   * on every render and on a switch; the Emoji-leaf rule can override it in the
+   * pre-notify step.
+   */
   surfaceRightTab(name: RightTab): void {
     this.command(() => {
       this.rightTab = name;
-      this.rightTabShows++;
     });
   }
 
