@@ -17,45 +17,33 @@
 // S08 (SPM-48) mounts the Editor as a React root (src/views/editor/): the
 // canvas half, the message row, the empty state, the keyboard ladder and the
 // drag-drop registration are React's now. This file is the lazy builder of the
-// not-yet-ported el() pieces (toolbar, tools panel, status strip),
-// which EditorApp embeds through ImperativeNode and keeps current from its
+// not-yet-ported el() pieces (the Text section), which EditorApp embeds through ImperativeNode and keeps current from its
 // interim driver (`refresh()` below, run on every controller version).
+//
+// S09 (SPM-49) ports the toolbar, the tools panel and the status strip to JSX
+// (src/views/editor/Toolbar.tsx, ToolsPanel.tsx, StatusStrip.tsx); the Text
+// section and EffectControls stay here and are embedded by ToolsPanel.
 import "../editor/editor.css";
-import { cancelBackgroundDownload, IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
-import { editorController, type EditorNav, type ToolsPanelTab } from "../editor/app/editor-controller";
-import { backgroundTarget } from "../editor/model/background";
-import { BRUSH_SIZE, brushSizeProblem } from "../editor/model/brush";
-import { readoutStatus, TEXT_FONT_SIZE, TEXT_OUTLINE_WIDTH } from "../editor/model/constraints";
-import {
-  fillToBox,
-  fitToBox,
-  layerIndex,
-  scaleLongestSide,
-  textStyleOf,
-  type Doc,
-  type ResizeSide,
-} from "../editor/model/document";
-import { effectTarget, warpTarget } from "../editor/model/effects";
-import { shortcutLabel, type ShortcutAction } from "../editor/model/shortcuts";
+import { IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
+import { editorController, type EditorNav } from "../editor/app/editor-controller";
+import { TEXT_FONT_SIZE, TEXT_OUTLINE_WIDTH } from "../editor/model/constraints";
+import { textStyleOf } from "../editor/model/document";
 import { isHexColor, fontSizeProblem, outlineWidthProblem, DEFAULT_OUTLINE_COLOR, type NextStyle } from "../editor/model/text";
-import { TOLERANCE, toleranceProblem } from "../editor/model/wand";
-import { EXHAUSTED_TITLE, saveBlocker } from "../editor/save";
+import { EXHAUSTED_TITLE } from "../editor/save";
 import { megabytes } from "../editor/view/download-text";
 import { EffectControls } from "../editor/view/effect-controls";
 import { EYEDROPPER_STEM, EYEDROPPER_TITLE, eyedropperButton } from "../editor/view/eyedropper";
 import { FontPicker } from "../editor/view/font-picker";
 import {
-  cutBlocker,
   editTextBlocker,
   fontChoices,
-  sizeToolBlocker,
   textBlocker,
   textOverlayPlacement,
-  type SizeTool,
   type ViewTransform,
 } from "../editor/view/geometry";
 import { confirmChoice } from "../dialog";
 import { el } from "../ui";
+import { blockedTitle } from "./editor/titles";
 import type { StickerOrigin } from "../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../shared/thumbnail-origin";
 
@@ -78,14 +66,16 @@ editorController.attachDialogs({
 });
 
 /**
- * The still-el() pieces of the Editor, built once and cached (S08): the
- * toolbar, the two side panels and the status strip, which EditorApp embeds,
- * and the interim driver that keeps them current between controller notifies.
+ * The still-el() pieces of the Editor, built once and cached: the Text
+ * section (S11 ports it), EffectControls (an island
+ * the React ToolsPanel embeds the blocks of), and the interim driver that
+ * keeps the el() pieces current between controller notifies.
  */
 export interface EditorParts {
-  readonly toolbar: HTMLElement;
-  readonly toolsPanel: HTMLElement;
-  readonly statusStrip: HTMLElement;
+  /** The Text tab's section, embedded whole in the tools panel until S11. */
+  readonly textSection: HTMLElement;
+  /** The effect tools' settings island: one instance per app run, so a remount keeps the typed values. */
+  readonly effectControls: EffectControls;
   /** The surviving sections of the old refresh(): EditorApp runs it on every controller version. */
   refresh(): void;
 }
@@ -108,111 +98,7 @@ function buildEditor(): EditorParts {
   // lives there, so the view only renders what it says and calls its methods.
   const controller = editorController;
 
-  const zoomLabel = el("span", { class: "editor-zoom muted" });
-  const dirtyLabel = el("span", { class: "editor-dirty" }, "● Unsaved changes");
-  // Live readout of the canvas against the constraint set (SPEC §6).
-  const readout = el("span", { class: "editor-readout", "aria-live": "polite" });
-
-  const undoButton = button("Undo", () => {
-    controller.clearNote();
-    controller.session?.undoSelectionFirst();
-  });
-  const redoButton = button("Redo", () => {
-    controller.clearNote();
-    controller.session?.redoSelectionFirst();
-  });
-  // Sizing tools (SPEC §6), all on the whole image as one group. Their labels
-  // and titles come from the active constraint set and are (re)set in
-  // refresh(), which every session start runs.
-  const fitButton = button("Fit", () =>
-    controller.resizeWholeImage(`Fit in ${controller.constraints.side}`, (doc, c) => fitToBox(doc, c, controller.constraints.side)),
-  );
-  // Sizing tool 4 (SPEC §6): Cover is to Fit what CSS cover is to contain.
-  const fillButton = button("Cover", () =>
-    controller.resizeWholeImage(`Cover ${controller.constraints.side}`, (doc, c) => fillToBox(doc, c, controller.constraints.side)),
-  );
-  const longestButton = button("Long side", () =>
-    controller.resizeWholeImage(`Long side ${controller.constraints.side}`, (doc, c) => scaleLongestSide(doc, c, controller.constraints.side)),
-  );
-  // The free-resize side-kind choice (CMT-152). It reads as one sentence with
-  // the static "side"/"px" text and the field (SPEC §6, owner 2026-11-25):
-  // "[Long/Short] side [N] px Resize".
-  // The select's Name stem (the §2 title contract): its aria-label and the
-  // tooltip's name come from this one string.
-  const sideKindStem = "Long side";
-  const sideKind = el("select", { class: "editor-side-kind", "aria-label": sideKindStem }) as HTMLSelectElement;
-  sideKind.append(
-    el("option", { value: "longest" }, "Long"),
-    el("option", { value: "shortest" }, "Short"),
-  );
-  sideKind.addEventListener("change", () => {
-    controller.setFreeSide(sideKind.value as ResizeSide);
-  });
-  const sideInput = el("input", {
-    class: "editor-side-input",
-    type: "number",
-    min: "1",
-    max: String(IMPORT_MAX_SIDE),
-    step: "1",
-    placeholder: "px",
-    // The label is set in refresh(), from the side-kind choice.
-  }) as HTMLInputElement;
-  const resizeButton = button("Resize", () => controller.freeResize(enteredSide()));
-  const boxButton = button("Guide", () => controller.toggleBox());
-  // Labelled with the actual box size in refresh(): it is capped at the canvas.
-  const cropButton = button("Crop", () => controller.run(() => controller.cropToBox()));
-  const resetViewButton = button("Reset view", () => controller.stage?.fit());
-  // Close ends the session, so it carries the app's danger treatment (SPEC §6).
-  const closeButton = button("Close", () => controller.run(async () => void (await controller.closeSession())), "danger");
-  const saveButton = button("Save…", () => controller.run(() => controller.saveSession()), "primary");
-  const saveStem = "Save… (Ctrl+S)";
-  /**
-   * A control's title under the §2 contract: the name stem always stays and a
-   * blocker reason replaces the description; `idle` (the enabled title) shows
-   * when there is none.
-   */
-  const blockedTitle = (name: string, reason: string | null, idle: string): string =>
-    reason !== null ? `${name} — ${reason}` : idle;
-  /** The Save button's idle title: what saving does in the session's mode. */
-  const saveTitle = () =>
-    controller.constraints.mode === "thumbnail"
-      ? `${saveStem} — Save the canvas as this pack's thumbnail`
-      : `${saveStem} — Save the canvas as a sticker in a pack`;
   // Cut selection tools and paste (SPM-9).
-  const moveToolButton = button("Move", () => controller.setTool("move"));
-  const rectToolButton = button("Rectangle", () => controller.setTool("rect"));
-  const lassoToolButton = button("Lasso", () => controller.setTool("lasso"));
-  const wandToolButton = button("Wand", () => controller.setTool("wand"));
-  const cutButton = button("Cut", () => controller.run(() => controller.cutSelection()));
-  const pasteButton = button("Paste", () => controller.run(() => controller.pasteFromButton()));
-  // Tooltips follow the §2 contract: Name (Shortcut) — one-line description
-  // (SPEC §6 Layout). The single-key tool shortcuts are the table's own.
-  const toolTitle = (name: string, action: ShortcutAction, description: string): string => {
-    const key = shortcutLabel(action);
-    return key ? `${name} (${key}) — ${description}` : `${name} — ${description}`;
-  };
-  moveToolButton.title = toolTitle("Move", "move", "Drag layers to move them, or empty space to pan");
-  rectToolButton.title = toolTitle("Rectangle", "rect", "Drag on the canvas to select a rectangle to cut");
-  lassoToolButton.title = toolTitle(
-    "Lasso",
-    "lasso",
-    "Click to place points, drag to draw freehand; click the start point, double-click or press Enter to close (Backspace removes the last point or stroke, Esc cancels)",
-  );
-  wandToolButton.title = toolTitle(
-    "Wand",
-    "wand",
-    "Click to select the colour-similar pixels of the selected image layer (or the base image); drag to set the tolerance; Shift adds a region, Alt removes one",
-  );
-  const cutStem = "Cut (Ctrl+X)";
-  const cutTitle = `${cutStem} — Move the selected pixels into a new floating layer at the same spot`;
-  // Effect tools (SPM-8): each targets the selected layer, else the base image.
-  const outlineToolButton = button("Outline", () => controller.setTool("outline"));
-  const glowToolButton = button("Glow", () => controller.setTool("glow"));
-  const warpToolButton = button("Warp", () => controller.setTool("warp"));
-  outlineToolButton.title = toolTitle("Outline", "outline", "Outline the selected layer (or the base image): preview, then Apply");
-  glowToolButton.title = toolTitle("Glow", "glow", "Give the selected layer (or the base image) a fuzzy glow: preview, then Apply");
-  warpToolButton.title = toolTitle("Warp", "warp", "Enlarge parts of the selected layer (or the base image) with a bulge brush");
-
   const effectControls = new EffectControls({
     change: () => controller.effectSettingsChanged(),
     pick: (apply) => controller.stage?.beginColorPick(apply),
@@ -227,7 +113,6 @@ function buildEditor(): EditorParts {
     warp: () => effectControls.warp,
     setWarp: (settings) => effectControls.setWarp(settings),
   });
-  const pasteTitle = "Paste (Ctrl+V) — Paste an image from the clipboard as a new layer";
   // Text tool (SPM-9): the controls style the selected text layers, or the next new text.
   const textButton = button("Add text", () => editText(null));
   const editTextButton = button("Edit text", () => {
@@ -376,301 +261,29 @@ function buildEditor(): EditorParts {
     controller.restyle({ outline: width === 0 ? null : { color, width } });
     afterStyleChange(outlineWidthInput);
   });
-  // Background removal and the refine brush (SPM-7): on the selected image layer, or the base image.
-  const removeBackgroundButton = button("Remove background", () => controller.run(() => controller.removeBackground()));
-  const removeBackgroundStem = "Remove background";
-  const removeBackgroundTitle =
-    `${removeBackgroundStem} — Make the background of the selected image layer (or the base image) transparent; works offline after a one-time model download`;
-  const eraseToolButton = button("Erase", () => controller.setTool("erase"));
-  const restoreToolButton = button("Restore", () => controller.setTool("restore"));
-  eraseToolButton.title = toolTitle("Erase", "erase", "Paint on the selected image layer (or the base image) to make it transparent");
-  restoreToolButton.title = toolTitle(
-    "Restore",
-    "restore",
-    "Paint on the selected image layer (or the base image) to bring back what was removed or erased",
-  );
-  // The brush size's Name stem, shared by its aria-label and its tooltip.
-  const brushStem = "Brush";
-  const brushSizeInput = el("input", {
-    class: "editor-side-input",
-    type: "number",
-    min: String(BRUSH_SIZE.min),
-    max: String(BRUSH_SIZE.max),
-    step: "1",
-    value: String(BRUSH_SIZE.initial),
-    "aria-label": brushStem,
-  }) as HTMLInputElement;
-  brushSizeInput.title = `${brushStem} — The brush size in canvas px (${BRUSH_SIZE.min}–${BRUSH_SIZE.max})`;
-  brushSizeInput.addEventListener("change", () => {
-    const size = Number(brushSizeInput.value);
-    const problem = brushSizeProblem(size);
-    if (problem) {
-      controller.say(problem);
-      brushSizeInput.value = String(controller.brushSize);
-      return;
-    }
-    controller.setBrushSize(size); // a valid size replaces an earlier complaint, as any command does
-    brushSizeInput.blur();
-  });
-  // The tolerance's Name stem, shared by its aria-label and its tooltip.
-  const toleranceStem = "Tolerance";
-  const toleranceInput = el("input", {
-    class: "editor-side-input",
-    type: "number",
-    min: String(TOLERANCE.min),
-    max: String(TOLERANCE.max),
-    step: "1",
-    value: String(TOLERANCE.initial),
-    "aria-label": toleranceStem,
-  }) as HTMLInputElement;
-  toleranceInput.title = `${toleranceStem} — How far each colour channel may drift from the clicked sample, in percent (${TOLERANCE.min}–${TOLERANCE.max})`;
-  toleranceInput.addEventListener("change", () => {
-    const value = Number(toleranceInput.value);
-    const problem = toleranceProblem(value);
-    if (problem) {
-      controller.say(problem);
-      toleranceInput.value = String(controller.tolerance);
-      return;
-    }
-    controller.setTolerance(value); // a valid tolerance replaces an earlier complaint, as any command does
-    toleranceInput.blur();
-  });
-  // The feather's Name stem, shared by its aria-label and its tooltip.
-  const featherStem = "Feather";
-  const featherInput = el("input", { type: "checkbox", "aria-label": featherStem }) as HTMLInputElement;
-  featherInput.checked = true;
-  featherInput.title = `${featherStem} — Soften the selection's edge by half a pixel; uncheck it for hard edges`;
-  featherInput.addEventListener("change", () => {
-    controller.setFeathered(featherInput.checked);
-    featherInput.blur();
-  });
-  // Shown only while the model downloads; stays usable while everything else waits.
-  const cancelDownloadButton = button("Cancel download", () => void cancelBackgroundDownload());
-  cancelDownloadButton.hidden = true;
   const addTextStem = "Add text";
   const addTextTitle =
     `${addTextStem} — Type a new text layer in the chosen font, size and colour (Enter to finish, Shift+Enter for a new line)`;
   const editTextStem = "Edit text";
   const editTextTitle = `${editTextStem} — Edit the selected text layer's text (or double-click it)`;
 
-  // Tooltips follow the §2 contract: Name (Shortcut) — one-line description.
-  // Sizing and crop have no single-key shortcut, so their names stand alone.
-  const undoStem = "Undo (Ctrl+Z)";
-  const undoTitle = `${undoStem} — Step back: the selection's own steps first, then the document's changes`;
-  const redoStem = "Redo (Ctrl+Y)";
-  const redoTitle = `${redoStem} — Step forward again: the selection's own steps first, then the document's changes`;
-  undoButton.title = undoTitle;
-  redoButton.title = redoTitle;
-  const sideWord = () => (controller.freeSide === "longest" ? "long" : "short");
-  const resizeTitle = () =>
-    `Resize — Scale everything on the canvas together so its ${sideWord()} side is the entered size ` +
-    `(1–${IMPORT_MAX_SIDE} px); the canvas size stays`;
-  resizeButton.title = resizeTitle();
-  sideKind.title = `${sideKindStem} — The entered size applies to the image's longest side (Short side: its shortest)`;
-  resetViewButton.title = "Reset view — Zoom and centre the canvas in view (changes the view only)";
-  boxButton.title = "Guide — Show or hide the crop guide";
-  const cropTitle = (size: string) =>
-    `Crop to ${size} — Discard everything outside the ${size} box; drag the image to choose what stays. The canvas size stays`;
-  closeButton.title = "Close — End the editing session; asks first while there are unsaved changes";
-  sideInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") controller.freeResize(enteredSide());
-  });
-  sideInput.addEventListener("input", () => refresh());
-
-  /** The free-resize field as a number; NaN when empty (so the shared rule rejects it). */
-  function enteredSide(): number {
-    return sideInput.value.trim() === "" ? NaN : Number(sideInput.value);
-  }
-
-  // A thin vertical rule between two of the top row's groups. Its 8px
-  // margins on BOTH sides own the row's spacing (owner, 2026-11-25: the old
-  // group borders gave 8px left and 3px right); the row's own gap is 0.
-  const rule = () => el("span", { class: "editor-sep", "aria-hidden": "true" });
-
-  // The top row (SPEC §6 Layout): Undo, Redo | the sizing tools | the
-  // free-resize sentence | Guide, Crop to {size} | spacer | Save…, Close.
-  const toolbar = el(
-    "div",
-    { class: "editor-toolbar" },
-    el(
-      "span",
-      { class: "editor-tool-group", role: "group", "aria-label": "Session" },
-      undoButton,
-      redoButton,
-    ),
-    rule(),
-    el(
-      "span",
-      { class: "editor-tool-group", role: "group", "aria-label": "Size" },
-      fitButton,
-      fillButton,
-      longestButton,
-    ),
-    rule(),
-    el(
-      "span",
-      { class: "editor-tool-group", role: "group", "aria-label": "Free resize" },
-      el("span", { class: "editor-side" }, sideKind, " side", sideInput, " px"),
-      resizeButton,
-    ),
-    rule(),
-    el(
-      "span",
-      { class: "editor-tool-group", role: "group", "aria-label": "Crop" },
-      boxButton,
-      cropButton,
-    ),
-    el("span", { class: "editor-spacer" }),
-    rule(),
-    el("span", { class: "editor-session-actions", role: "group", "aria-label": "Session actions" }, saveButton, closeButton),
-  );
-
-  // ---- The left tabbed tools panel (SPEC §6 Layout, SPM-15 D2) ----
-  //
-  // Browser-style tab leaves on the panel's own top edge: the active leaf
-  // merges into the body (its bottom border interrupts the body's top
-  // border, body background), the inactive leaves are shorter and dimmer on
-  // --bg. One category is visible at a time; Select is the default. The four
-  // text leaves total wider than the 192px panel and OVERHANG its right edge
-  // over the canvas — the owner-accepted state until the labels become icons
-  // (owner decision 2026-11-25); the leaves are deliberately not shrunk
-  // (editor.css carries the same note).
-  //
-  // The active tab is controller state (SPM-47): a tab click, setTool or
-  // opening text editing WRITES it through the controller, and refresh()
-  // runs the set's show() once per write. So a tab click shows its category
-  // and STAYS until another rule fires, exactly as before.
-  type TabGroup<K extends string> = {
-    readonly buttons: Record<K, HTMLButtonElement>;
-    /** The tablist row, ready to mount. */
-    readonly row: HTMLElement;
-    /** A section for one tab, wired to its leaf; call show() once all exist. */
-    readonly section: (name: K, ...children: HTMLElement[]) => HTMLElement;
-    readonly show: (name: K) => void;
-    /** Work that needs the shown panel laid out, run after any successful show. */
-    readonly afterShow: Partial<Record<K, () => void>>;
-  };
-
-  /**
-   * One tab system's leaves and panels, shared by both side panels (SPM-15):
-   * same leaves, same aria wiring, same one-visible-category rule. Only the
-   * group names its ids ("editor-tool-…" / "editor-layer-…") and chooses its
-   * section class; the left panel's browser-style leaves are the common CSS.
-   * `onClick` writes the active tab in the controller (it is a command).
-   */
-  function tabSet<K extends string>(
-    group: "tool" | "layer",
-    names: readonly K[],
-    labels: Record<K, string>,
-    tablistLabel: string,
-    onClick: (name: K) => void,
-  ): TabGroup<K> {
-    const buttons = {} as Record<K, HTMLButtonElement>;
-    const sections = {} as Record<K, HTMLElement>;
-    const afterShow: Partial<Record<K, () => void>> = {};
-    const show = (name: K): void => {
-      for (const tab of names) {
-        buttons[tab].setAttribute("aria-selected", String(tab === name));
-        sections[tab].hidden = tab !== name;
-      }
-      afterShow[name]?.();
-    };
-    for (const name of names) {
-      buttons[name] = el(
-        "button",
-        {
-          class: "editor-tool-tab",
-          type: "button",
-          role: "tab",
-          id: `editor-${group}-tab-${name}`,
-          "aria-selected": "false",
-          "aria-controls": `editor-${group}-panel-${name}`,
-          onclick: () => onClick(name),
-        },
-        labels[name],
-      ) as HTMLButtonElement;
-    }
-    const row = el(
-      "div",
-      { class: "editor-tabrow", role: "tablist", "aria-label": tablistLabel },
-      ...names.map((name) => buttons[name]),
-    );
-    const section = (name: K, ...children: HTMLElement[]): HTMLElement => {
-      const panel = el(
-        "section",
-        {
-          class: group === "tool" ? "editor-tool-section" : "editor-tabpanel",
-          role: "tabpanel",
-          id: `editor-${group}-panel-${name}`,
-          "aria-labelledby": `editor-${group}-tab-${name}`,
-          hidden: true,
-        },
-        ...children,
-      );
-      sections[name] = panel;
-      return panel;
-    };
-    return { buttons, row, section, show, afterShow };
-  }
-
-  const leftTabs = tabSet(
-    "tool",
-    ["select", "paint", "effects", "text"] as const,
-    { select: "Select", paint: "Paint", effects: "Effects", text: "Text" },
-    "Tool categories",
-    (name) => controller.surfaceLeftTab(name),
-  );
-  leftTabs.buttons.select.title = "Select — Move and select layers, cut and paste";
-  leftTabs.buttons.paint.title = "Paint — Erase, restore and warp pixels, and remove the background";
-  leftTabs.buttons.effects.title = "Effects — Outline or glow the selected layer";
-  leftTabs.buttons.text.title = toolTitle("Text", "text-tab", "Add and style text layers");
-  const toolList = (...buttons: HTMLElement[]): HTMLElement => el("div", { class: "editor-tool-list" }, ...buttons);
-  const toolSection = (name: ToolsPanelTab, title: string, ...children: HTMLElement[]): HTMLElement =>
-    leftTabs.section(name, el("h3", { class: "editor-tool-section-title" }, title), ...children);
-
-  // Select: the four selection tools, their two fields, then Cut and Paste.
-  const selectSection = toolSection(
-    "select",
-    "Select",
-    toolList(moveToolButton, rectToolButton, lassoToolButton, wandToolButton),
-    el("label", { class: "editor-field editor-field-indent" }, "Tolerance ", toleranceInput, " %"),
-    // The checkbox's own 4px UA inset is the row convention's source: every
-    // field row takes the same 4px, so they share one left inset.
-    el("label", { class: "editor-field" }, featherInput, " Feather"),
-    el("hr", { class: "editor-panel-sep" }),
-    toolList(cutButton, pasteButton),
-  );
-
-  // Paint: the refine brushes with their size, background removal (it stays
-  // with its brushes, owner decision 2026-11-25), and Warp's settings.
-  const paintSection = toolSection(
-    "paint",
-    "Paint",
-    toolList(eraseToolButton, restoreToolButton, warpToolButton),
-    el("label", { class: "editor-field editor-field-indent" }, "Brush ", brushSizeInput, " px"),
-    toolList(removeBackgroundButton, cancelDownloadButton),
-    effectControls.warpBlock,
-  );
-
-  // Effects: the two effect tools, each one's settings beneath, then the
-  // Apply/Cancel pair centred in the panel (owner revision r3).
-  const effectsSection = toolSection(
-    "effects",
-    "Effects",
-    toolList(outlineToolButton, glowToolButton),
-    effectControls.outlineBlock,
-    effectControls.glowBlock,
-    effectControls.actions,
-  );
-
   // Text: the two text actions and the six style controls. The two colour
   // rows gain small visible captions because an unlabelled swatch is
   // ambiguous once it leaves a labelled toolbar row; inputs, aria-labels and
   // titles are the app's own.
-  const textSection = toolSection(
-    "text",
-    "Text",
-    toolList(textButton, editTextButton),
+  // A one-off section carrying the five attributes the tab set's builder gave
+  // it; ToolsPanel embeds it whole and toggles its `hidden` from the active tab.
+  const textSection = el(
+    "section",
+    {
+      class: "editor-tool-section",
+      role: "tabpanel",
+      id: "editor-tool-panel-text",
+      "aria-labelledby": "editor-tool-tab-text",
+      hidden: true,
+    },
+    el("h3", { class: "editor-tool-section-title" }, "Text"),
+    el("div", { class: "editor-tool-list" }, textButton, editTextButton),
     fontPicker.element,
     el("label", { class: "editor-field editor-field-indent" }, "Size ", fontSizeInput, " px"),
     el(
@@ -701,13 +314,6 @@ function buildEditor(): EditorParts {
     });
   }
 
-  const toolsPanel = el(
-    "aside",
-    { class: "editor-tools", "aria-label": "Tools" },
-    leftTabs.row,
-    el("div", { class: "editor-tools-body" }, selectSection, paintSection, effectsSection, textSection),
-  );
-  leftTabs.show("select");
   /**
    * True when a press lands anywhere in the Text category's own panel content
    * — its blank space, labels and padding included (SPM-87, owner decision
@@ -716,18 +322,6 @@ function buildEditor(): EditorParts {
    */
   const withinTextSection = (target: EventTarget | null): boolean =>
     target instanceof Node && textSection.contains(target) && !textButton.contains(target) && !editTextButton.contains(target);
-
-  // The bottom status strip (SPEC §6 Layout, owner 2026-11-25): the live
-  // readout on the left; zoom, Reset view and the unsaved-changes dot on the
-  // right, in that order. Placement only: every behaviour is unchanged.
-  const statusRight = el(
-    "span",
-    { class: "editor-status-right", role: "group", "aria-label": "View status" },
-    zoomLabel,
-    resetViewButton,
-    dirtyLabel,
-  );
-  const statusStrip = el("div", { class: "editor-status" }, readout, statusRight);
 
   // ---- The parked edit (SPM-87) ----
   //
@@ -797,171 +391,23 @@ function buildEditor(): EditorParts {
     });
   }
 
-  /** A target layer's name, saying when it is the base image by default. */
-  function layerLabel(doc: Doc, id: string, selection: readonly string[]): string {
-    const name = doc.layers[layerIndex(doc, id)].name;
-    return selection.length === 0 ? `${name} (base image)` : name;
-  }
-
-  // What this DOM last showed each tab set from, so a tab write shows its tab
-  // once and a pass without a write shows nothing (SPM-47 step 5).
-  let leftShows = 0;
-
   /**
    * The interim driver (S08): the surviving sections of the old render pass,
    * run by EditorApp's layout effect on every controller version. The message
-   * row, the empty state, the workspace's visibility, the zoom label and the
-   * stage setters are React's now (EditorApp, CanvasPanel); what is left drives
-   * the still-el() toolbar, panels and status strip, which React never re-diffs.
+   * row, the empty state, the workspace's visibility, the zoom label, the
+   * stage setters (S08) and the toolbar, tools panel and status strip (S09)
+   * are React's now; what is left drives the still-el() Text
+   * section, which React never re-diffs.
    */
   function refresh(): void {
-    // Whether Cancel download shows is session-independent: a download tick
-    // turns it on and off (step 5), so the pass renders it either way.
-    cancelDownloadButton.hidden = !controller.cancelDownloadShown;
     // The controller's state this pass renders, read once (it cannot change
     // under a synchronous pass).
     const current = controller.session;
     const busy = controller.busy;
-    const tool = controller.tool;
-    const constraints = controller.constraints;
-    const freeSide = controller.freeSide;
-    const showBox = controller.showBox;
     const fonts = controller.fonts;
     const fontsProblem = controller.fontsProblem;
-    const stage = controller.stage;
-    const downloadNote = controller.downloadNote;
-    toolbar.hidden = current === null;
-    // The tools panel is part of the workspace: gone with no session, like it.
-    toolsPanel.hidden = current === null;
-    // The status strip describes a session's canvas and view, so it goes with them.
-    statusStrip.hidden = current === null;
-    // The canvas tool buttons follow `tool` with or without a session, so
-    // after Close no button stays pressed on the hidden top row or in the
-    // tools panel (SPM-8); the panel's effect blocks hide too (no session
-    // leaves their DOM in place).
-    for (const [b, t] of [
-      [moveToolButton, "move"],
-      [rectToolButton, "rect"],
-      [lassoToolButton, "lasso"],
-      [wandToolButton, "wand"],
-      [outlineToolButton, "outline"],
-      [glowToolButton, "glow"],
-      [warpToolButton, "warp"],
-      [eraseToolButton, "erase"],
-      [restoreToolButton, "restore"],
-    ] as const) {
-      b.setAttribute("aria-pressed", String(tool === t));
-      b.disabled = busy;
-    }
-    if (!current) {
-      effectControls.hide();
-      return;
-    }
-    // The effect-basis discard is the controller's pre-notify step now
-    // (SPM-47 step 2), so this pass always sees `tool` already settled.
-    // The left tab set: a write (a click, the T shortcut, a tool activation,
-    // opening text editing) shows its tab once, so show() and its afterShow
-    // reveal run as today's direct calls did — and a pass without a write
-    // shows nothing.
-    if (controller.leftTabShows !== leftShows) {
-      leftShows = controller.leftTabShows;
-      leftTabs.show(controller.leftTab);
-    }
+    if (!current) return;
     const doc = current.doc;
-    // The toolbar's mode-dependent labels (SPEC §6): the sizing tools take
-    // their side from the active constraint set, and Save's idle title says
-    // what saving does in this mode. The mode never changes mid-session, so
-    // this is stable across refreshes.
-    const side = constraints.side;
-    const fitName = `Fit in ${side}`;
-    const fillName = `Cover ${side}`;
-    const longestName = `Long side ${side}`;
-    fitButton.textContent = fitName;
-    fillButton.textContent = fillName;
-    longestButton.textContent = longestName;
-    const sideLabel = freeSide === "longest" ? "Long" : "Short";
-    // One Name stem for the field's aria-label and its tooltip (the §2 rule).
-    const sideName = `${sideLabel} side`;
-    sideInput.setAttribute("aria-label", sideName);
-    sideInput.title = `${sideName} — The entered size in pixels (1–${IMPORT_MAX_SIDE})`;
-    const fitTitle =
-      `${fitName} — Scale everything on the canvas together, as one image, so its longest side is ${side} px; ` +
-      `the canvas becomes ${side}×${side} with transparent padding`;
-    const fillTitle =
-      `${fillName} — Scale everything on the canvas together, as one image, so its shortest side is ${side} px; ` +
-      `the canvas becomes ${side}×${side} and anything beyond it is kept (drag the image to choose what shows)`;
-    const longestTitle =
-      `${longestName} — Scale everything on the canvas together so its longest side is ${side} px; ` +
-      "the canvas becomes the image (no padding)";
-    // Each sizing tool is disabled when it would change nothing or, for Longest
-    // side, when the set needs a square canvas (SPEC §6).
-    const content = stage ? stage.contentBounds() : null;
-    const entered = enteredSide();
-    const sizing: { button: HTMLButtonElement; tool: SizeTool; name: string; action: string }[] = [
-      { button: fitButton, tool: "fit", name: fitName, action: fitTitle },
-      { button: fillButton, tool: "fill", name: fillName, action: fillTitle },
-      { button: longestButton, tool: "longest", name: longestName, action: longestTitle },
-      { button: resizeButton, tool: "free", name: "Resize", action: resizeTitle() },
-    ];
-    for (const { button, tool, name, action } of sizing) {
-      const reason = sizeToolBlocker(tool, doc, content, entered, constraints, freeSide);
-      button.disabled = busy || reason !== null;
-      // A disabled control's blocker replaces the description, never the name (SPEC §2).
-      button.title = blockedTitle(name, reason, action);
-    }
-    sideInput.disabled = busy;
-    sideKind.disabled = busy;
-    // One cropState result drives the overlay, the label and the blocker;
-    // cropToBox() reads the same function.
-    const { box, blocker: cropReason } = controller.cropState(doc);
-    const boxSize = `${box.width}×${box.height}`;
-    const cropName = `Crop to ${boxSize}`;
-    cropButton.textContent = cropName;
-    cropButton.disabled = busy || cropReason !== null;
-    cropButton.title = blockedTitle(cropName, cropReason, cropTitle(boxSize));
-    boxButton.setAttribute("aria-pressed", String(showBox));
-    const status = readoutStatus(doc, constraints);
-    readout.textContent = status.text;
-    readout.classList.toggle("off", !status.ok);
-    resetViewButton.disabled = busy;
-    closeButton.disabled = busy;
-    const saveReason = saveBlocker(doc, constraints);
-    saveButton.disabled = busy || saveReason !== null;
-    // While the model downloads (the one long busy wait), the disabled Save
-    // says the download's progress instead of its idle title (SPEC §2); the
-    // note comes first, as the tick's own title write had it.
-    saveButton.title = blockedTitle(saveStem, downloadNote ?? saveReason, saveTitle());
-    undoButton.disabled = busy || !current.canUndoAny;
-    undoButton.title = blockedTitle(
-      undoStem,
-      current.canUndoAny ? null : "Nothing to step back to yet",
-      undoTitle,
-    );
-    redoButton.disabled = busy || !current.canRedoAny;
-    redoButton.title = blockedTitle(
-      redoStem,
-      current.canRedoAny ? null : "Nothing to step forward to yet",
-      redoTitle,
-    );
-    const cutReason = cutBlocker(doc, current.selection, current.region);
-    cutButton.disabled = busy || cutReason !== null;
-    cutButton.title = blockedTitle(cutStem, cutReason, cutTitle);
-    pasteButton.disabled = busy;
-    pasteButton.title = pasteTitle;
-    // Background removal (SPM-7); the brushes say why on a press instead.
-    const bgTarget = backgroundTarget(doc, current.selection);
-    const removeReason = "reason" in bgTarget ? bgTarget.reason : null;
-    removeBackgroundButton.disabled = busy || removeReason !== null;
-    removeBackgroundButton.title = blockedTitle(removeBackgroundStem, removeReason, removeBackgroundTitle);
-    brushSizeInput.disabled = busy;
-    toleranceInput.disabled = busy;
-    // A wand drag's tolerance: applied under the same focus guard as before
-    // (typed text wins while the field has focus), then dropped.
-    if (controller.toleranceValue !== null) {
-      if (document.activeElement !== toleranceInput) toleranceInput.value = String(controller.toleranceValue);
-      controller.toleranceValue = null;
-    }
-    featherInput.disabled = busy;
     // Text tool (SPM-9): the controls show the open edit's pending style
     // (SPM-87 — mid-edit changes live there, so they must not snap back to
     // the committed layer), else the first selected text layer's style, else
@@ -1015,36 +461,18 @@ function buildEditor(): EditorParts {
     // one says the same fonts blocker (SPEC §2).
     textEyedropper.title = blockedTitle(EYEDROPPER_STEM, textReason, EYEDROPPER_TITLE);
     outlineEyedropper.title = blockedTitle(EYEDROPPER_STEM, textReason, EYEDROPPER_TITLE);
-    dirtyLabel.hidden = !current.isDirty;
-    // Effect tools (SPM-8): the bar, the brush ring and the live preview follow the current state.
-    const effectOn = tool === "warp" ? warpTarget(doc, current.selection) : effectTarget(doc, current.selection);
-    const effectLayer = "id" in effectOn ? doc.layers[layerIndex(doc, effectOn.id)] : null;
-    effectControls.update({
-      tool,
-      busy,
-      targetName: "id" in effectOn ? layerLabel(doc, effectOn.id, current.selection) : null,
-      blocker: "blocker" in effectOn ? effectOn.blocker : null,
-      // The bar's Apply says what it does on a text layer (SPM-18): Outline
-      // restyles it, Glow converts it.
-      textTarget: effectLayer?.kind === "text",
-    });
-    controller.preview.request(controller.previewRequest());
   }
-
-  // The zoom label renders from the controller's own view channel (S08): the
-  // stage's pan/zoom frames reach it without a version bump or a re-render.
-  const renderZoom = (): void => {
-    zoomLabel.textContent = `${Math.round(controller.zoom * 100)}%`;
-  };
-  controller.subscribeView(renderZoom);
-  renderZoom();
 
   void controller.loadFonts();
 
-  return { toolbar, toolsPanel, statusStrip, refresh };
+  return { textSection, effectControls, refresh };
 }
 
-/** The Text tab's style controls and their eyedroppers, set by the lazy build (SPM-87). */
+/**
+ * The Text tab's style controls and their eyedroppers, set by `renderEditor()`'s
+ * lazy build (SPM-87). `withinStyleCluster` and `editText` read it; it moves out
+ * with the Text tab in S11.
+ */
 let styleClusterNodes: readonly HTMLElement[] = [];
 
 /** True when `target` belongs to the style cluster: a blur there parks the open edit instead of committing it. */
@@ -1058,8 +486,9 @@ function withinStyleCluster(target: EventTarget | null): boolean {
  * Committing renders the text in Rust and applies ONE undo step, the style
  * changes made during the edit included; blank text creates or changes
  * nothing (decision: delete a text layer with Delete instead). The overlay
- * is the mounted Editor's (CanvasPanel registers it on the controller), so it opens here; every write it makes is a controller
- * command, the open's own state included (beginTextEdit, SPM-87).
+ * is the mounted Editor's (CanvasPanel registers it on the controller), so it
+ * opens here; every write it makes is a controller command, the open's own
+ * state included (beginTextEdit, SPM-87).
  */
 export function editText(id: string | null): void {
   const controller = editorController;

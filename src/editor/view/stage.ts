@@ -450,10 +450,16 @@ export class EditorStage {
     return { scale: this.stage.scaleX(), x: this.stage.x(), y: this.stage.y() };
   }
 
+  /** Whether the view is settled (fitted once or moved by hand): only such a view is worth saving for `restoreView`. */
+  get viewSettled(): boolean {
+    return this.fitted;
+  }
+
   /**
    * Put a saved zoom/pan back: the inverse of `view()`, for a rebuilt stage
-   * (S08 — the Editor's view remounts on a tab switch). Counts as a view the
-   * user moved by hand, so no automatic fit overwrites it, and fires the
+   * (S08 — the Editor's view remounts on a tab switch). Only a view from a
+   * settled stage (`viewSettled`) is passed in; it counts as a view the user
+   * moved by hand, so no automatic fit overwrites it, and fires the
    * view-change listener like any other change.
    */
   restoreView(view: ViewTransform): void {
