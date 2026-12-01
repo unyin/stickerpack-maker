@@ -836,7 +836,11 @@ function buildEditor(): EditorParts {
   return { textSection, effectControls, layersPanel, refresh };
 }
 
-/** The Text tab's style controls and their eyedroppers, set by the lazy build (SPM-87). */
+/**
+ * The Text tab's style controls and their eyedroppers, set by `renderEditor()`'s
+ * lazy build (SPM-87). `withinStyleCluster` and `editText` read it; it moves out
+ * with the Text tab in S11.
+ */
 let styleClusterNodes: readonly HTMLElement[] = [];
 
 /** True when `target` belongs to the style cluster: a blur there parks the open edit instead of committing it. */
@@ -850,8 +854,9 @@ function withinStyleCluster(target: EventTarget | null): boolean {
  * Committing renders the text in Rust and applies ONE undo step, the style
  * changes made during the edit included; blank text creates or changes
  * nothing (decision: delete a text layer with Delete instead). The overlay
- * is the mounted Editor's (CanvasPanel registers it on the controller), so it opens here; every write it makes is a controller
- * command, the open's own state included (beginTextEdit, SPM-87).
+ * is the mounted Editor's (CanvasPanel registers it on the controller), so it
+ * opens here; every write it makes is a controller command, the open's own
+ * state included (beginTextEdit, SPM-87).
  */
 export function editText(id: string | null): void {
   const controller = editorController;

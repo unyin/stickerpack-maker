@@ -4,6 +4,7 @@
 // asserted is React's own half: the DOM order the stylesheet depends on, and
 // the message row, empty state and workspace rendering from controller state.
 import { beforeEach, expect, mock, test } from "bun:test";
+import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IMPORT_MAX_SIDE } from "../src/editor/api";
 import { editorController } from "../src/editor/app/editor-controller";
@@ -12,7 +13,17 @@ import { newDocument } from "../src/editor/model/document";
 import { EditorSession } from "../src/editor/model/session";
 
 // The Tauri webview binding is not loadable outside the app (its effect never runs here).
-mock.module("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: () => new Promise(() => {}) }) }));
+// It counts live drag-drop registrations: a registration is live until its unlisten runs.
+const dragDrop = { live: 0, calls: 0 };
+mock.module("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({
+    onDragDropEvent: () => {
+      dragDrop.calls++;
+      dragDrop.live++;
+      return Promise.resolve(() => void dragDrop.live--);
+    },
+  }),
+}));
 // The lazy el() build needs a document; the root only needs its parts as opaque nodes.
 const node = {};
 mock.module("../src/views/editor", () => ({
@@ -74,4 +85,76 @@ test("the message row renders the controller's text, tone and links (each node e
   editorController.message = { text: "Saved. ", tone: "note", links: [link, " tail"] };
   const html = renderToStaticMarkup(<EditorApp />);
   expect(html).toContain(`<p class="message editor-message is-note" role="alert">Saved. ${SPAN_HOST} tail</p>`);
+});
+
+// Exit criterion: after three tab-switch round trips, one drag-drop handler and
+// one set of document listeners are live. The repo has no DOM test environment,
+// so the component function runs under a stand-in hook dispatcher that records
+// its effects: mounting runs them, unmounting runs their cleanups.
+// The stub replaces React's private hook dispatcher (internals `.H`) and was
+// written against react 19.3.1. A new hook used by EditorApp must be added to
+// the stub below; an unknown hook throws, naming it.
+const EFFECT_COUNT = 3; // EditorApp's OWN effects: the interim refresh driver, the document listeners, the drag-drop registration. The dispatcher stand-in runs only EditorApp's function, so the React children (Toolbar, ToolsPanel, CanvasPanel, StatusStrip) are never rendered and their effects are not counted
+type Effect = () => void | (() => void);
+function mountEditor(): { unmount: () => void; effectCount: number } {
+  const internals = (React as unknown as { __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown } })
+    .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  const effects: Effect[] = [];
+  const previous = internals.H;
+  const known: Record<string, unknown> = {
+    useLayoutEffect: (fn: Effect) => void effects.push(fn),
+    useEffect: (fn: Effect) => void effects.push(fn),
+    useState: (init: unknown) => [init, () => {}],
+    useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+  };
+  internals.H = new Proxy(known, {
+    get: (target, name) => {
+      if (typeof name === "string" && name.startsWith("use") && !(name in target)) {
+        throw new Error(`editor-react-root test: hook stub missing ${name}; add it to the dispatcher stand-in`);
+      }
+      return target[name as string];
+    },
+  });
+  try {
+    EditorApp();
+  } finally {
+    internals.H = previous;
+  }
+  const cleanups = effects.map((fn) => fn()).filter((c): c is () => void => typeof c === "function");
+  return { unmount: () => cleanups.forEach((c) => c()), effectCount: effects.length };
+}
+
+test("three mount/unmount round trips leave one drag-drop handler and one set of document listeners", async () => {
+  const added: Array<[string, unknown]> = [];
+  const removed: Array<[string, unknown]> = [];
+  const g = globalThis as { document?: unknown };
+  const hadDocument = "document" in g;
+  const previousDocument = g.document;
+  g.document = {
+    addEventListener: (type: string, fn: unknown) => void added.push([type, fn]),
+    removeEventListener: (type: string, fn: unknown) => void removed.push([type, fn]),
+  };
+  try {
+    dragDrop.live = 0;
+    for (let i = 0; i < 3; i++) {
+      mountEditor().unmount();
+      await Promise.resolve(); // the unlisten runs after the registration's promise resolves
+      await Promise.resolve();
+    }
+    const mounted = mountEditor();
+    const unmount = mounted.unmount;
+    await Promise.resolve();
+    expect(mounted.effectCount).toBe(EFFECT_COUNT);
+    expect(dragDrop.calls).toBe(4);
+    expect(dragDrop.live).toBe(1);
+    const liveListeners = added.filter(([t, fn]) => !removed.some(([rt, rfn]) => rt === t && rfn === fn));
+    expect(liveListeners.map(([t]) => t).sort()).toEqual(["keydown", "keyup", "paste"]);
+    unmount();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(dragDrop.live).toBe(0);
+  } finally {
+    if (hadDocument) g.document = previousDocument;
+    else delete g.document;
+  }
 });

@@ -44,7 +44,7 @@ same order and guards as today.
 | `src/views/editor/CanvasPanel.tsx` | new |
 | `src/react/ImperativeNode.tsx` | new — the ref-embed helper (step 3) |
 | `src/editor/app/editor-controller.ts` (from S07) | modified — add the `viewTransform` cache, `warpRadius`, `zoom` + `subscribeView`, and the text-overlay registration (step 7); `endSession`'s `stage?.destroy(); stage = null` becomes `this.detachStage()` and the destroy moves to CanvasPanel's cleanup (step 4) |
-| `src/editor/view/stage.ts` (1,286 LOC) | modified — one small addition only: a restore setter for pan/zoom |
+| `src/editor/view/stage.ts` (1,286 LOC) | modified — one small addition only: a restore setter for pan/zoom (+ read-only `viewSettled` getter; see Accepted deviation) |
 
 `src/editor/model/session.ts` and every other island/model file untouched
 beyond the stage addition.
@@ -104,6 +104,14 @@ beyond the stage addition.
    among React siblings), and it is an inline style, not a CSS-file change.
    DOM-identity checks compare with these hosts unwrapped. Embeds that later
    port (S09–S11) drop their host; only blocks that stay islands keep it.
+   **Accepted deviation (review SPEC-1):** a read-only `viewSettled` getter is
+   added to `src/editor/view/stage.ts` beside `restoreView`. A view saved from
+   a stage that never fitted (0×0 host) must not be restored as a hand-set
+   view, which would block the deferred auto-fit. The getter only reads the
+   existing private `fitted` flag, adds no behaviour and touches no gesture
+   code. Rejected alternatives: changing `view()`'s contract, counting
+   `onViewChange` calls, and not setting `fitted` in `restoreView` — each
+   breaks an existing contract or the 0×0-remount restore.
    `EditorApp` subscribes via
    `useSyncExternalStore(controller.subscribe, () => controller.version)`
    (mutable-snapshot pattern, binding contract #4) and renders, in today's
