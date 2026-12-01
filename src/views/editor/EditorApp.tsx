@@ -22,6 +22,7 @@ import { cutBlocker, escapeTarget, isCutShortcut } from "../../editor/view/geome
 import { ImperativeNode } from "../../react/ImperativeNode";
 import { isSaveShortcut, renderEditor } from "../editor";
 import { CanvasPanel } from "./CanvasPanel";
+import { RightPanel } from "./RightPanel";
 
 /** The controller's store, bound: useSyncExternalStore needs a stable subscribe. */
 const subscribe = (listener: () => void): (() => void) => controller.subscribe(listener);
@@ -54,7 +55,7 @@ export function EditorApp() {
 
   // The interim refresh driver: ImperativeNode never re-diffs its embedded
   // nodes, so the surviving sections of the old refresh() (toolbar, tools
-  // panel, right panel, status strip, the tab rendering) re-run here on every
+  // panel, status strip, the tab rendering) re-run here on every
   // version. It calls no command. Each port session (S09-S11) removes its own
   // section; S12 deletes the rest.
   useLayoutEffect(() => {
@@ -244,7 +245,7 @@ export function EditorApp() {
       <div className="editor-workspace" hidden={session === null}>
         <ImperativeNode node={parts.toolsPanel} />
         <CanvasPanel session={session} version={version} dropTarget={dropTarget === "canvas"} />
-        <ImperativeNode node={parts.layersPanel} />
+        <RightPanel />
       </div>
       <ImperativeNode node={parts.statusStrip} />
     </section>

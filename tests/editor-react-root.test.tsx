@@ -15,7 +15,7 @@ import { EditorSession } from "../src/editor/model/session";
 mock.module("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: () => new Promise(() => {}) }) }));
 // The lazy el() build needs a document; the root only needs its four nodes.
 mock.module("../src/views/editor", () => ({
-  renderEditor: () => ({ toolbar: {}, toolsPanel: {}, layersPanel: {}, statusStrip: {}, refresh: () => {} }),
+  renderEditor: () => ({ toolbar: {}, toolsPanel: {}, statusStrip: {}, refresh: () => {} }),
   isSaveShortcut: () => false,
   editText: () => {},
   placeTextOverlay: () => {},
@@ -23,6 +23,29 @@ mock.module("../src/views/editor", () => ({
 const { EditorApp } = await import("../src/views/editor/EditorApp");
 
 const HOST = '<div style="display:contents"></div>';
+// The right panel's markup with no session (S10): hidden, Layers shown, as
+// tabSet("layer", …) and the three right sections built it at 11bacb6. (React's
+// server markup spells the one attribute `spellCheck`; the DOM lowercases it.)
+const RIGHT_PANEL =
+  '<aside class="editor-layers" aria-label="Layers, actions and emoji" hidden="">' +
+  '<div class="editor-tabrow" role="tablist" aria-label="Layers, actions and emoji">' +
+  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-layers" aria-selected="true" aria-controls="editor-layer-panel-layers" title="Layers — The layer stack, base at the bottom; click a row to select a layer (Ctrl-click toggles)">Layers</button>' +
+  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-actions" aria-selected="false" aria-controls="editor-layer-panel-actions" title="Actions — Every undoable action this session, oldest first (read-only for now)">Actions</button>' +
+  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-emoji" aria-selected="false" aria-controls="editor-layer-panel-emoji" title="Emoji — The sticker&#x27;s Emoji String; 1–20 emoji, empty allowed">Emoji</button>' +
+  "</div>" +
+  '<div class="editor-tools-body">' +
+  '<section class="editor-tabpanel" role="tabpanel" id="editor-layer-panel-layers" aria-labelledby="editor-layer-tab-layers">' +
+  '<div class="editor-listbox editor-layers-box"><ol class="editor-layers-list"></ol></div>' +
+  '<div class="editor-layer-actions" role="group" aria-label="Layer actions"></div>' +
+  '<p class="editor-hint muted"></p></section>' +
+  '<section class="editor-tabpanel" role="tabpanel" id="editor-layer-panel-actions" aria-labelledby="editor-layer-tab-actions" hidden="">' +
+  '<div class="editor-listbox editor-actions-box"><ol class="editor-actions-list" aria-label="Action history"></ol></div>' +
+  '<p class="editor-note muted">Read-only for now: jumping to an earlier step is planned.</p></section>' +
+  '<section class="editor-tabpanel" role="tabpanel" id="editor-layer-panel-emoji" aria-labelledby="editor-layer-tab-emoji" hidden="">' +
+  '<label class="editor-emoji-label" for="editor-emoji-input">Emoji String</label>' +
+  '<textarea class="editor-emoji-input" id="editor-emoji-input" rows="5" spellCheck="false" aria-label="Emoji String" disabled="" title="Emoji String — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed"></textarea>' +
+  '<p class="editor-hint muted">1–20 emoji — a warning shows past 20; empty is allowed. The box holds five rows and never resizes.</p></section>' +
+  "</div></aside>";
 const SPAN_HOST = '<span style="display:contents"></span>';
 
 beforeEach(() => {
@@ -43,7 +66,7 @@ test("renders today's DOM order: toolbar, message, empty state, workspace(tools,
       '<div class="editor-workspace" hidden="">' +
       HOST + // tools panel
       '<div class="editor-canvas"></div>' +
-      HOST + // layers panel
+      RIGHT_PANEL +
       "</div>" +
       HOST + // status strip
       "</section>",
