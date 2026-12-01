@@ -71,7 +71,7 @@ export class EditorController extends EditorCommands {
   stage: EditorStage | null = null;
   // The typing overlay of the mounted Editor (S08): CanvasPanel creates it per
   // mount and registers it here, the way attachStage registers the stage, so
-  // the el()-built panels and the keyboard ladder reach it without owning it.
+  // the React panels and the keyboard ladder reach it without owning it.
   // Null while the Editor is not mounted.
   textOverlay: TextEditOverlay | null = null;
   // The Text tab's style controls and their eyedroppers while TextControls is
@@ -269,8 +269,7 @@ export class EditorController extends EditorCommands {
   }
 
   /**
-   * The one notify a command ends with once its fields are written: today's
-   * `refresh()` call inside command code becomes this (step 9).
+   * The one notify a command ends with once its fields are written.
    */
   protected announce(): void {
     this.command(() => {});

@@ -12,7 +12,8 @@
 // SPM-47 moved every piece of state and every command into the EditorController
 // singleton (src/editor/app/); S08-S11 (SPM-48..51) made the view React
 // (src/views/editor/: EditorApp, Toolbar, ToolsPanel, RightPanel, TextControls,
-// StatusStrip). S12 (SPM-52) deleted the last hand-built DOM.
+// StatusStrip). S12 (SPM-52) deleted the last hand-built view (the confirm* dialog
+// bodies still build their markup with the el helper).
 //
 // What stays here: the lazy builder of the effect settings island
 // (EffectControls), the hook layer the shell and the Pack Manager call, and the
@@ -47,16 +48,17 @@ editorController.attachDialogs({
 });
 
 /**
- * The one imperative piece of the Editor, built once and cached: EffectControls
- * (an island the React ToolsPanel embeds the blocks of).
+ * The Editor-level island, built once and cached: EffectControls (the React
+ * ToolsPanel embeds its blocks). The font picker and eyedroppers are embedded
+ * by TextControls, not held here.
  */
-export interface EditorParts {
+interface EditorParts {
   /** The effect tools' settings island: one instance per app run, so a remount keeps the typed values. */
   readonly effectControls: EffectControls;
 }
 
 /**
- * The lazy builder of the Editor's imperative piece (EffectControls); built
+ * The lazy builder of the Editor-level island (EffectControls); built
  * once and reused so the settings it holds survive tab switches. No mount side
  * effect, and the hook layer below works before it ever runs: the Editor
  * itself mounts as `EditorApp`, which calls this. Opening a file calls it too,
@@ -73,7 +75,7 @@ function buildEditor(): EditorParts {
   // lives there, so the view only renders what it says and calls its methods.
   const controller = editorController;
 
-  // Cut selection tools and paste (SPM-9).
+  // The effect tools' settings island (SPM-8).
   const effectControls = new EffectControls({
     change: () => controller.effectSettingsChanged(),
     pick: (apply) => controller.stage?.beginColorPick(apply),

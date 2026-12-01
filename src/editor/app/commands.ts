@@ -2,7 +2,7 @@
 // keyboard shortcut or an async continuation enters. A command writes
 // controller state and notifies once, at its end (plan.md contract #4, the
 // depth bracket in ./editor-controller); it never writes the view's mounted
-// DOM — the el() render pass mounts what the commands decide. The message
+// DOM — the React view renders what the commands decide. The message
 // row's `links` are controller-state data (strings and `SavedLink`s, S11 step
 // 4): the saved note's link is data captured at save time, and the view renders
 // it as a button that calls `followSavedLink`. The
@@ -265,8 +265,8 @@ export interface EditorNav {
 /**
  * The view's EffectControls island as the commands see it (SPEC §6, SPM-8):
  * the settings stay where EffectControls keeps them, so there is no mirrored
- * copy to drift. The el()-built view registers this port right after it
- * constructs the island, before any session can exist.
+ * copy to drift. `buildEditor()` (src/views/editor.ts) registers this port
+ * right after it constructs the island, before any session can exist.
  */
 export interface EffectControlsPort {
   /** The current settings of one effect kind. */
@@ -378,7 +378,7 @@ export abstract class EditorCommands {
   }
 
   /**
-   * the old message helper's two writes as state: the text alone,
+   * The message line's two writes as state: the text alone,
    * the links emptied, and the tone untouched — so an action that said a
    * neutral note before throwing keeps the note tone for its error, exactly
    * as today.
@@ -402,9 +402,8 @@ export abstract class EditorCommands {
     // the run is theirs, not run()'s.
     try {
       const working = this.command(() => {
-        // The line and its tone go as the action starts: the old message helper's
-        // textContent-clear, so a note never carries over into the action's
-        // error (nested).
+        // The line and its tone go as the action starts (the text cleared), so
+        // a note never carries over into the action's error (nested).
         this.say("");
         // The action's synchronous prefix runs inside this bracket; its first
         // await exits it, so everything after that notifies on its own.

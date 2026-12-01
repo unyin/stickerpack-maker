@@ -5,7 +5,8 @@
 // since S09 and S10 so are the toolbar, the tools panel, the right panel and
 // the status strip; S11 ported the Text section (TextControls inside ToolsPanel)
 // and the saved-note links, so no interim driver and no message-row embed is
-// left. The only el() piece still embedded is EffectControls.
+// left. The only Editor-level island still embedded is EffectControls (TextControls
+// embeds the font picker and the eyedroppers itself).
 //
 // The document-level keyboard ladder and the drag-drop registration live here
 // as mount effects: they exist exactly while the Editor is mounted, so the old

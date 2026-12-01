@@ -20,7 +20,7 @@ import { EYEDROPPER_STEM, EYEDROPPER_TITLE, eyedropperButton } from "../../edito
 import { FontPicker } from "../../editor/view/font-picker";
 import { editTextBlocker, fontChoices, textBlocker } from "../../editor/view/geometry";
 import { ImperativeNode } from "../../react/ImperativeNode";
-import { bindTextEditGuards, keepEditOnLabelClick, editText } from "./text-overlay";
+import { bindTextEditGuards, editText, keepEditOnLabelClick } from "./text-overlay";
 import { useControllerVersion, useNativeChange } from "./store";
 import { blockedTitle } from "./titles";
 

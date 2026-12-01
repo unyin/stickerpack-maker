@@ -97,8 +97,8 @@ export function CanvasPanel({
   }, [session]);
 
   // The two stage setters that left the old refresh(): run on every notify,
-  // child-first before EditorApp's driver measures, and again after
-  // attachStage's own notify (the stage is null in the commit that built it).
+  // and again after attachStage's own notify (the stage is null in the commit
+  // that built it).
   useLayoutEffect(() => {
     const current = controller.session;
     const stage = controller.stage;

@@ -213,7 +213,7 @@ export class PackViewStore {
   async run(action: () => Promise<void>): Promise<void> {
     if (this.busy) return;
     this.busy = true;
-    this.message = ""; // the previous error goes as the action starts, as the old message helper did
+    this.message = ""; // the previous error goes as the action starts, as every action's start clears it
     this.publish();
     try {
       await action();
