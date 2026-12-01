@@ -484,11 +484,13 @@ pass.
     direct-entry fields (2026-11-23 decision), narrower for the panel (owner decision
     2026-11-25).
 - **Panel switching** (owner decision 2026-11-25): a tab click shows its category and stays
-  there; ANY tool activation — its button, its shortcut, or the automatic return to Move after
-  Cut, Apply or a discarded preview — surfaces that tool's category; opening text editing (Add
-  text, Edit text, a double-click on a text layer) surfaces Text and the panel goes back to the
-  active tool when the edit ends, because the panel follows the active editing surface, not
-  just the pointer tool. Selecting or deselecting layers never switches — text layers
+  there; every tool activation **except Move** surfaces that tool's category — by its button or
+  its shortcut. **Move never moves the panel**: its toolbar button, and every automatic return
+  to Move (Cut, an Outline or Glow **Cancel or Apply**, a discarded Outline/Glow preview, a
+  text edit ending), leave the left panel where it is. The ONE exception is Move's keyboard
+  shortcut (**V**), which surfaces Select (owner decision 2026-11-30). Opening text editing
+  (Add text, Edit text, a double-click on a text layer) surfaces Text, and the panel stays where
+  it is when the edit ends. Selecting or deselecting layers never switches — text layers
   included, the owner dropped the auto-switch — and neither do undo/redo, saving, or a view
   change.
 - **Single-key tool shortcuts**, active only while no text field or typing overlay has focus

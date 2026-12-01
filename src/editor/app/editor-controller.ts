@@ -40,7 +40,7 @@ import {
 
 // The shared vocabulary lives with the commands and is re-exported here, so
 // the view talks to one module.
-export { TOOL_PANEL } from "./commands";
+export { surfacedTab, TOOL_PANEL } from "./commands";
 export type {
   EditorDialogs,
   EditorMessage,
