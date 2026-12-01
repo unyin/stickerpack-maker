@@ -538,7 +538,7 @@ pass.
     disables the box with its reason. Validation is warn-only 1–20 with empty allowed, as
     everywhere (§7). In Thumbnail mode the tab is HIDDEN (owner decision 2026-11-25 — parity
     for geometry, honesty for content: buttons-in-rows stay visible-when-disabled, but a tab
-    to content that does not exist in the mode may not show). The Editor view is built once
+    to content that does not exist in the mode may not show). The Editor's panels are built once
     and cached, so the tab's visibility must be recomputed from the session's mode on every
     refresh; the Windows live test must check that swapping Thumbnail → Sticker does not leave
     the tab hidden for stickers (owner's live-test note, 2026-11-25).
@@ -678,6 +678,10 @@ pass.
 - **Reset view** is the only way to re-fit: it re-centres the canvas and zooms to fit it in
   the view (never above 100%), without changing the image. The view is fitted automatically
   only when an editing session opens.
+- **Switching to another tab and back keeps the view and the session** (SPM-48): zoom and pan
+  come back where the user left them (the canvas is rebuilt on return and the saved view put
+  back), the undo trail is intact, and text being typed commits as the tab is left. A newly
+  opened image still fits.
 - **Live readout** of the canvas size against the active constraint set (owner decision
   2026-11-20): Sticker mode means longest side 512; Thumbnail mode means exactly 100×100.
   It shows the canvas size and either that it meets the set or how many pixels each side is
