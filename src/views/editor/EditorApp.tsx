@@ -10,7 +10,7 @@
 // The document-level keyboard ladder and the drag-drop registration live here
 // as mount effects: they exist exactly while the Editor is mounted, so the old
 // `view.isConnected` checks are gone and nothing else about the ladder changed.
-import { useLayoutEffect, useEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { dialogOpen } from "../../dialog";
 import { IMPORT_MAX_SIDE } from "../../editor/api";
@@ -24,13 +24,10 @@ import { ImperativeNode } from "../../react/ImperativeNode";
 import { isSaveShortcut, renderEditor } from "../editor";
 import { CanvasPanel } from "./CanvasPanel";
 import { RightPanel } from "./RightPanel";
+import { useControllerVersion } from "./store";
 import { StatusStrip } from "./StatusStrip";
 import { Toolbar } from "./Toolbar";
 import { ToolsPanel } from "./ToolsPanel";
-
-/** The controller's store, bound: useSyncExternalStore needs a stable subscribe. */
-const subscribe = (listener: () => void): (() => void) => controller.subscribe(listener);
-const snapshot = (): number => controller.version;
 
 /** Where a file dragged over the window would land: the empty state, or the canvas of the open session. */
 type DropTarget = "empty" | "canvas" | null;
@@ -51,8 +48,7 @@ export function EditorApp() {
   const parts = renderEditor();
   // Mutable-snapshot pattern (contract #4): the version is the snapshot, the
   // controller's fields are read below when this renders.
-  // The third argument (server snapshot) exists only for the server-render test.
-  const version = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const version = useControllerVersion();
   const [dropTarget, setDropTarget] = useState<DropTarget>(null);
 
   const session = controller.session;

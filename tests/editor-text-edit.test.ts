@@ -323,11 +323,9 @@ test("ending an edit twice changes nothing the second time", () => {
   controller.beginTextEdit(id);
   controller.cancelTextEdit();
   const notifies = counter(controller);
-  const shows = controller.leftTabShows;
   controller.cancelTextEdit(); // no edit is open: no notify, no tab write
   controller.commitTextEdit("bye");
   expect(notifies()).toBe(0);
-  expect(controller.leftTabShows).toBe(shows); // one tab write for the one edit, not two
   expect(controller.leftTab).toBe("text");
 });
 
@@ -359,10 +357,8 @@ test("ending a text edit leaves the left panel on Text, committed or cancelled (
   const committed = startedWithText();
   committed.controller.beginTextEdit(committed.id);
   expect(committed.controller.leftTab).toBe("text");
-  const commitShows = committed.controller.leftTabShows;
   committed.controller.commitTextEdit("bye");
   expect(committed.controller.leftTab).toBe("text");
-  expect(committed.controller.leftTabShows).toBe(commitShows); // no tab write at all
 
   // Cancelling: the same, and a new text's edit too.
   const cancelled = startedWithText();

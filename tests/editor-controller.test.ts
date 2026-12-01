@@ -57,7 +57,6 @@ test("setTool notifies once, with its tab write nested inside it", () => {
   expect(notifies()).toBe(1);
   expect(controller.tool).toBe("rect");
   expect(controller.leftTab).toBe("select"); // the tool's category
-  expect(controller.leftTabShows).toBe(1); // one write, for the render pass to show
 });
 
 // SPM-88 (owner decision 2026-11-30): Move is the one tool that never surfaces
@@ -74,7 +73,6 @@ test("setTool(\"move\") moves the tool and leaves the left tab where it is", () 
   expect(notifies()).toBe(1);
   expect(controller.tool).toBe("move");
   expect(controller.leftTab).toBe("effects"); // still Effects, not Select
-  expect(controller.leftTabShows).toBe(1); // no write, so no re-show
 });
 
 test("setTool(\"move\") leaves the Text tab alone too", () => {
@@ -129,7 +127,6 @@ test("openTextEditing notifies once for the pair: Move, then the Text tab", () =
   expect(notifies()).toBe(1); // setTool and surfaceLeftTab are nested in it
   expect(controller.tool).toBe("move");
   expect(controller.leftTab).toBe("text"); // the editing surface's tab wins the pass
-  expect(controller.leftTabShows).toBe(1); // Move writes no tab, so only Text is shown
 });
 
 test("a left tab click notifies once and writes the tab", () => {

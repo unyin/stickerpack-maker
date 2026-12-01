@@ -337,7 +337,6 @@ export abstract class EditorCommands {
   declare message: EditorMessage;
   declare leftTab: ToolsPanelTab;
   declare rightTab: RightTab;
-  declare leftTabShows: number;
   declare emojiDraft: string | null;
   declare toleranceValue: number | null;
   declare cancelDownloadShown: boolean;
@@ -1020,14 +1019,11 @@ export abstract class EditorCommands {
   /**
    * Surface one left tools category: a tab click, the T shortcut, `setTool`
    * (every non-Move tool), the tool shortcuts' Move exception and opening text
-   * editing all write it. Each write bumps the tab-show counter, so the render
-   * pass runs the set's own show() (and its afterShow reveal) once per write,
-   * never on a pass without one.
+   * editing all write it; ToolsPanel renders the tab straight from `leftTab`.
    */
   surfaceLeftTab(name: ToolsPanelTab): void {
     this.command(() => {
       this.leftTab = name;
-      this.leftTabShows++;
     });
   }
 

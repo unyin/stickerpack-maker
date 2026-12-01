@@ -168,8 +168,6 @@ export class EditorController extends EditorCommands {
   leftTab: ToolsPanelTab = "select";
   /** The active right panel tab. */
   rightTab: RightTab = "layers";
-  /** How often the left tab set was written: the render pass shows it once per write. */
-  leftTabShows = 0;
   /** A committed Emoji String waiting for the box to show it, else null. */
   emojiDraft: string | null = null;
   /** A wand drag's tolerance waiting for the field to show it, else null. */

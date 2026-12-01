@@ -15,16 +15,14 @@ import {
   textBlocker,
 } from "../../editor/view/geometry";
 import { revealRow } from "../../editor/view/reveal";
-
-/** A control's title under the §2 contract: the name stem stays, a blocker reason replaces the description. */
-const blockedTitle = (name: string, reason: string | null, idle: string): string =>
-  reason !== null ? `${name} — ${reason}` : idle;
+import { blockedTitle } from "./titles";
 
 const ADD_TITLE = "Add image as layer… — Pick an image and place it on top of the canvas at its native pixel size";
 const UP_STEM = "Move up";
 const UP_TITLE = `${UP_STEM} — Move the selected layer up the stack`;
 const DOWN_STEM = "Move down";
 const DOWN_TITLE = `${DOWN_STEM} — Move the selected layer down the stack`;
+const SELECT_ONE_TO_MOVE = "Select one layer to move it";
 const MERGE_STEM = "Merge selected";
 const MERGE_TITLE = `${MERGE_STEM} — Merge the selected layers into one`;
 // Delete names its shortcut: with a selection drawn it erases pixels, with
@@ -48,8 +46,6 @@ function revealSelectedLayer(list: HTMLElement, id: string | null): void {
     }
   }
 }
-
-const SELECT_ONE_TO_MOVE = "Select one layer to move it";
 
 export function LayersPanel({ rightTab }: { rightTab: RightTab }) {
   const list = useRef<HTMLOListElement>(null);

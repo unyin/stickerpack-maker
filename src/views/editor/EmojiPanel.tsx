@@ -9,12 +9,9 @@
 // a re-render never clobbers half-typed input.
 import { useLayoutEffect, useRef } from "react";
 import { editorController as controller } from "../../editor/app/editor-controller";
+import { blockedTitle } from "./titles";
 
 const EMOJI_STEM = "Emoji String";
-
-/** A control's title under the §2 contract: the name stem stays, a blocker reason replaces the description. */
-const blockedTitle = (name: string, reason: string | null, idle: string): string =>
-  reason !== null ? `${name} — ${reason}` : idle;
 
 export function EmojiPanel() {
   const input = useRef<HTMLTextAreaElement>(null);
