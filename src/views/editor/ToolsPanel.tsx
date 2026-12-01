@@ -27,9 +27,8 @@ import type { CanvasTool } from "../../editor/model/tools";
 import type { EffectControls } from "../../editor/view/effect-controls";
 import { cutBlocker } from "../../editor/view/geometry";
 import { ImperativeNode } from "../../react/ImperativeNode";
-import { blockedTitle, toolTitle } from "./titles";
 import { useControllerVersion } from "./store";
-
+import { blockedTitle, toolTitle } from "./titles";
 
 const TABS: readonly ToolsPanelTab[] = ["select", "paint", "effects", "text"];
 const TAB_LABELS: Record<ToolsPanelTab, string> = { select: "Select", paint: "Paint", effects: "Effects", text: "Text" };

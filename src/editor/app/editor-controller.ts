@@ -1,14 +1,16 @@
 // The Editor's state bridge (SPM-47, plan.md contract #4): the module-level
 // singleton that holds the state the el()-built view used to keep in
 // buildEditor()'s closure, and notifies its subscribers once per command. No
-// React, no DOM: EditorApp reads `version` through useSyncExternalStore and its
-// views read these fields when they render; the commands themselves live in
+// React, no DOM: every Editor component reads `version` through
+// useControllerVersion / useControllerZoom (src/views/editor/store.ts) and
+// reads these fields when they render; the commands themselves live in
 // ./commands. Handlers a view registers (keydown, drag-drop, stage callbacks)
 // are event paths and may call commands; nothing here is effect-driven.
 //
 // The store is the accepted mutable-snapshot shape: a command writes its
 // fields, bumps `version` and notifies once, at its end.
-// useSyncExternalStore(subscribe, () => controller.version) reads it (S08).
+// useSyncExternalStore(subscribe, () => controller.version) reads it, wrapped
+// by useControllerVersion / useControllerZoom in src/views/editor/store.ts.
 import { loadPackView, setEmojiString } from "../../pack-manager/api";
 import type { StickerOrigin } from "../../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../../shared/thumbnail-origin";

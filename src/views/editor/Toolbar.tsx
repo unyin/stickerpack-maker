@@ -10,9 +10,8 @@ import { editorController as controller } from "../../editor/app/editor-controll
 import { fillToBox, fitToBox, scaleLongestSide, type ResizeSide } from "../../editor/model/document";
 import { saveBlocker } from "../../editor/save";
 import { sizeToolBlocker, type SizeTool } from "../../editor/view/geometry";
-import { blockedTitle } from "./titles";
 import { useControllerVersion } from "./store";
-
+import { blockedTitle } from "./titles";
 
 /**
  * The free-resize field's text, kept across a remount (the old view's input

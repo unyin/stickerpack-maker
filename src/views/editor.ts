@@ -11,18 +11,21 @@
 //
 // SPM-47 splits this view in two: every piece of state and every command now
 // lives in the EditorController singleton (src/editor/app/), and this file
-// keeps the el() DOM build and the handlers that own DOM (the tab sets, the
-// text controls).
+// keeps the el() DOM build and the handlers that own DOM (the text
+// controls).
 //
 // S08 (SPM-48) mounts the Editor as a React root (src/views/editor/): the
 // canvas half, the message row, the empty state, the keyboard ladder and the
 // drag-drop registration are React's now. This file is the lazy builder of the
-// not-yet-ported el() pieces (the Text section), which EditorApp embeds through ImperativeNode and keeps current from its
-// interim driver (`refresh()` below, run on every controller version).
+// not-yet-ported el() pieces (the Text section), which EditorApp embeds through
+// ImperativeNode and keeps current from its interim driver (`refresh()` below,
+// run on every controller version).
 //
 // S09 (SPM-49) ports the toolbar, the tools panel and the status strip to JSX
 // (src/views/editor/Toolbar.tsx, ToolsPanel.tsx, StatusStrip.tsx); the Text
 // section and EffectControls stay here and are embedded by ToolsPanel.
+//
+// S10 (SPM-50) ports the right panel (RightPanel.tsx).
 import "../editor/editor.css";
 import { IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
 import { editorController, type EditorNav } from "../editor/app/editor-controller";
@@ -67,9 +70,9 @@ editorController.attachDialogs({
 
 /**
  * The still-el() pieces of the Editor, built once and cached: the Text
- * section (S11 ports it), EffectControls (an island
- * the React ToolsPanel embeds the blocks of), and the interim driver that
- * keeps the el() pieces current between controller notifies.
+ * section (S11 ports it), EffectControls (an island the React ToolsPanel
+ * embeds the blocks of), and the interim driver that keeps the el() pieces
+ * current between controller notifies.
  */
 export interface EditorParts {
   /** The Text tab's section, embedded whole in the tools panel until S11. */
@@ -81,7 +84,8 @@ export interface EditorParts {
 }
 
 /**
- * The lazy builder of the Editor's el() pieces; built once and reused so the
+ * The lazy builder of the Editor's el() pieces (only the Text section and
+ * EffectControls survive); built once and reused so the
  * panels (and the settings they hold) survive tab switches. No mount side
  * effect, and the hook layer below works before it ever runs: the Editor
  * itself mounts as `EditorApp`, which calls this. Opening a file calls it too,
@@ -395,8 +399,8 @@ function buildEditor(): EditorParts {
    * The interim driver (S08): the surviving sections of the old render pass,
    * run by EditorApp's layout effect on every controller version. The message
    * row, the empty state, the workspace's visibility, the zoom label, the
-   * stage setters (S08) and the toolbar, tools panel and status strip (S09)
-   * are React's now; what is left drives the still-el() Text
+   * stage setters (S08), the toolbar, tools panel and status strip (S09) and
+   * the right panel (S10) are React's now; what is left drives the still-el() Text
    * section, which React never re-diffs.
    */
   function refresh(): void {
