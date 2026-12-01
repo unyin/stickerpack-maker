@@ -9,7 +9,7 @@ import { editorController as controller } from "../../editor/app/editor-controll
 import type { EditorSession } from "../../editor/model/session";
 import { EditorStage } from "../../editor/view/stage";
 import { TextEditOverlay } from "../../editor/view/text-edit";
-import { editText, placeTextOverlay } from "../editor";
+import { editText, placeTextOverlay } from "./text-overlay";
 
 export function CanvasPanel({
   session,

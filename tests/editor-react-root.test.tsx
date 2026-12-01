@@ -4,6 +4,7 @@
 // asserted is React's own half: the DOM order the stylesheet depends on, and
 // the message row, empty state and workspace rendering from controller state.
 import { beforeEach, expect, mock, test } from "bun:test";
+import "./editor-embed-stubs";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IMPORT_MAX_SIDE } from "../src/editor/api";
@@ -29,13 +30,9 @@ mock.module("@tauri-apps/api/webview", () => ({
 const node = {};
 mock.module("../src/views/editor", () => ({
   renderEditor: () => ({
-    textSection: node,
     effectControls: { warpBlock: node, outlineBlock: node, glowBlock: node, actions: node },
-    refresh: () => {},
   }),
   isSaveShortcut: () => false,
-  editText: () => {},
-  placeTextOverlay: () => {},
 }));
 const { EditorApp } = await import("../src/views/editor/EditorApp");
 
@@ -118,7 +115,7 @@ test("the message row renders the controller's text, tone and links (a SavedLink
 // The stub replaces React's private hook dispatcher (internals `.H`) and was
 // written against react 19.3.1. A new hook used by EditorApp must be added to
 // the stub below; an unknown hook throws, naming it.
-const EFFECT_COUNT = 3; // EditorApp's OWN effects: the interim refresh driver, the document listeners, the drag-drop registration. The dispatcher stand-in runs only EditorApp's function, so the React children (Toolbar, ToolsPanel, CanvasPanel, StatusStrip) are never rendered and their effects are not counted
+const EFFECT_COUNT = 2; // EditorApp's OWN effects: the document listeners, the drag-drop registration. The dispatcher stand-in runs only EditorApp's function, so the React children (Toolbar, ToolsPanel, CanvasPanel, StatusStrip) are never rendered and their effects are not counted
 type Effect = () => void | (() => void);
 function mountEditor(): { unmount: () => void; effectCount: number } {
   const internals = (React as unknown as { __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown } })

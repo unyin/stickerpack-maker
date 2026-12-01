@@ -3,6 +3,7 @@
 // reasons and the disabled rules the el() build had, and the tab/tool state
 // they now render straight from the controller.
 import { beforeEach, expect, test } from "bun:test";
+import "./editor-embed-stubs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { editorController } from "../src/editor/app/editor-controller";
 import { startCanvas, STICKER } from "../src/editor/model/constraints";
@@ -10,11 +11,14 @@ import { newDocument } from "../src/editor/model/document";
 import { EditorSession } from "../src/editor/model/session";
 import { StatusStrip } from "../src/views/editor/StatusStrip";
 import { Toolbar } from "../src/views/editor/Toolbar";
-import { ToolsPanel } from "../src/views/editor/ToolsPanel";
+
+// Dynamic, after the embed stubs are registered: a static import would load the
+// real FontPicker first (bun hoists static imports above mock.module).
+const { ToolsPanel } = await import("../src/views/editor/ToolsPanel");
 
 const node = {} as HTMLElement;
 const effectControls = { warpBlock: node, outlineBlock: node, glowBlock: node, actions: node } as never;
-const panel = () => renderToStaticMarkup(<ToolsPanel effectControls={effectControls} textSection={node} />);
+const panel = () => renderToStaticMarkup(<ToolsPanel effectControls={effectControls} />);
 
 const open = (): EditorSession =>
   (editorController.session = new EditorSession(newDocument({ width: 2, height: 2, pixels: new Uint8ClampedArray(16) }, "image", startCanvas(STICKER))));

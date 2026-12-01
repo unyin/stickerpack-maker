@@ -3,9 +3,9 @@
 // message row, the empty state, the workspace (tools panel, canvas, right
 // panel) and the status strip. The canvas half is React's (CanvasPanel), and
 // since S09 and S10 so are the toolbar, the tools panel, the right panel and
-// the status strip; the Text section is still the el()-built node of
-// src/views/editor.ts, embedded through ImperativeNode (inside ToolsPanel) and
-// kept up to date by the interim driver below until S11 ports it.
+// the status strip; S11 ported the Text section (TextControls inside ToolsPanel)
+// and the saved-note links, so no interim driver and no message-row embed is
+// left. The only el() piece still embedded is EffectControls.
 //
 // The document-level keyboard ladder and the drag-drop registration live here
 // as mount effects: they exist exactly while the Editor is mounted, so the old
@@ -66,14 +66,6 @@ export function EditorApp() {
 
   const session = controller.session;
   const said = controller.message;
-
-  // The interim refresh driver: ImperativeNode never re-diffs its embedded
-  // nodes, so the one surviving section of the old refresh() (the Text
-  // section) re-runs here on every version. It calls no command. S11 ports
-  // that section and removes the driver.
-  useLayoutEffect(() => {
-    parts.refresh();
-  }, [version]);
 
   // The keyboard ladder (SPEC §6 shortcuts), registered on mount and removed
   // in the cleanup of the commit that unmounts the Editor, so a listener
@@ -256,7 +248,7 @@ export function EditorApp() {
         </button>
       </div>
       <div className="editor-workspace" hidden={session === null}>
-        <ToolsPanel effectControls={parts.effectControls} textSection={parts.textSection} />
+        <ToolsPanel effectControls={parts.effectControls} />
         <CanvasPanel session={session} version={version} dropTarget={dropTarget === "canvas"} />
         <RightPanel />
       </div>
