@@ -954,9 +954,10 @@ pass.
     row, anything that is neither one of the five style controls and their eyedroppers nor
     the Add text / Edit text buttons — ends nothing.
     The text box keeps focus, so typing continues with the caret where it was; the press is
-    swallowed before it can move focus, and no commit fires. A press on one of the five
-    controls (or their eyedroppers), or on the label of the Size and Outline rows, still
-    parks and refocuses as above — the label focuses its own field; a press on the Add
+    swallowed before it can move focus, and no commit fires. The Size and Outline rows'
+    captions and " px" count as blank space too: they do not focus their field while an
+    edit is open (owner check 2026-12-01). A press on one of the five controls (or their
+    eyedroppers) still parks and refocuses as above; a press on the Add
     text or Edit text buttons, on the canvas, on another category, on a layer row or on the
     right panel commits as it always did, and Esc still cancels.
   - The font list is the system's installed families, shown in a font picker where each

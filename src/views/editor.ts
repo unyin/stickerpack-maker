@@ -315,15 +315,6 @@ function buildEditor(): HTMLElement {
   const withinStyleCluster = (target: EventTarget | null): boolean =>
     target instanceof Node && styleCluster.some((control) => control.contains(target));
   /**
-   * True when `target` sits in the label row that owns one of the five
-   * controls (the Size and Outline rows): the label's own default behaviour
-   * focuses its input, which is the cluster's park path, so those presses stay
-   * with the blur/park machinery instead of being swallowed as blank space
-   * (SPM-87, owner decision 2026-11-30).
-   */
-  const withinLabelOfStyleControl = (target: EventTarget | null): boolean =>
-    target instanceof Node && styleCluster.some((control) => control.closest("label")?.contains(target) ?? false);
-  /**
    * The control's focus after a committed style change: back to the open text
    * overlay, so typing continues (SPM-87); with no edit open the control gives
    * up focus, so the editor's shortcuts (Ctrl+Z, Delete, Esc, Ctrl+V) work at
@@ -722,6 +713,17 @@ function buildEditor(): HTMLElement {
     ),
     el("label", { class: "editor-field editor-field-indent" }, "Outline ", outlineWidthInput, " px"),
   );
+  // The Size and Outline rows are <label>s, and a label's click focuses its
+  // field. While a text edit is open their caption, " px" and padding are
+  // blank space like the rest of the Text tab (SPM-87, owner check
+  // 2026-12-01): the press handler below keeps the text box focused, and this
+  // drops the label's own activation so the click cannot pull focus into the
+  // field either. A click on the field itself goes through as always.
+  for (const field of [fontSizeInput, outlineWidthInput]) {
+    field.closest("label")?.addEventListener("click", (e) => {
+      if (textOverlay.isOpen && e.target !== field) e.preventDefault();
+    });
+  }
 
   const toolsPanel = el(
     "aside",
@@ -933,9 +935,11 @@ function buildEditor(): HTMLElement {
   //    ends nothing (owner decision 2026-11-30, SPM-87): the press is
   //    suppressed in the capture phase with preventDefault, so it never moves
   //    focus, the textarea never blurs, and typing continues with the caret
-  //    where it was. A label row that owns one of the five controls is the
-  //    exception left to the machinery below: the label focuses its input,
-  //    which is the cluster's park path. The two action buttons commit as
+  //    where it was. The Size and Outline label rows count as blank space
+  //    too: the press is swallowed here and their labels' click activation
+  //    is dropped (see the rows), because a label press blurs the textarea to
+  //    nothing BEFORE the label's click focuses its field, which committed
+  //    the edit (owner check 2026-12-01). The two action buttons commit as
   //    before — Add text runs on a closed edit and starts a fresh one.
   //  - a style control handing focus to a control OUTSIDE its cluster (a
   //    button, a tab, another input) commits — the keyboard and Tab path.
@@ -955,10 +959,6 @@ function buildEditor(): HTMLElement {
       if (!textOverlay.isOpen || textOverlay.owns(e.target) || withinStyleCluster(e.target)) return;
       if (controller.stage?.isPicking()) return;
       if (withinTextSection(e.target)) {
-        // The label rows that own one of the five controls are the cluster's
-        // own park path: the press goes through and the label focuses its
-        // input. Every other press here is blank space.
-        if (withinLabelOfStyleControl(e.target)) return;
         e.preventDefault(); // a blank press in the Text tab keeps the edit open
         return;
       }
