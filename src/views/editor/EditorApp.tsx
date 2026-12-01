@@ -14,13 +14,12 @@ import { useLayoutEffect, useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { dialogOpen } from "../../dialog";
 import { IMPORT_MAX_SIDE } from "../../editor/api";
-import { editorController as controller } from "../../editor/app/editor-controller";
+import { editorController as controller, type SavedLink } from "../../editor/app/editor-controller";
 import { dropPlan } from "../../editor/model/drop";
 import { escDiscardsEffect } from "../../editor/model/effects";
 import { shortcutOf } from "../../editor/model/shortcuts";
-import { saveRefusal } from "../../editor/save";
+import { saveRefusal, showStickerLink, showThumbnailLink } from "../../editor/save";
 import { cutBlocker, escapeTarget, isCutShortcut } from "../../editor/view/geometry";
-import { ImperativeNode } from "../../react/ImperativeNode";
 import { isSaveShortcut, renderEditor } from "../editor";
 import { CanvasPanel } from "./CanvasPanel";
 import { RightPanel } from "./RightPanel";
@@ -39,6 +38,20 @@ type DropTarget = "empty" | "canvas" | null;
 function isTextTarget(target: EventTarget | null): boolean {
   const t = target as HTMLElement | null;
   return !!t && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable);
+}
+
+/**
+ * A saved note's link (SPM-10, SPM-12): the same `button.editor-link` the
+ * controller used to build. Its Library generation travelled with it from the
+ * save, so the click never re-reads it at render.
+ */
+function SavedNoteLink({ link }: { link: SavedLink }) {
+  const { text, label } = link.kind === "sticker" ? showStickerLink(link.sticker, link.packTitle) : showThumbnailLink(link.packTitle);
+  return (
+    <button type="button" className="editor-link" aria-label={label} title={label} onClick={() => void controller.followSavedLink(link)}>
+      {text}
+    </button>
+  );
 }
 
 export function EditorApp() {
@@ -227,7 +240,7 @@ export function EditorApp() {
       {/* The reserved message row sits directly under the top row (SPEC §6). */}
       <p className={said.tone === "note" ? "message editor-message is-note" : "message editor-message"} role="alert">
         {said.text}
-        {said.links.map((link, i) => (typeof link === "string" ? link : <ImperativeNode key={i} node={link} as="span" />))}
+        {said.links.map((link, i) => (typeof link === "string" ? link : <SavedNoteLink key={i} link={link} />))}
       </p>
       <div className={dropTarget === "empty" ? "editor-empty drop-target" : "editor-empty"} hidden={session !== null}>
         <p>Open an image to start editing.</p>

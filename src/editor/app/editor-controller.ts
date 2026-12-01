@@ -50,6 +50,7 @@ export type {
   EditorNav,
   EffectControlsPort,
   RightTab,
+  SavedLink,
   ToolsPanelTab,
 } from "./commands";
 

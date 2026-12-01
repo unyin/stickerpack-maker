@@ -3,9 +3,9 @@
 // controller state and notifies once, at its end (plan.md contract #4, the
 // depth bracket in ./editor-controller); it never writes the view's mounted
 // DOM — the el() render pass mounts what the commands decide. The message
-// row's `links` are controller-state nodes/strings by design (session S07
-// step 4: the extra nodes/strings of today's say(...), data from S11 on), so
-// building them in stickerLink/thumbnailLink builds state, not view DOM. The
+// row's `links` are controller-state data (strings and `SavedLink`s, S11 step
+// 4): the saved note's link is data captured at save time, and the view renders
+// it as a button that calls `followSavedLink`. The
 // split from editor-controller.ts (state + store + lifecycle) is the phase
 // file's ~600-LOC rule, not a design choice: the method bodies are the same
 // ones the el() view kept in buildEditor()'s closure.
@@ -146,8 +146,6 @@ import {
   runSave,
   saveRefusal,
   savedText,
-  showStickerLink,
-  showThumbnailLink,
   stickerGoneText,
   thumbnailGoneText,
   thumbnailSavedText,
@@ -237,13 +235,23 @@ export function surfacedTab(tool: CanvasTool): ToolsPanelTab | null {
 }
 
 /**
+ * A saved note's link as data (owner decision 2026-11-22, SPM-12): what the
+ * link's label and its click need, and the Library generation it was saved
+ * into. The generation is captured when the note is shown (never re-read at
+ * render or click), so a re-point between the save and the click is refused.
+ */
+export type SavedLink =
+  | { readonly kind: "sticker"; readonly sticker: Sticker; readonly packTitle: string; readonly generation: number }
+  | { readonly kind: "thumbnail"; readonly packId: number; readonly packTitle: string; readonly generation: number };
+
+/**
  * The message row as state (SPEC §6): the wording, the tone, and the `extra`
- * nodes a note carries after its text (the saved sticker's link).
+ * strings and saved-note links a note carries after its text.
  */
 export interface EditorMessage {
   readonly text: string;
   readonly tone: "error" | "note";
-  readonly links: readonly (Node | string)[];
+  readonly links: readonly (SavedLink | string)[];
 }
 
 /** What the Editor asks of the app shell. */
@@ -363,7 +371,7 @@ export abstract class EditorCommands {
    * `run()` clears the line (and its tone) with `say("")` before an action,
    * so the error `run()`'s catch writes always shows in the error tone.
    */
-  say(text: string, tone: "error" | "note" = "error", ...extra: (Node | string)[]): void {
+  say(text: string, tone: "error" | "note" = "error", ...extra: (SavedLink | string)[]): void {
     this.command(() => {
       this.message = { text, tone, links: extra };
     });
@@ -1764,19 +1772,31 @@ export abstract class EditorCommands {
   }
 
   /**
-   * The saved note's link (owner decision 2026-11-22): a link-styled button
-   * that shows the saved sticker in the Pack Manager, leaving this session
-   * as it is. A sticker gone since (deleted, moved) is reported here instead.
+   * The saved note's link (owner decision 2026-11-22) as data: the view shows
+   * a link-styled button that follows it (`followSavedLink`), leaving this
+   * session as it is. The Library generation is captured here, at save time.
    */
-  private stickerLink(sticker: Sticker, packTitle: string): HTMLElement {
-    const { text, label } = showStickerLink(sticker, packTitle);
-    const link = el("button", { type: "button", class: "editor-link", "aria-label": label, title: label }, text);
-    // Not through run(): that clears the message line, and the note (with its link) should stay.
-    const generation = this.libraryGeneration;
-    link.addEventListener("click", async () => {
-      if (this.busy) return;
-      // Its ids belong to the Library it was saved into: never look them up in another.
-      if (generation !== this.libraryGeneration) {
+  private stickerLink(sticker: Sticker, packTitle: string): SavedLink {
+    return { kind: "sticker", sticker, packTitle, generation: this.libraryGeneration };
+  }
+
+  /** The saved note's link for a thumbnail save (SPM-12), mirroring stickerLink. */
+  private thumbnailLink(packId: number, packTitle: string): SavedLink {
+    return { kind: "thumbnail", packId, packTitle, generation: this.libraryGeneration };
+  }
+
+  /**
+   * A saved note's link was clicked: show the saved sticker (or the pack's
+   * thumbnail slot) in the Pack Manager. A sticker or pack gone since (deleted,
+   * moved, another Library) is reported here instead. Not through run(): that
+   * clears the message line, and the note (with its link) should stay.
+   */
+  async followSavedLink(link: SavedLink): Promise<void> {
+    if (this.busy) return;
+    // Its ids belong to the Library it was saved into: never look them up in another.
+    if (link.kind === "sticker") {
+      const { sticker, packTitle } = link;
+      if (link.generation !== this.libraryGeneration) {
         this.say(stickerGoneText(sticker.position, packTitle, true));
         return;
       }
@@ -1788,24 +1808,9 @@ export abstract class EditorCommands {
       }
       if (!present) this.say(stickerGoneText(sticker.position, packTitle));
       else this.nav?.showSticker(sticker.packId, sticker.id);
-    });
-    return link;
-  }
-
-  /**
-   * The saved note's link for a thumbnail save (SPM-12), mirroring stickerLink:
-   * shows the pack's thumbnail slot in the Pack Manager, this session staying
-   * as it is. A pack gone since (deleted, another Library) is reported here.
-   */
-  private thumbnailLink(packId: number, packTitle: string): HTMLElement {
-    const { text, label } = showThumbnailLink(packTitle);
-    const link = el("button", { type: "button", class: "editor-link", "aria-label": label, title: label }, text);
-    // Not through run(): that clears the message line, and the note (with its link) should stay.
-    const generation = this.libraryGeneration;
-    link.addEventListener("click", async () => {
-      if (this.busy) return;
-      // Its ids belong to the Library it was saved into: never look them up in another.
-      if (generation !== this.libraryGeneration) {
+    } else {
+      const { packId, packTitle } = link;
+      if (link.generation !== this.libraryGeneration) {
         this.say(thumbnailGoneText(packTitle, true));
         return;
       }
@@ -1816,8 +1821,7 @@ export abstract class EditorCommands {
         // the pack is gone
         this.say(thumbnailGoneText(packTitle));
       }
-    });
-    return link;
+    }
   }
 
   // ---- Drag and drop (SPM-27) ----

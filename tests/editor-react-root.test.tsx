@@ -10,6 +10,7 @@ import { IMPORT_MAX_SIDE } from "../src/editor/api";
 import { editorController } from "../src/editor/app/editor-controller";
 import { startCanvas, STICKER } from "../src/editor/model/constraints";
 import { newDocument } from "../src/editor/model/document";
+import { showStickerLink } from "../src/editor/save";
 import { EditorSession } from "../src/editor/model/session";
 
 // The Tauri webview binding is not loadable outside the app (its effect never runs here).
@@ -61,7 +62,6 @@ const RIGHT_PANEL =
   '<textarea class="editor-emoji-input" id="editor-emoji-input" rows="5" spellCheck="false" aria-label="Emoji String" disabled="" title="Emoji String — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed"></textarea>' +
   '<p class="editor-hint muted">1–20 emoji — a warning shows past 20; empty is allowed. The box holds five rows and never resizes.</p></section>' +
   "</div></aside>";
-const SPAN_HOST = '<span style="display:contents"></span>';
 
 beforeEach(() => {
   editorController.session = null;
@@ -101,11 +101,14 @@ test("Open image disables while the controller is busy", () => {
   expect(renderToStaticMarkup(<EditorApp />)).toContain('<button class="primary" disabled="">Open image</button>');
 });
 
-test("the message row renders the controller's text, tone and links (each node embedded in a span host)", () => {
-  const link = {} as Node;
+test("the message row renders the controller's text, tone and links (a SavedLink as the link button, strings as text)", () => {
+  const sticker = { id: 7, packId: 3, position: 2, fileName: "a.png", format: "png", emojiString: "" } as const;
+  const link = { kind: "sticker", sticker, packTitle: "Cats", generation: 0 } as const;
   editorController.message = { text: "Saved. ", tone: "note", links: [link, " tail"] };
   const html = renderToStaticMarkup(<EditorApp />);
-  expect(html).toContain(`<p class="message editor-message is-note" role="alert">Saved. ${SPAN_HOST} tail</p>`);
+  const { text, label } = showStickerLink(sticker, "Cats");
+  const button = `<button type="button" class="editor-link" aria-label="${label}" title="${label}">${text}</button>`;
+  expect(html).toContain(`<p class="message editor-message is-note" role="alert">Saved. ${button} tail</p>`);
 });
 
 // Exit criterion: after three tab-switch round trips, one drag-drop handler and
