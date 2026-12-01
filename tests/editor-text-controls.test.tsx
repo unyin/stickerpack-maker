@@ -9,7 +9,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { editorController as controller } from "../src/editor/app/editor-controller";
 import type { EditorStage } from "../src/editor/view/stage";
 import type { TextEditOverlay } from "../src/editor/view/text-edit";
-const { TextControls, keepEditOnLabelClick } = await import("../src/views/editor/TextControls");
+const { TextControls } = await import("../src/views/editor/TextControls");
+const { keepEditOnLabelClick } = await import("../src/views/editor/text-overlay");
 const { bindTextEditGuards, withinStyleCluster } = await import("../src/views/editor/text-overlay");
 
 // ---- Markup ----

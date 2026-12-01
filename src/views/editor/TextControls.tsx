@@ -11,7 +11,7 @@
 // and while a text edit is open restyle that edit live without ending it
 // (SPM-87). The edit-keeping guards for presses and blurs live in
 // ./text-overlay (bindTextEditGuards), bound here while this is mounted.
-import { memo, useLayoutEffect, useRef, type MouseEvent, type RefObject } from "react";
+import { memo, useLayoutEffect, useRef, type RefObject } from "react";
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { TEXT_FONT_SIZE, TEXT_OUTLINE_WIDTH } from "../../editor/model/constraints";
 import { textStyleOf } from "../../editor/model/document";
@@ -20,7 +20,7 @@ import { EYEDROPPER_STEM, EYEDROPPER_TITLE, eyedropperButton } from "../../edito
 import { FontPicker } from "../../editor/view/font-picker";
 import { editTextBlocker, fontChoices, textBlocker } from "../../editor/view/geometry";
 import { ImperativeNode } from "../../react/ImperativeNode";
-import { bindTextEditGuards, editText } from "./text-overlay";
+import { bindTextEditGuards, keepEditOnLabelClick, editText } from "./text-overlay";
 import { useControllerVersion, useNativeChange } from "./store";
 import { blockedTitle } from "./titles";
 
@@ -99,17 +99,6 @@ interface Embeds {
   /** The text controls' busy/text-reason disable loop members that are not JSX (the eyedroppers enroll themselves). */
   readonly enrolled: { disabled: boolean }[];
 }
-
-/**
- * While a text edit is open their caption, " px" and padding are blank space
- * like the rest of the Text tab (SPM-87, owner check 2026-12-01): the press
- * handler in ./text-overlay keeps the text box focused, and this drops the
- * label's own activation so the click cannot pull focus into the field
- * either. A click on the field itself goes through as always.
- */
-export const keepEditOnLabelClick = (field: RefObject<HTMLInputElement | null>) => (e: MouseEvent): void => {
-  if (controller.textOverlay?.isOpen && e.target !== field.current) e.preventDefault();
-};
 
 export const TextControls = memo(function TextControls({ section }: { section: RefObject<HTMLElement | null> }) {
   useControllerVersion();
