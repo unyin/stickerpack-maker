@@ -13,9 +13,15 @@ import { EditorSession } from "../src/editor/model/session";
 
 // The Tauri webview binding is not loadable outside the app (its effect never runs here).
 mock.module("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: () => new Promise(() => {}) }) }));
-// The lazy el() build needs a document; the root only needs its four nodes.
+// The lazy el() build needs a document; the root only needs its parts as opaque nodes.
+const node = {};
 mock.module("../src/views/editor", () => ({
-  renderEditor: () => ({ toolbar: {}, toolsPanel: {}, layersPanel: {}, statusStrip: {}, refresh: () => {} }),
+  renderEditor: () => ({
+    textSection: node,
+    effectControls: { warpBlock: node, outlineBlock: node, glowBlock: node, actions: node },
+    layersPanel: node,
+    refresh: () => {},
+  }),
   isSaveShortcut: () => false,
   editText: () => {},
   placeTextOverlay: () => {},
@@ -33,21 +39,22 @@ beforeEach(() => {
 
 test("renders today's DOM order: toolbar, message, empty state, workspace(tools, canvas, layers), status strip", () => {
   const html = renderToStaticMarkup(<EditorApp />);
-  expect(html).toBe(
-    '<section class="view editor">' +
-      HOST + // toolbar
-      '<p class="message editor-message" role="alert"></p>' +
-      '<div class="editor-empty"><p>Open an image to start editing.</p>' +
-      `<p class="muted">JPG, JPEG, JFIF, PNG or WEBP. Images larger than ${IMPORT_MAX_SIDE}×${IMPORT_MAX_SIDE} can be scaled to fit.</p>` +
-      '<button class="primary">Open image</button></div>' +
-      '<div class="editor-workspace" hidden="">' +
-      HOST + // tools panel
-      '<div class="editor-canvas"></div>' +
-      HOST + // layers panel
-      "</div>" +
-      HOST + // status strip
-      "</section>",
-  );
+  // The toolbar, tools panel and status strip are React's own markup now (S09); the layers panel is still an embed host.
+  const landmarks = [
+    '<section class="view editor"><div class="editor-toolbar" hidden="">',
+    '<p class="message editor-message" role="alert"></p>',
+    '<div class="editor-empty">',
+    '<div class="editor-workspace" hidden=""><aside class="editor-tools" aria-label="Tools" hidden="">',
+    `</aside>${""}<div class="editor-canvas"></div>${HOST}</div>`,
+    '<div class="editor-status" hidden="">',
+  ];
+  let at = 0;
+  for (const mark of landmarks) {
+    const found = html.indexOf(mark, at);
+    expect(found).toBeGreaterThanOrEqual(at);
+    at = found + mark.length;
+  }
+  expect(html.endsWith("</div></section>")).toBe(true);
 });
 
 test("visibility derives from session presence: a session hides the empty state and shows the workspace", () => {
