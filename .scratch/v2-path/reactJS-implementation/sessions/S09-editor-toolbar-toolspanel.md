@@ -52,6 +52,8 @@ are gone from `src/views/editor.ts`.
 | `src/views/editor/StatusStrip.tsx` | new (unless the StatusStrip slip fired: then S10 step 0 creates it) |
 | `src/views/editor/EditorApp.tsx` (from S08) | modified — the toolbar/tools-panel/status-strip embeds become `<Toolbar/>`/`<ToolsPanel/>`/`<StatusStrip/>` (the status-strip embed and its driver section stay if the StatusStrip slip fired); their sections leave the interim driver (plus `dropTarget` state if step 0b fires) |
 | `src/views/editor.ts` | modified — toolbar, tools-panel and (unless the StatusStrip slip fired) status-strip el() build sections deleted (still holds the right panel, the text section and the save flows) |
+| `src/views/editor/titles.ts` | new — addition made during the build: `blockedTitle` and `toolTitle`, shared by the React panels and editor.ts |
+| `docs/SPEC.md` | modified — §6 note that the tools-panel tab and a half-typed side length survive a tab switch |
 | `src/editor/view/effect-controls.ts` (346 LOC) | **untouched** — its blocks embedded via `ImperativeNode` |
 | `src/editor/view/eyedropper.ts`, `font-picker.ts` | untouched (embeds) |
 

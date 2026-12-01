@@ -151,6 +151,7 @@ export const ToolsPanel = memo(function ToolsPanel({
   // same inputs in the same order, after every render. The text section's
   // `hidden` is set on the <section> itself (never on its display:contents
   // host, which would override the UA [hidden] rule).
+  // The Text section's driver lines now run after this effect (EditorApp's parent layout effect runs after ToolsPanel's); they touch disjoint state, so the order is independent.
   useLayoutEffect(() => {
     textSection.hidden = controller.leftTab !== "text";
     const current = controller.session;

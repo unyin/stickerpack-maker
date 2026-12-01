@@ -138,6 +138,7 @@ export const Toolbar = memo(function Toolbar() {
       </span>
       <Rule />
       <span className="editor-tool-group" role="group" aria-label="Size">
+        {/* The sizing handlers read controller.constraints at click time, as the old el() handlers did; deliberate, not a stale-render duplicate. */}
         <button
           className="secondary"
           disabled={fit.disabled}
