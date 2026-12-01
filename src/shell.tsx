@@ -3,9 +3,10 @@ import { flushSync } from "react-dom";
 import type { AppState } from "./api";
 import type { IconName } from "./icons";
 import { Icon } from "./react/Icon";
-import { mountDomView, mountShell, mountView, unmountViews } from "./react/mount";
+import { mountShell, mountView, unmountViews } from "./react/mount";
 import { navigate, setNavigator } from "./react/navigation";
-import { forgetEditorOrigin, openFileInEditor, openThumbnailFileInEditor, renderEditor, setEditorNav } from "./views/editor";
+import { forgetEditorOrigin, openFileInEditor, openThumbnailFileInEditor, setEditorNav } from "./views/editor";
+import { EditorApp } from "./views/editor/EditorApp";
 import type { StickerOrigin } from "./shared/sticker-origin";
 import type { ThumbnailOrigin } from "./shared/thumbnail-origin";
 import {
@@ -189,7 +190,7 @@ export function renderShell(
   /** The one place a screen maps to its registry call; mounts into the content leaf. */
   function mountScreen(view: ViewId): void {
     const content = contentRef.current!;
-    if (view === "editor") mountDomView(content, "editor", renderEditor());
+    if (view === "editor") mountView(content, "editor", <EditorApp />);
     else if (view === "pack-manager") {
       mountView(content, "pack-manager", renderPackManager(state.libraryPath, { openInEditor, openThumbnailInEditor }));
       // After the flushSync render: the show step is a command from here, never from an effect.

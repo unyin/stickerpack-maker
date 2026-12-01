@@ -450,6 +450,16 @@ export class EditorStage {
     return { scale: this.stage.scaleX(), x: this.stage.x(), y: this.stage.y() };
   }
 
+  /**
+   * Put a saved zoom/pan back: the inverse of `view()`, for a rebuilt stage
+   * (S08 — the Editor's view remounts on a tab switch). Counts as a view the
+   * user moved by hand, so no automatic fit overwrites it, and fires the
+   * view-change listener like any other change.
+   */
+  restoreView(view: ViewTransform): void {
+    this.setHandView(view);
+  }
+
   /** Called with a text layer's id when it is double-clicked (to edit its text). */
   onEditText(listener: (id: string) => void): void {
     this.editText = listener;

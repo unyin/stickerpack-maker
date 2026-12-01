@@ -1,14 +1,14 @@
 // The Editor's state bridge (SPM-47, plan.md contract #4): the module-level
 // singleton that holds the state the el()-built view used to keep in
 // buildEditor()'s closure, and notifies its subscribers once per command. No
-// React, no DOM: the view reads these fields in its one render pass
-// (refresh()) and subscribes that pass here; the commands themselves live in
+// React, no DOM: EditorApp reads `version` through useSyncExternalStore and its
+// views read these fields when they render; the commands themselves live in
 // ./commands. Handlers a view registers (keydown, drag-drop, stage callbacks)
 // are event paths and may call commands; nothing here is effect-driven.
 //
 // The store is the accepted mutable-snapshot shape: a command writes its
-// fields, bumps `version` and notifies once, at its end. From S08 on,
-// useSyncExternalStore(subscribe, () => controller.version) reads it.
+// fields, bumps `version` and notifies once, at its end.
+// useSyncExternalStore(subscribe, () => controller.version) reads it (S08).
 import { loadPackView, setEmojiString } from "../../pack-manager/api";
 import type { StickerOrigin } from "../../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../../shared/thumbnail-origin";
@@ -23,9 +23,12 @@ import type { EditorSession } from "../model/session";
 import { DEFAULT_FONT_SIZE, DEFAULT_TEXT_COLOR, type NextStyle } from "../model/text";
 import type { CanvasTool } from "../model/tools";
 import { TOLERANCE } from "../model/wand";
+import { WARP_DEFAULTS } from "../model/warp";
 import type { SaveFormat } from "../save";
 import { EffectPreview } from "../view/effect-preview";
+import type { ViewTransform } from "../view/geometry";
 import type { EditorStage } from "../view/stage";
+import type { TextEditOverlay } from "../view/text-edit";
 import {
   EditorCommands,
   type EditorDialogs,
@@ -63,6 +66,21 @@ export class EditorController extends EditorCommands {
   constraints: ConstraintSet = STICKER;
   session: EditorSession | null = null;
   stage: EditorStage | null = null;
+  // The typing overlay of the mounted Editor (S08): CanvasPanel creates it per
+  // mount and registers it here, the way attachStage registers the stage, so
+  // the el()-built panels and the keyboard ladder reach it without owning it.
+  // Null while the Editor is not mounted.
+  textOverlay: TextEditOverlay | null = null;
+  // The stage's last zoom/pan, saved by CanvasPanel's cleanup on a pure
+  // unmount and restored into the rebuilt stage (S08). Reset to null by every
+  // session start and end, so a new session fits as ever.
+  viewTransform: ViewTransform | null = null;
+  // The stage's brush radius source (S08), so CanvasPanel never reads into the
+  // EffectControls island: written where the radius changes.
+  warpRadius: number = WARP_DEFAULTS.radius;
+  // The stage view's zoom (scale), on its own channel (subscribeView): it
+  // changes on every pan/zoom frame and must not re-render the Editor.
+  zoom = 1;
   busy = false;
   // The crop box overlay is on by default (owner, 2026-11-20).
   showBox = true;
@@ -176,7 +194,7 @@ export class EditorController extends EditorCommands {
   private dialogsPort: EditorDialogs | null = null;
   /** The session forwarder's unsubscribe, re-taken on every attachStage (step 2). */
   private forwarderUnsub: (() => void) | null = null;
-  private readonly startListeners = new Set<() => void>();
+  private readonly viewListeners = new Set<() => void>();
   private readonly endListeners = new Set<() => void>();
 
   /**
@@ -276,7 +294,8 @@ export class EditorController extends EditorCommands {
   }
 
   /**
-   * The stage the view just built for the session that started (step 5): the
+   * The stage the view just built for the session (CanvasPanel's stage effect,
+   * on a session start or a remount): the
    * stage's lifecycle registration with the controller, not a command — but
    * it bumps the version and notifies through the depth counter, so whatever
    * renders from the stage (crop box, size blockers) catches up. Called right
@@ -294,11 +313,43 @@ export class EditorController extends EditorCommands {
     this.announce();
   }
 
-  /** The stage's inverse (S08's teardown): no forwarder, no stage. */
+  /**
+   * The stage's inverse (S08's teardown): no forwarder, no stage. Like
+   * attachStage, the stage's registration rather than a command (contract #4's
+   * lifecycle exception); it notifies through the depth counter, so inside
+   * endSession it adds none.
+   */
   detachStage(): void {
     this.forwarderUnsub?.();
     this.forwarderUnsub = null;
     this.stage = null;
+    this.announce();
+  }
+
+  /** Register the mounted Editor's typing overlay (S08). Registration only: no notify. */
+  attachTextOverlay(overlay: TextEditOverlay): void {
+    this.textOverlay = overlay;
+  }
+
+  /** Its inverse; a no-op when `overlay` is no longer the registered one. Registration only: no notify. */
+  detachTextOverlay(overlay: TextEditOverlay): void {
+    if (this.textOverlay === overlay) this.textOverlay = null;
+  }
+
+  /**
+   * The stage view's zoom changed: the zoom label's own channel. Not a
+   * command and never bumps `version` (contract #4): the stage reports every
+   * pan and zoom frame, and none may re-render the Editor.
+   */
+  setZoom(scale: number): void {
+    this.zoom = scale;
+    for (const listener of this.viewListeners) listener();
+  }
+
+  /** Listen for zoom changes; returns the unsubscribe function. */
+  subscribeView(listener: () => void): () => void {
+    this.viewListeners.add(listener);
+    return () => this.viewListeners.delete(listener);
   }
 
   /** Register the view's EffectControls island (step 6). Registration only: no notify. */
@@ -330,20 +381,10 @@ export class EditorController extends EditorCommands {
     return port;
   }
 
-  /** The view's session-start handler (step 5): it builds the stage the controller then owns. */
-  subscribeSessionStart(listener: () => void): () => void {
-    this.startListeners.add(listener);
-    return () => this.startListeners.delete(listener);
-  }
-
-  /** The view's session-end handler (step 5): it closes the text overlay it owns. */
+  /** The view's session-end handler: CanvasPanel closes the text overlay it owns. */
   subscribeSessionEnd(listener: () => void): () => void {
     this.endListeners.add(listener);
     return () => this.endListeners.delete(listener);
-  }
-
-  protected emitSessionStart(): void {
-    for (const listener of this.startListeners) listener();
   }
 
   protected emitSessionEnd(): void {

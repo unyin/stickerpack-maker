@@ -11,10 +11,15 @@
 //
 // SPM-47 splits this view in two: every piece of state and every command now
 // lives in the EditorController singleton (src/editor/app/), and this file
-// keeps the el() DOM build, the one render pass (refresh()) that reads the
-// controller, and the handlers that own DOM (the text overlay, the drop
-// target, the tab sets). The view subscribes refresh() to the controller; a
-// command's single notify renders, so no command writes view DOM.
+// keeps the el() DOM build and the handlers that own DOM (the tab sets, the
+// text controls).
+//
+// S08 (SPM-48) mounts the Editor as a React root (src/views/editor/): the
+// canvas half, the message row, the empty state, the keyboard ladder and the
+// drag-drop registration are React's now. This file is the lazy builder of the
+// not-yet-ported el() pieces (toolbar, tools panel, layers panel, status strip),
+// which EditorApp embeds through ImperativeNode and keeps current from its
+// interim driver (`refresh()` below, run on every controller version).
 import "../editor/editor.css";
 import { cancelBackgroundDownload, IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
 import { editorController, type EditorNav, type ToolsPanelTab } from "../editor/app/editor-controller";
@@ -30,13 +35,12 @@ import {
   type Doc,
   type ResizeSide,
 } from "../editor/model/document";
-import { dropPlan } from "../editor/model/drop";
-import { effectTarget, escDiscardsEffect, warpTarget } from "../editor/model/effects";
+import { effectTarget, warpTarget } from "../editor/model/effects";
 import type { EditorSession } from "../editor/model/session";
-import { shortcutLabel, shortcutOf, type ShortcutAction } from "../editor/model/shortcuts";
+import { shortcutLabel, type ShortcutAction } from "../editor/model/shortcuts";
 import { isHexColor, fontSizeProblem, outlineWidthProblem, DEFAULT_OUTLINE_COLOR, type NextStyle } from "../editor/model/text";
 import { TOLERANCE, toleranceProblem } from "../editor/model/wand";
-import { EXHAUSTED_TITLE, saveBlocker, saveRefusal } from "../editor/save";
+import { EXHAUSTED_TITLE, saveBlocker } from "../editor/save";
 import { megabytes } from "../editor/view/download-text";
 import { actionList, renderActionList, revealCurrentAction } from "../editor/view/actions-list";
 import { EffectControls } from "../editor/view/effect-controls";
@@ -45,9 +49,7 @@ import { FontPicker } from "../editor/view/font-picker";
 import {
   cutBlocker,
   editTextBlocker,
-  escapeTarget,
   fontChoices,
-  isCutShortcut,
   layerHint as layerHintText,
   mergeBlocker,
   selectedLayerSize,
@@ -59,15 +61,12 @@ import {
   type ViewTransform,
 } from "../editor/view/geometry";
 import { revealRow } from "../editor/view/reveal";
-import { EditorStage } from "../editor/view/stage";
-import { TextEditOverlay } from "../editor/view/text-edit";
-import { confirmChoice, dialogOpen } from "../dialog";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { confirmChoice } from "../dialog";
 import { el } from "../ui";
 import type { StickerOrigin } from "../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../shared/thumbnail-origin";
 
-let root: HTMLElement | null = null;
+let parts: EditorParts | null = null;
 
 // The commands reach this module's dialogs through the controller's dialogs
 // port, registered here at module init: a static import in the app layer
@@ -86,22 +85,37 @@ editorController.attachDialogs({
 });
 
 /**
- * The Editor view; built once and reused so the session survives tab
- * switches. A lazy builder with no mount side effect: the hook layer below
- * works before it ever runs.
+ * The still-el() pieces of the Editor, built once and cached (S08): the
+ * toolbar, the two side panels and the status strip, which EditorApp embeds,
+ * and the interim driver that keeps them current between controller notifies.
  */
-export function renderEditor(): HTMLElement {
-  root ??= buildEditor();
-  return root;
+export interface EditorParts {
+  readonly toolbar: HTMLElement;
+  readonly toolsPanel: HTMLElement;
+  readonly layersPanel: HTMLElement;
+  readonly statusStrip: HTMLElement;
+  /** The surviving sections of the old refresh(): EditorApp runs it on every controller version. */
+  refresh(): void;
 }
 
-function buildEditor(): HTMLElement {
+/**
+ * The lazy builder of the Editor's el() pieces; built once and reused so the
+ * panels (and the settings they hold) survive tab switches. No mount side
+ * effect, and the hook layer below works before it ever runs: the Editor
+ * itself mounts as `EditorApp`, which calls this. Opening a file calls it too,
+ * while the Pack Manager is showing, so the commands have the effect settings
+ * they read.
+ */
+export function renderEditor(): EditorParts {
+  parts ??= buildEditor();
+  return parts;
+}
+
+function buildEditor(): EditorParts {
   // The Editor's one state bridge (SPM-47): every field and command below
   // lives there, so the view only renders what it says and calls its methods.
   const controller = editorController;
 
-  const message = el("p", { class: "message editor-message", role: "alert" });
-  const canvasHost = el("div", { class: "editor-canvas" }) as HTMLDivElement;
   const layersList = el("ol", { class: "editor-layers-list" });
   const zoomLabel = el("span", { class: "editor-zoom muted" });
   const dirtyLabel = el("span", { class: "editor-dirty" }, "● Unsaved changes");
@@ -109,7 +123,6 @@ function buildEditor(): HTMLElement {
   // Live readout of the canvas against the constraint set (SPEC §6).
   const readout = el("span", { class: "editor-readout", "aria-live": "polite" });
 
-  const openButton = button("Open image", () => controller.run(async () => { await controller.openImage(); }), "primary");
   // The ellipsis marks the image picker dialog it opens (SPEC §6 Layout, D3).
   const addButton = button("Add image as layer…", () => controller.run(async () => { await controller.addImageAsLayer(); }), "primary");
   addButton.title = "Add image as layer… — Pick an image and place it on top of the canvas at its native pixel size";
@@ -311,9 +324,7 @@ function buildEditor(): HTMLElement {
     textEyedropper,
     outlineEyedropper,
   ];
-  /** True when `target` belongs to the style cluster: a blur there parks the open edit instead of committing it. */
-  const withinStyleCluster = (target: EventTarget | null): boolean =>
-    target instanceof Node && styleCluster.some((control) => control.contains(target));
+  styleClusterNodes = styleCluster; // editText's `parks` test, which lives at module level
   /**
    * The control's focus after a committed style change: back to the open text
    * overlay, so typing continues (SPM-87); with no edit open the control gives
@@ -322,7 +333,8 @@ function buildEditor(): HTMLElement {
    * or when focus leaves.
    */
   function afterStyleChange(control: HTMLElement): void {
-    if (textOverlay.isOpen) textOverlay.refocus();
+    const overlay = controller.textOverlay;
+    if (overlay?.isOpen) overlay.refocus();
     else control.blur();
   }
   fontPicker.onChange((fontFamily) => {
@@ -497,14 +509,6 @@ function buildEditor(): HTMLElement {
   function enteredSide(): number {
     return sideInput.value.trim() === "" ? NaN : Number(sideInput.value);
   }
-
-  const empty = el(
-    "div",
-    { class: "editor-empty" },
-    el("p", {}, "Open an image to start editing."),
-    el("p", { class: "muted" }, `JPG, JPEG, JFIF, PNG or WEBP. Images larger than ${IMPORT_MAX_SIDE}×${IMPORT_MAX_SIDE} can be scaled to fit.`),
-    openButton,
-  );
 
   // A thin vertical rule between two of the top row's groups. Its 8px
   // margins on BOTH sides own the row's spacing (owner, 2026-11-25: the old
@@ -721,7 +725,7 @@ function buildEditor(): HTMLElement {
   // field either. A click on the field itself goes through as always.
   for (const field of [fontSizeInput, outlineWidthInput]) {
     field.closest("label")?.addEventListener("click", (e) => {
-      if (textOverlay.isOpen && e.target !== field) e.preventDefault();
+      if (controller.textOverlay?.isOpen && e.target !== field) e.preventDefault();
     });
   }
 
@@ -862,52 +866,6 @@ function buildEditor(): HTMLElement {
   );
   const statusStrip = el("div", { class: "editor-status" }, readout, statusRight);
 
-  const workspace = el("div", { class: "editor-workspace" }, toolsPanel, canvasHost, layersPanel);
-  // The wheel over the typing overlay zooms the canvas like anywhere else (owner re-test 2026-11-22).
-  const textOverlay = new TextEditOverlay(canvasHost, (e) => controller.stage?.zoomAtClient(e.clientX, e.clientY, e.deltaY));
-  const view = el(
-    "section",
-    { class: "view editor" },
-    toolbar,
-    // The reserved message row sits directly under the top row (SPEC §6).
-    message,
-    empty,
-    workspace,
-    statusStrip,
-  );
-
-  // ---- The stage's build and the text overlay stay the view's (SPM-47) ----
-  //
-  // The controller emits a synchronous session-start event once it has the
-  // session; this handler runs today's build sequence inside that command's
-  // bracket. showEditor() has already switched to the Editor, so the canvas
-  // can measure itself.
-  controller.subscribeSessionStart(() => {
-    refresh(); // show the workspace so the stage measures its real size
-    const stage = new EditorStage(canvasHost, controller.session!);
-    stage.setCropGuidesVisible(controller.showBox);
-    stage.setTool(controller.tool);
-    stage.onEditText((id) => editText(id));
-    stage.onBrush({ press: (at, shift) => controller.beginWarp(at, shift), move: (at, shift) => controller.continueWarp(at, shift), release: () => controller.endWarp() });
-    stage.onWand({ press: (at, mods) => controller.beginWand(at, mods), move: (at) => controller.continueWand(at), release: () => controller.endWand() });
-    stage.onCompose({ compose: (op, points) => controller.composeShape(op, points) });
-    stage.setBrushSize(controller.brushSize);
-    stage.onBrushBlocked((reason) => controller.say(reason));
-    stage.onPickBlocked((reason) => controller.say(reason));
-    // Registers the stage and the session forwarder — AFTER the stage's own
-    // session listener, so on every change the canvas redraws first and
-    // refresh() measures current content (Fit's enabled state). Inside this
-    // bracket, so it adds no notify: the command's exit is the pass that
-    // places the crop box overlay.
-    controller.attachStage(stage);
-    stage.onViewChange((v) => {
-      zoomLabel.textContent = `${Math.round(v.scale * 100)}%`;
-      placeTextOverlay(v); // typing overlay follows pan and zoom
-    });
-  });
-  // The overlay is the view's, so it closes from the view's own handler.
-  controller.subscribeSessionEnd(() => textOverlay.close());
-
   // ---- The parked edit (SPM-87) ----
   //
   // A blur into the Text tab's style controls leaves the overlay open and
@@ -956,77 +914,24 @@ function buildEditor(): HTMLElement {
     "pointerdown",
     (e) => {
       if (e.button !== 0) return;
-      if (!textOverlay.isOpen || textOverlay.owns(e.target) || withinStyleCluster(e.target)) return;
+      const overlay = controller.textOverlay;
+      if (!overlay?.isOpen || overlay.owns(e.target) || withinStyleCluster(e.target)) return;
       if (controller.stage?.isPicking()) return;
       if (withinTextSection(e.target)) {
         e.preventDefault(); // a blank press in the Text tab keeps the edit open
         return;
       }
-      textOverlay.commitOpen();
+      overlay.commitOpen();
     },
     true,
   );
   for (const control of styleCluster) {
     control.addEventListener("focusout", (e) => {
       const to = e.relatedTarget;
-      if (!textOverlay.isParked || withinStyleCluster(to) || textOverlay.owns(to) || to === null || to === document.body) return;
-      textOverlay.commitOpen();
+      const overlay = controller.textOverlay;
+      if (!overlay?.isParked || withinStyleCluster(to) || overlay.owns(to) || to === null || to === document.body) return;
+      overlay.commitOpen();
     });
-  }
-
-  /**
-   * Open the text overlay: for a new text layer (`id` null) centred on the
-   * canvas in the chosen style, or over an existing text layer to edit it.
-   * Committing renders the text in Rust and applies ONE undo step, the style
-   * changes made during the edit included; blank text creates or changes
-   * nothing (decision: delete a text layer with Delete instead). The overlay
-   * is view-owned, so it opens here; every write it makes is a controller
-   * command, the open's own state included (beginTextEdit, SPM-87).
-   */
-  function editText(id: string | null): void {
-    const current = controller.session;
-    const stage = controller.stage;
-    if (!current || !stage || controller.busy || textBlocker(controller.fonts, controller.fontsProblem)) return;
-    const layer = id === null ? null : current.doc.layers.find((l) => l.id === id);
-    if (layer && layer.kind !== "text") return;
-    // Move, the Text tab, the layer selected and the pending edit style:
-    // one command, one render (SPM-87).
-    if (!controller.beginTextEdit(id)) return;
-    const style = controller.editStyle;
-    if (!style) return;
-    if (layer) stage.setEditing(layer.id);
-    const placement = textOverlayPlacement(stage.view(), layer ?? null, current.doc);
-    textOverlay.open(
-      {
-        // The overlay styles what DOM text can render: family, size, line
-        // metrics, colour. The outline (SPM-18) is a Rust stroke on the
-        // glyph outlines, so it shows on the committed canvas render, not
-        // while typing — the same approximation class as the overlay's
-        // fallback fonts (ADR-0005's SPM-20 amendment).
-        text: style.text,
-        fontFamily: style.fontFamily,
-        fontSize: style.fontSize,
-        color: style.color,
-        lineHeight: layer ? layer.render.metrics.lineHeight : null,
-        placement,
-      },
-      {
-        commit: (text) => controller.commitTextEdit(text),
-        cancel: () => controller.cancelTextEdit(),
-        // A blur to the Text tab's own style controls parks the edit
-        // (SPM-87): those controls restyle the text being edited instead of
-        // ending it.
-        parks: withinStyleCluster,
-      },
-    );
-  }
-
-  /** Keep the open text overlay over its layer (or the canvas centre, for new text) in view `v`. */
-  function placeTextOverlay(v: ViewTransform): void {
-    const current = controller.session;
-    if (!current || !textOverlay.isOpen) return;
-    const layer = current.doc.layers.find((l) => l.id === controller.overlayLayerId);
-    textOverlay.place(textOverlayPlacement(v, layer?.kind === "text" ? layer : null, current.doc));
   }
 
   /**
@@ -1095,12 +1000,14 @@ function buildEditor(): HTMLElement {
   let leftShows = 0;
   let rightShows = 0;
 
+  /**
+   * The interim driver (S08): the surviving sections of the old render pass,
+   * run by EditorApp's layout effect on every controller version. The message
+   * row, the empty state, the workspace's visibility, the zoom label and the
+   * stage setters are React's now (EditorApp, CanvasPanel); what is left drives
+   * the still-el() toolbar, panels and status strip, which React never re-diffs.
+   */
   function refresh(): void {
-    // The message row renders FIRST, ahead of the no-session early return, so
-    // every pass draws it from the controller's state (SPM-47 step 4).
-    const said = controller.message;
-    message.replaceChildren(said.text, ...said.links);
-    message.classList.toggle("is-note", said.tone === "note");
     // Whether Cancel download shows is session-independent: a download tick
     // turns it on and off (step 5), so the pass renders it either way.
     cancelDownloadButton.hidden = !controller.cancelDownloadShown;
@@ -1117,8 +1024,6 @@ function buildEditor(): HTMLElement {
     const emoji = controller.emoji;
     const stage = controller.stage;
     const downloadNote = controller.downloadNote;
-    empty.hidden = current !== null;
-    workspace.hidden = current === null;
     toolbar.hidden = current === null;
     // The tools panel is part of the workspace: gone with no session, like it.
     toolsPanel.hidden = current === null;
@@ -1126,7 +1031,6 @@ function buildEditor(): HTMLElement {
     layersPanel.hidden = current === null;
     // The status strip describes a session's canvas and view, so it goes with them.
     statusStrip.hidden = current === null;
-    openButton.disabled = busy;
     // The canvas tool buttons follow `tool` with or without a session, so
     // after Close no button stays pressed on the hidden top row or in the
     // tools panel (SPM-8); the panel's effect blocks hide too (no session
@@ -1254,7 +1158,6 @@ function buildEditor(): HTMLElement {
     // One cropState result drives the overlay, the label and the blocker;
     // cropToBox() reads the same function.
     const { box, blocker: cropReason } = controller.cropState(doc);
-    stage?.setCropBox(box);
     const boxSize = `${box.width}×${box.height}`;
     const cropName = `Crop to ${boxSize}`;
     cropButton.textContent = cropName;
@@ -1264,9 +1167,6 @@ function buildEditor(): HTMLElement {
     const status = readoutStatus(doc, constraints);
     readout.textContent = status.text;
     readout.classList.toggle("off", !status.ok);
-    // The zoom is the stage's view, rendered in every pass (the view-side
-    // onViewChange handler writes the same text between passes).
-    if (stage) zoomLabel.textContent = `${Math.round(stage.view().scale * 100)}%`;
     resetViewButton.disabled = busy;
     closeButton.disabled = busy;
     const saveReason = saveBlocker(doc, constraints);
@@ -1353,7 +1253,7 @@ function buildEditor(): HTMLElement {
     // a control used mid-edit restyles the text being edited live. The
     // outline stays off the overlay — the committed render is the only place
     // it shows (SPEC §6).
-    if (controller.editStyle) textOverlay.restyle(controller.editStyle);
+    if (controller.editStyle) controller.textOverlay?.restyle(controller.editStyle);
     for (const control of textControls) control.disabled = busy || textReason !== null;
     const target = controller.editStyle
       ? "the text being edited"
@@ -1401,172 +1301,87 @@ function buildEditor(): HTMLElement {
       // restyles it, Glow converts it.
       textTarget: effectLayer?.kind === "text",
     });
-    stage?.setBrushRadius(effectControls.warp.radius);
     controller.preview.request(controller.previewRequest());
   }
 
-  /**
-   * True when keys and paste belong to a form control or the text overlay,
-   * never to the layers: text fields, the font picker's field, editable content.
-   */
-  function isTextTarget(target: EventTarget | null): boolean {
-    const t = target as HTMLElement | null;
-    return !!t && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable);
-  }
-
-  // Shortcuts while the Editor is on screen and no text field has focus.
-  // While text is typed in the overlay (a TEXTAREA), Delete, undo/redo and
-  // Esc act on the text (SPM-9).
-  document.addEventListener("keydown", (e) => {
-    const current = controller.session;
-    // Ctrl+S never reaches the webview's own "save page", even while busy.
-    if (view.isConnected && isSaveShortcut(e)) e.preventDefault();
-    if (!current || !view.isConnected) return;
-    // A bare Alt is marked handled while a session is open (owner re-test
-    // ruling 2026-11-24, SPM-23): on Windows it is the system menu's toggle,
-    // and while the menu holds the input the wheel never reaches the canvas,
-    // so each Alt press flipped zoom on and off. Only the default is
-    // suppressed; no behaviour is attached. AltGr is safe: its events carry
-    // the character as their key, not "Alt", and a text field keeps the
-    // default (AltGr types there).
-    if (e.key === "Alt" && !isTextTarget(e.target)) e.preventDefault();
-    // While the typing overlay is open its own keydown handler owns the
-    // keyboard, with two exceptions (SPM-87): a canvas colour pick begun from
-    // the text eyedroppers takes Esc, as it does with the overlay closed (the
-    // pick would otherwise trap the crosshair), and a PARKED edit — the
-    // overlay open but unfocused after a style control — takes Esc, which
-    // cancels it exactly as it does while typing.
-    if (textOverlay.isOpen) {
-      if (controller.stage?.handlePickKey(e.key)) e.preventDefault();
-      else if (e.key === "Escape" && textOverlay.isParked) {
-        e.preventDefault();
-        textOverlay.cancelOpen(); // the overlay's own cancel, so the box goes too
-      }
-      return;
-    }
-    // While the toolbar is busy, Ctrl+S still says why (SPEC §6): the model
-    // download is the one wait long enough to need it; other keys wait too.
-    if (controller.busy) {
-      if (isSaveShortcut(e) && controller.downloadNote) controller.say(controller.downloadNote, "note");
-      return;
-    }
-    if (isTextTarget(e.target)) return;
-    // A colour pick in progress takes Esc first (SPM-8, CMT-296), then a
-    // lasso in progress takes Enter, Esc and Backspace (SPM-9) - the most
-    // recent mode cancels first - and only then the Editor's own Esc runs.
-    if (controller.stage?.handlePickKey(e.key) || controller.stage?.handleLassoKey(e.key, { shift: e.shiftKey, alt: e.altKey })) {
-      e.preventDefault();
-      return;
-    }
-    // The single-key tool shortcuts (SPEC §6 Layout): the table and matcher
-    // are src/editor/model/shortcuts.ts; this caller owns the guards above
-    // (no session, overlay open, busy, a text field has focus). Every tool
-    // shortcut surfaces its category, and the hotkey is the ONE Move path that
-    // surfaces Select (owner decision 2026-11-30, SPM-88); T is the Text
-    // category's switch, not a tool.
-    const shortcut = shortcutOf(e);
-    if (shortcut) {
-      if (shortcut === "text-tab") controller.surfaceLeftTab("text");
-      else controller.setToolByShortcut(shortcut);
-      e.preventDefault();
-      return;
-    }
-    const key = e.key.toLowerCase();
-    if ((e.ctrlKey || e.metaKey) && key === "z" && !e.shiftKey) {
-      controller.clearNote();
-      current.undoSelectionFirst();
-    }
-    else if ((e.ctrlKey || e.metaKey) && (key === "y" || (key === "z" && e.shiftKey))) {
-      controller.clearNote();
-      current.redoSelectionFirst();
-    }
-    // Ctrl+S saves; a blocked save says why (SPEC §6: hard-blocked), and a
-    // mid-press brush stroke is refused before the dialog can open.
-    else if (isSaveShortcut(e)) {
-      const reason = saveRefusal(controller.stage?.strokeInProgress() ?? false, current.doc, controller.constraints);
-      if (reason) controller.say(reason);
-      else void controller.run(() => controller.saveSession());
-    }
-    // Ctrl+X is the Cut tool, not the clipboard; a blocked cut says why.
-    else if (isCutShortcut(e)) {
-      const reason = cutBlocker(current.doc, current.selection, current.region);
-      if (reason) controller.say(reason);
-      else void controller.run(() => controller.cutSelection());
-    }
-    // Esc drops the cut selection first, then the layer selection. In
-    // Outline and Glow an Esc that deselects is a discard (CMT-243, restored
-    // by the owner 2026-11-23): back to Move whatever layer was selected,
-    // the base image included — nextEffectBasis's re-pick shortcut must not
-    // swallow it. Esc with nothing selected does nothing (the tool and its
-    // preview stay), and Warp/Erase/Restore keep today's Esc.
-    else if (e.key === "Escape") {
-      if (escapeTarget(current.region) === "region") current.clearRegion();
-      else if (escDiscardsEffect(controller.tool, current.selection)) {
-        controller.setTool("move"); // first, so the clearSelection's pass finds no basis to re-decide
-        current.clearSelection();
-      } else current.clearSelection();
-    }
-    else if (e.key === "Delete") controller.deletePressed();
-    else return;
-    e.preventDefault();
-  });
-
-  // The Windows system menu triggers on Alt's RELEASE, so the keyup is
-  // marked handled too (owner re-test ruling 2026-11-24, SPM-23). With no
-  // session open the Editor leaves Alt alone, as it leaves every shortcut.
-  document.addEventListener("keyup", (e) => {
-    if (!controller.session || !view.isConnected) return;
-    if (e.key === "Alt" && !isTextTarget(e.target)) e.preventDefault();
-  });
-
-  // Ctrl+V with an image on the clipboard adds it as a layer (SPM-9).
-  document.addEventListener("paste", (e) => {
-    if (!controller.session || !view.isConnected || controller.busy || textOverlay.isOpen || isTextTarget(e.target)) return;
-    const item = [...(e.clipboardData?.items ?? [])].find((i) => i.kind === "file" && i.type.startsWith("image/"));
-    const file = item?.getAsFile();
-    e.preventDefault();
-    if (!file) {
-      controller.say("The clipboard holds no image to paste.");
-      return;
-    }
-    void controller.run(async () => controller.pasteImage(new Uint8Array(await file.arrayBuffer())));
-  });
-
-  // Dropping an image file on the Editor (SPM-27). The Editor is built once
-  // and never torn down, so the listener lives as long as the window. It acts
-  // only while the Editor is on screen, so the Pack view's bulk import (its
-  // own listener, the mirror check) never sees an Editor drop. The drop
-  // outline is the view's; the plan's handling is the controller's.
-  /** The drop outline goes on whichever part of the work area is showing. */
-  function setDropTarget(on: boolean): void {
-    empty.classList.remove("drop-target");
-    canvasHost.classList.remove("drop-target");
-    if (on) (controller.session ? canvasHost : empty).classList.add("drop-target");
-  }
-  getCurrentWebview()
-    .onDragDropEvent((event) => {
-      if (!view.isConnected) return;
-      const payload = event.payload;
-      if (payload.type === "over" || payload.type === "enter") setDropTarget(!dialogOpen());
-      else if (payload.type === "leave") setDropTarget(false);
-      else if (payload.type === "drop") {
-        setDropTarget(false);
-        const kind = !controller.session ? "none" : controller.thumbnailOrigin ? "thumbnail" : "sticker";
-        const plan = dropPlan(payload.paths, kind, controller.busy, dialogOpen());
-        void controller.handleDrop(plan);
-      }
-    })
-    .catch(() => {});
-
-  // The view's one subscription (SPM-47): every command's notify renders
-  // through this, once per command, synchronously before control returns to
-  // the caller — what today's refresh() calls inside command code did.
-  controller.subscribe(refresh);
+  // The zoom label renders from the controller's own view channel (S08): the
+  // stage's pan/zoom frames reach it without a version bump or a re-render.
+  const renderZoom = (): void => {
+    zoomLabel.textContent = `${Math.round(controller.zoom * 100)}%`;
+  };
+  controller.subscribeView(renderZoom);
+  renderZoom();
 
   void controller.loadFonts();
 
-  refresh();
-  return view;
+  return { toolbar, toolsPanel, layersPanel, statusStrip, refresh };
+}
+
+/** The Text tab's style controls and their eyedroppers, set by the lazy build (SPM-87). */
+let styleClusterNodes: readonly HTMLElement[] = [];
+
+/** True when `target` belongs to the style cluster: a blur there parks the open edit instead of committing it. */
+function withinStyleCluster(target: EventTarget | null): boolean {
+  return target instanceof Node && styleClusterNodes.some((control) => control.contains(target));
+}
+
+/**
+ * Open the text overlay: for a new text layer (`id` null) centred on the
+ * canvas in the chosen style, or over an existing text layer to edit it.
+ * Committing renders the text in Rust and applies ONE undo step, the style
+ * changes made during the edit included; blank text creates or changes
+ * nothing (decision: delete a text layer with Delete instead). The overlay
+ * is the mounted Editor's (CanvasPanel registers it on the controller), so it opens here; every write it makes is a controller
+ * command, the open's own state included (beginTextEdit, SPM-87).
+ */
+export function editText(id: string | null): void {
+  const controller = editorController;
+  const overlay = controller.textOverlay;
+  const current = controller.session;
+  const stage = controller.stage;
+  if (!overlay || !current || !stage || controller.busy || textBlocker(controller.fonts, controller.fontsProblem)) return;
+  const layer = id === null ? null : current.doc.layers.find((l) => l.id === id);
+  if (layer && layer.kind !== "text") return;
+  // Move, the Text tab, the layer selected and the pending edit style:
+  // one command, one render (SPM-87).
+  if (!controller.beginTextEdit(id)) return;
+  const style = controller.editStyle;
+  if (!style) return;
+  if (layer) stage.setEditing(layer.id);
+  const placement = textOverlayPlacement(stage.view(), layer ?? null, current.doc);
+  overlay.open(
+    {
+      // The overlay styles what DOM text can render: family, size, line
+      // metrics, colour. The outline (SPM-18) is a Rust stroke on the
+      // glyph outlines, so it shows on the committed canvas render, not
+      // while typing — the same approximation class as the overlay's
+      // fallback fonts (ADR-0005's SPM-20 amendment).
+      text: style.text,
+      fontFamily: style.fontFamily,
+      fontSize: style.fontSize,
+      color: style.color,
+      lineHeight: layer ? layer.render.metrics.lineHeight : null,
+      placement,
+    },
+    {
+      commit: (text) => controller.commitTextEdit(text),
+      cancel: () => controller.cancelTextEdit(),
+      // A blur to the Text tab's own style controls parks the edit
+      // (SPM-87): those controls restyle the text being edited instead of
+      // ending it.
+      parks: withinStyleCluster,
+    },
+  );
+}
+
+/** Keep the open text overlay over its layer (or the canvas centre, for new text) in view `v`. */
+export function placeTextOverlay(v: ViewTransform): void {
+  const controller = editorController;
+  const overlay = controller.textOverlay;
+  const current = controller.session;
+  if (!current || !overlay?.isOpen) return;
+  const layer = current.doc.layers.find((l) => l.id === controller.overlayLayerId);
+  overlay.place(textOverlayPlacement(v, layer?.kind === "text" ? layer : null, current.doc));
 }
 
 /**
@@ -1598,8 +1413,8 @@ export function forgetEditorOrigin(): void {
  * canvas must be on screen to measure itself); then, unless the user kept
  * editing, the file opens. `origin` is the sticker it is (Edit): saving then
  * offers to replace it (owner decision 2026-11-22). The view is built lazily
- * here — for the session-start handler, not for the hook, which is module
- * state and works before the Editor has ever been shown.
+ * here — for the effect-settings port the commands read, not for the hook,
+ * which is module state and works before the Editor has ever been shown.
  */
 export function openFileInEditor(path: string, showEditor: () => void, origin?: StickerOrigin): Promise<void> {
   renderEditor();
@@ -1669,8 +1484,8 @@ export function confirmGiveUp(text: string): Promise<boolean> {
   });
 }
 
-/** Ctrl+S (Cmd+S): Save. */
-function isSaveShortcut(e: KeyboardEvent): boolean {
+/** Ctrl+S (Cmd+S): Save. EditorApp's keyboard ladder is its caller. */
+export function isSaveShortcut(e: KeyboardEvent): boolean {
   return (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s";
 }
 

@@ -160,7 +160,15 @@ import {
 } from "../save";
 import { downloadProgressText } from "../view/download-text";
 import type { EffectPreview, PreviewRequest } from "../view/effect-preview";
-import { cropBlocker, cropTextNotice, cutBlocker, deleteBlocker, eraseBlocker, mergeBlocker } from "../view/geometry";
+import {
+  cropBlocker,
+  cropTextNotice,
+  cutBlocker,
+  deleteBlocker,
+  eraseBlocker,
+  mergeBlocker,
+  type ViewTransform,
+} from "../view/geometry";
 import { originNow, saveDialog, thumbnailSaveDialog } from "../view/save-dialog";
 import { WarpPress } from "../view/warp-brush";
 import type { EditorStage } from "../view/stage";
@@ -301,6 +309,8 @@ export abstract class EditorCommands {
   declare constraints: ConstraintSet;
   declare session: EditorSession | null;
   declare stage: EditorStage | null;
+  declare viewTransform: ViewTransform | null;
+  declare warpRadius: number;
   declare busy: boolean;
   declare showBox: boolean;
   declare tool: CanvasTool;
@@ -346,8 +356,8 @@ export abstract class EditorCommands {
   // The store and the view's registrations (./editor-controller).
   protected abstract command<T>(body: () => T): T;
   protected abstract announce(): void;
-  protected abstract emitSessionStart(): void;
   protected abstract emitSessionEnd(): void;
+  abstract detachStage(): void;
 
   /**
    * Show a line in the message area: an error or blocked-action reason in
@@ -490,11 +500,11 @@ export abstract class EditorCommands {
         if (this.emoji === startedEmoji) this.announce(); // was refresh()
       });
       this.session = new EditorSession(newDocument(picked.image, picked.name, startCanvas(set)));
-      // The stage is the view's: the handler shows the workspace so the stage
-      // measures its real size, builds the stage and registers it back here
-      // (attachStage). Inside this bracket, so that registration adds no
-      // notify of its own — this command's exit is the only one.
-      this.emitSessionStart();
+      // A new session fits as ever: no view carried over from the last one.
+      // The stage is the view's too: CanvasPanel builds it in an effect keyed
+      // on session identity, once this command's notify has rendered, and
+      // registers it back (attachStage).
+      this.viewTransform = null;
     });
   }
 
@@ -662,8 +672,10 @@ export abstract class EditorCommands {
       this.editStyle = null;
       this.overlayLayerId = null;
       this.emitSessionEnd();
-      this.stage?.destroy();
-      this.stage = null;
+      // The stage goes from the controller at once; CanvasPanel's cleanup
+      // destroys the instance once this command's notify has rendered.
+      this.viewTransform = null;
+      this.detachStage();
       this.session = null;
       this.tool = "move";
       // The no-session UI shows at once: the effect bar hides and no tool
@@ -1030,7 +1042,9 @@ export abstract class EditorCommands {
    * version-keyed effects, so a slider change must bump the version.
    */
   effectSettingsChanged(): void {
-    this.announce();
+    this.command(() => {
+      this.warpRadius = this.effects.warp().radius; // the stage's brush radius source
+    });
   }
 
   /** The free-resize side-kind choice (CMT-152): its label re-renders from it. */
@@ -1283,7 +1297,10 @@ export abstract class EditorCommands {
       this.stage?.setOverride(null);
       this.stage?.setBrushGesture(null);
       const { press, gesture: g } = finished;
-      if (g.dragged) this.effects.setWarp({ radius: g.radius, strength: g.strength }); // for the next click
+      if (g.dragged) {
+        this.effects.setWarp({ radius: g.radius, strength: g.strength }); // for the next click
+        this.warpRadius = this.effects.warp().radius; // the stage's brush radius source follows
+      }
       else press.place(g.center, g.radius, g.strength); // a click: the bar's values
       const image = press.finish();
       const layer = press.layer;
