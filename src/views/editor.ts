@@ -17,7 +17,7 @@
 // command's single notify renders, so no command writes view DOM.
 import "../editor/editor.css";
 import { cancelBackgroundDownload, IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
-import { editorController, surfacedTab, type EditorNav, type ToolsPanelTab } from "../editor/app/editor-controller";
+import { editorController, type EditorNav, type ToolsPanelTab } from "../editor/app/editor-controller";
 import { backgroundTarget } from "../editor/model/background";
 import { BRUSH_SIZE, brushSizeProblem } from "../editor/model/brush";
 import { readoutStatus, TEXT_FONT_SIZE, TEXT_OUTLINE_WIDTH } from "../editor/model/constraints";
@@ -29,13 +29,12 @@ import {
   textStyleOf,
   type Doc,
   type ResizeSide,
-  type TextStyle,
 } from "../editor/model/document";
 import { dropPlan } from "../editor/model/drop";
 import { effectTarget, escDiscardsEffect, warpTarget } from "../editor/model/effects";
 import type { EditorSession } from "../editor/model/session";
 import { shortcutLabel, shortcutOf, type ShortcutAction } from "../editor/model/shortcuts";
-import { isBlankText, isHexColor, fontSizeProblem, outlineWidthProblem, DEFAULT_OUTLINE_COLOR } from "../editor/model/text";
+import { isHexColor, fontSizeProblem, outlineWidthProblem, DEFAULT_OUTLINE_COLOR, type NextStyle } from "../editor/model/text";
 import { TOLERANCE, toleranceProblem } from "../editor/model/wand";
 import { EXHAUSTED_TITLE, saveBlocker, saveRefusal } from "../editor/save";
 import { megabytes } from "../editor/view/download-text";
@@ -286,6 +285,7 @@ function buildEditor(): HTMLElement {
       controller.stage?.beginColorPick((hex) => {
         colorInput.value = hex;
         controller.restyle({ color: hex });
+        afterStyleChange(textEyedropper);
       }),
     textControls,
   );
@@ -295,13 +295,40 @@ function buildEditor(): HTMLElement {
         outlineColorInput.value = hex;
         const width = shownOutline()?.width ?? 0;
         if (width > 0) controller.restyle({ outline: { color: hex, width } });
+        afterStyleChange(outlineEyedropper);
       }),
     textControls,
   );
-  // After a committed change the control gives up focus, so the editor's
-  // shortcuts (Ctrl+Z, Delete, Esc, Ctrl+V) work at once. Typing in the size
-  // input is not hijacked: it commits only on Enter or when focus leaves.
-  fontPicker.onChange((fontFamily) => controller.restyle({ fontFamily })); // the picker gives up focus itself
+  // The five style controls and the two eyedroppers: using one while a text
+  // edit is open keeps that edit open (SPM-87, owner decision 2026-11-30).
+  // A blur inside this cluster parks the edit; anything else still commits.
+  const styleCluster: readonly HTMLElement[] = [
+    fontPicker.element,
+    fontSizeInput,
+    colorInput,
+    outlineColorInput,
+    outlineWidthInput,
+    textEyedropper,
+    outlineEyedropper,
+  ];
+  /** True when `target` belongs to the style cluster: a blur there parks the open edit instead of committing it. */
+  const withinStyleCluster = (target: EventTarget | null): boolean =>
+    target instanceof Node && styleCluster.some((control) => control.contains(target));
+  /**
+   * The control's focus after a committed style change: back to the open text
+   * overlay, so typing continues (SPM-87); with no edit open the control gives
+   * up focus, so the editor's shortcuts (Ctrl+Z, Delete, Esc, Ctrl+V) work at
+   * once. Typing in the size input is not hijacked: it commits only on Enter
+   * or when focus leaves.
+   */
+  function afterStyleChange(control: HTMLElement): void {
+    if (textOverlay.isOpen) textOverlay.refocus();
+    else control.blur();
+  }
+  fontPicker.onChange((fontFamily) => {
+    controller.restyle({ fontFamily });
+    afterStyleChange(fontPicker.element); // the picker gives up focus itself
+  });
   fontSizeInput.addEventListener("change", () => {
     const size = Number(fontSizeInput.value);
     const problem = fontSizeProblem(size);
@@ -310,17 +337,27 @@ function buildEditor(): HTMLElement {
       return;
     }
     controller.restyle({ fontSize: size });
-    fontSizeInput.blur();
+    afterStyleChange(fontSizeInput);
   });
   colorInput.addEventListener("change", () => {
     if (isHexColor(colorInput.value)) controller.restyle({ color: colorInput.value.toLowerCase() });
-    colorInput.blur();
+    afterStyleChange(colorInput);
   });
-  // The outline the text controls act on: the first selected text layer's,
-  // else the next new text's (the same `shown` the refresh below syncs from).
-  function shownOutline() {
+  /**
+   * The style the text controls show and act on: the open edit's PENDING
+   * style (SPM-87 — mid-edit changes live there, never in the document, so
+   * the controls must not snap back to the committed layer), else the first
+   * selected text layer's, else the next new text's.
+   */
+  function shownTextStyle(): NextStyle {
+    const edit = controller.editStyle;
+    if (edit) return edit;
     const texts = controller.session?.selectedTexts ?? [];
-    return texts.length > 0 ? texts[0].outline : controller.nextStyle.outline;
+    return texts.length > 0 ? textStyleOf(texts[0]) : controller.nextStyle;
+  }
+  /** The outline the controls act on, from the same shown style (the open edit's pending one included). */
+  function shownOutline() {
+    return shownTextStyle().outline;
   }
   // An outline colour change commits only when an outline exists (a width
   // above 0): with none it commits nothing and the picker KEEPS the choice
@@ -331,7 +368,7 @@ function buildEditor(): HTMLElement {
       const width = shownOutline()?.width ?? 0;
       if (width > 0) controller.restyle({ outline: { color: outlineColorInput.value.toLowerCase(), width } });
     }
-    outlineColorInput.blur();
+    afterStyleChange(outlineColorInput);
   });
   outlineWidthInput.addEventListener("change", () => {
     // Empty reverts like every slider field's rule (SPEC §6, owner decision
@@ -347,7 +384,7 @@ function buildEditor(): HTMLElement {
     // second is the natural order; 0 removes the outline (the null style).
     const color = outlineColorInput.value.toLowerCase();
     controller.restyle({ outline: width === 0 ? null : { color, width } });
-    outlineWidthInput.blur();
+    afterStyleChange(outlineWidthInput);
   });
   // Background removal and the refine brush (SPM-7): on the selected image layer, or the base image.
   const removeBackgroundButton = button("Remove background", () => controller.run(() => controller.removeBackground()));
@@ -676,6 +713,17 @@ function buildEditor(): HTMLElement {
     ),
     el("label", { class: "editor-field editor-field-indent" }, "Outline ", outlineWidthInput, " px"),
   );
+  // The Size and Outline rows are <label>s, and a label's click focuses its
+  // field. While a text edit is open their caption, " px" and padding are
+  // blank space like the rest of the Text tab (SPM-87, owner check
+  // 2026-12-01): the press handler below keeps the text box focused, and this
+  // drops the label's own activation so the click cannot pull focus into the
+  // field either. A click on the field itself goes through as always.
+  for (const field of [fontSizeInput, outlineWidthInput]) {
+    field.closest("label")?.addEventListener("click", (e) => {
+      if (textOverlay.isOpen && e.target !== field) e.preventDefault();
+    });
+  }
 
   const toolsPanel = el(
     "aside",
@@ -684,6 +732,14 @@ function buildEditor(): HTMLElement {
     el("div", { class: "editor-tools-body" }, selectSection, paintSection, effectsSection, textSection),
   );
   leftTabs.show("select");
+  /**
+   * True when a press lands anywhere in the Text category's own panel content
+   * — its blank space, labels and padding included (SPM-87, owner decision
+   * 2026-11-30). The two action buttons are excluded: Add text and Edit text
+   * still end an open edit, as a press on any other control does.
+   */
+  const withinTextSection = (target: EventTarget | null): boolean =>
+    target instanceof Node && textSection.contains(target) && !textButton.contains(target) && !editTextButton.contains(target);
 
   // ---- The right tabbed panel (SPEC §6 Layout, SPM-15 D3) ----
   //
@@ -852,13 +908,80 @@ function buildEditor(): HTMLElement {
   // The overlay is the view's, so it closes from the view's own handler.
   controller.subscribeSessionEnd(() => textOverlay.close());
 
+  // ---- The parked edit (SPM-87) ----
+  //
+  // A blur into the Text tab's style controls leaves the overlay open and
+  // unfocused: the edit is PARKED while the control restyles the text being
+  // edited (see the overlay's `parks` handler). Parking itself rests on the
+  // blur's relatedTarget naming that control, which WebView2 — the owner's
+  // runtime — does by focusing a button on click; the press edge below works
+  // whatever the blur reports. Two edges end the parked edit, as today's blur
+  // did:
+  //  - a LEFT press anywhere outside the overlay, the style cluster and the
+  //    Text tab's own panel commits BEFORE the pressed element's own handlers
+  //    run (the capture phase): the canvas, a tool button, a tab, another
+  //    category, a layer row, the right panel — clicking elsewhere still
+  //    finishes the edit, and a command that follows the press (a tool) runs
+  //    on a closed edit. The cluster's own presses never commit, and a canvas
+  //    colour pick is not a click elsewhere: the eyedroppers' sample restyles
+  //    the pending style. A press while the overlay still holds focus commits
+  //    here too, which is idempotent with the blur that follows it. Only the
+  //    primary button commits: a middle-button pan or a right-click while
+  //    typing keeps the edit open, as before SPM-87 (SPEC §6: the box follows
+  //    the view while it is panned).
+  //  - a LEFT press INSIDE the Text tab's own panel — its blank space, the
+  //    padding around a row, anything that is neither one of the five style
+  //    controls and their eyedroppers nor the Add text / Edit text buttons —
+  //    ends nothing (owner decision 2026-11-30, SPM-87): the press is
+  //    suppressed in the capture phase with preventDefault, so it never moves
+  //    focus, the textarea never blurs, and typing continues with the caret
+  //    where it was. The Size and Outline label rows count as blank space
+  //    too: the press is swallowed here and their labels' click activation
+  //    is dropped (see the rows), because a label press blurs the textarea to
+  //    nothing BEFORE the label's click focuses its field, which committed
+  //    the edit (owner check 2026-12-01). The two action buttons commit as
+  //    before — Add text runs on a closed edit and starts a fresh one.
+  //  - a style control handing focus to a control OUTSIDE its cluster (a
+  //    button, a tab, another input) commits — the keyboard and Tab path.
+  //    Focus going back into the overlay's own textarea is the exception, as
+  //    it is for the press edge: Chromium reports that blur before the
+  //    textarea's own focus handler runs, so the edit is still parked and the
+  //    textarea outside the cluster — a click back into the text box must
+  //    resume typing, not commit.
+  // Focus going nowhere — an abandoned control use, like a cancelled colour
+  // dialog or re-picking the font already set — leaves the edit parked and
+  // open: Esc cancels it (the keydown handler below) and a click back into
+  // the overlay resumes typing.
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.button !== 0) return;
+      if (!textOverlay.isOpen || textOverlay.owns(e.target) || withinStyleCluster(e.target)) return;
+      if (controller.stage?.isPicking()) return;
+      if (withinTextSection(e.target)) {
+        e.preventDefault(); // a blank press in the Text tab keeps the edit open
+        return;
+      }
+      textOverlay.commitOpen();
+    },
+    true,
+  );
+  for (const control of styleCluster) {
+    control.addEventListener("focusout", (e) => {
+      const to = e.relatedTarget;
+      if (!textOverlay.isParked || withinStyleCluster(to) || textOverlay.owns(to) || to === null || to === document.body) return;
+      textOverlay.commitOpen();
+    });
+  }
+
   /**
    * Open the text overlay: for a new text layer (`id` null) centred on the
    * canvas in the chosen style, or over an existing text layer to edit it.
-   * Committing renders the text in Rust and applies ONE undo step; blank
-   * text creates or changes nothing (decision: delete a text layer with
-   * Delete instead). The overlay is view-owned, so it opens here; every
-   * write it makes is a controller command.
+   * Committing renders the text in Rust and applies ONE undo step, the style
+   * changes made during the edit included; blank text creates or changes
+   * nothing (decision: delete a text layer with Delete instead). The overlay
+   * is view-owned, so it opens here; every write it makes is a controller
+   * command, the open's own state included (beginTextEdit, SPM-87).
    */
   function editText(id: string | null): void {
     const current = controller.session;
@@ -866,22 +989,12 @@ function buildEditor(): HTMLElement {
     if (!current || !stage || controller.busy || textBlocker(controller.fonts, controller.fontsProblem)) return;
     const layer = id === null ? null : current.doc.layers.find((l) => l.id === id);
     if (layer && layer.kind !== "text") return;
-    const style: TextStyle = layer ? textStyleOf(layer) : { ...controller.nextStyle, text: "" };
-    controller.openTextEditing(); // Move, and the Text tab (one command, one render)
-    // Closing the overlay leaves the left panel where it is: the tool is Move
-    // then unless a tool button was clicked while the overlay was open (the
-    // blur commits first, then the button's own setTool may already have
-    // changed the tool). Move never surfaces its tab, any other tool still
-    // does (owner decision 2026-11-30, SPM-88).
-    const panelAfterEdit = (): void => {
-      const tab = surfacedTab(controller.tool);
-      if (tab) controller.surfaceLeftTab(tab);
-    };
-    if (layer) {
-      current.select(layer.id);
-      stage.setEditing(layer.id);
-    }
-    controller.overlayLayerId = layer ? layer.id : null;
+    // Move, the Text tab, the layer selected and the pending edit style:
+    // one command, one render (SPM-87).
+    if (!controller.beginTextEdit(id)) return;
+    const style = controller.editStyle;
+    if (!style) return;
+    if (layer) stage.setEditing(layer.id);
     const placement = textOverlayPlacement(stage.view(), layer ?? null, current.doc);
     textOverlay.open(
       {
@@ -898,16 +1011,12 @@ function buildEditor(): HTMLElement {
         placement,
       },
       {
-        commit: (text) => {
-          controller.stage?.setEditing(null);
-          panelAfterEdit();
-          if (isBlankText(text) || text === style.text) return;
-          void controller.run(() => (layer ? controller.restyleLayers([layer.id], { text }) : controller.addText({ ...style, text })));
-        },
-        cancel: () => {
-          controller.stage?.setEditing(null);
-          panelAfterEdit();
-        },
+        commit: (text) => controller.commitTextEdit(text),
+        cancel: () => controller.cancelTextEdit(),
+        // A blur to the Text tab's own style controls parks the edit
+        // (SPM-87): those controls restyle the text being edited instead of
+        // ending it.
+        parks: withinStyleCluster,
       },
     );
   }
@@ -1003,7 +1112,6 @@ function buildEditor(): HTMLElement {
     const constraints = controller.constraints;
     const freeSide = controller.freeSide;
     const showBox = controller.showBox;
-    const nextStyle = controller.nextStyle;
     const fonts = controller.fonts;
     const fontsProblem = controller.fontsProblem;
     const emoji = controller.emoji;
@@ -1220,10 +1328,12 @@ function buildEditor(): HTMLElement {
       controller.toleranceValue = null;
     }
     featherInput.disabled = busy;
-    // Text tool (SPM-9): the controls show the first selected text layer's
-    // style, else the next new text's.
+    // Text tool (SPM-9): the controls show the open edit's pending style
+    // (SPM-87 — mid-edit changes live there, so they must not snap back to
+    // the committed layer), else the first selected text layer's style, else
+    // the next new text's.
     const texts = current.selectedTexts;
-    const shown = texts.length > 0 ? textStyleOf(texts[0]) : nextStyle;
+    const shown = shownTextStyle();
     const textReason = textBlocker(fonts, fontsProblem);
     textButton.disabled = busy || textReason !== null;
     textButton.title = blockedTitle(addTextStem, textReason, addTextTitle);
@@ -1239,8 +1349,17 @@ function buildEditor(): HTMLElement {
     // The outline controls (SPM-18): width 0 stands for the style's null.
     if (document.activeElement !== outlineWidthInput) outlineWidthInput.value = String(shown.outline?.width ?? 0);
     outlineColorInput.value = shown.outline?.color ?? DEFAULT_OUTLINE_COLOR;
+    // The open overlay follows the pending style in this same pass (SPM-87):
+    // a control used mid-edit restyles the text being edited live. The
+    // outline stays off the overlay — the committed render is the only place
+    // it shows (SPEC §6).
+    if (controller.editStyle) textOverlay.restyle(controller.editStyle);
     for (const control of textControls) control.disabled = busy || textReason !== null;
-    const target = texts.length > 0 ? "the selected text" : "the next text";
+    const target = controller.editStyle
+      ? "the text being edited"
+      : texts.length > 0
+        ? "the selected text"
+        : "the next text";
     fontPicker.title = blockedTitle(fontStem, textReason, `${fontStem} — The font of ${target}`);
     fontSizeInput.title = blockedTitle(
       fontSizeStem,
@@ -1311,7 +1430,20 @@ function buildEditor(): HTMLElement {
     // the character as their key, not "Alt", and a text field keeps the
     // default (AltGr types there).
     if (e.key === "Alt" && !isTextTarget(e.target)) e.preventDefault();
-    if (textOverlay.isOpen) return;
+    // While the typing overlay is open its own keydown handler owns the
+    // keyboard, with two exceptions (SPM-87): a canvas colour pick begun from
+    // the text eyedroppers takes Esc, as it does with the overlay closed (the
+    // pick would otherwise trap the crosshair), and a PARKED edit — the
+    // overlay open but unfocused after a style control — takes Esc, which
+    // cancels it exactly as it does while typing.
+    if (textOverlay.isOpen) {
+      if (controller.stage?.handlePickKey(e.key)) e.preventDefault();
+      else if (e.key === "Escape" && textOverlay.isParked) {
+        e.preventDefault();
+        textOverlay.cancelOpen(); // the overlay's own cancel, so the box goes too
+      }
+      return;
+    }
     // While the toolbar is busy, Ctrl+S still says why (SPEC §6): the model
     // download is the one wait long enough to need it; other keys wait too.
     if (controller.busy) {

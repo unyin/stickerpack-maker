@@ -195,8 +195,12 @@ export function addTextLayer(
   return withLayers(doc, [...doc.layers, layer], doc.nextId + 1);
 }
 
-/** Two outlines are the same style when both are none or both match (SPM-18). */
-function sameOutline(a: OutlineStyle | null, b: OutlineStyle | null): boolean {
+/**
+ * Two outlines are the same style when both are none or both match (SPM-18).
+ * Shared by `sameStyle` here and the commit's text patch (SPM-87), so one
+ * value rule serves both layers.
+ */
+export function sameOutline(a: OutlineStyle | null, b: OutlineStyle | null): boolean {
   return a === b || (a !== null && b !== null && a.color === b.color && a.width === b.width);
 }
 
