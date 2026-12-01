@@ -66,6 +66,9 @@ the right-panel section of EditorApp's interim refresh driver is gone.
 | `src/editor/view/actions-list.ts` (159 LOC) | modified — `renderActionList()` (:114–143) removed, and with it `import { el } from "../../ui"` (:21), which `noUnusedLocals` would otherwise flag; `actionList()` (:60), `SESSION_START` (:47), `ACTION_LIST_ROWS` (= 20, :57) and `revealCurrentAction()` (:152) stay verbatim |
 | `src/editor/view/reveal.ts` (24 LOC) | **untouched** — `revealRow()` (:17) used verbatim |
 | `tests/editor-actions-panel.test.tsx` | new — the DOM-identity check of step 4 |
+| `src/views/editor/store.ts` | new — added at the S09+S10 integration: useControllerVersion/useControllerZoom shared by every Editor component |
+| `src/editor/app/editor-controller.ts`, `commands.ts` | also lost the `leftTabShows` counter at the integration (S09 and S10 each left it to the other) |
+| `LayersPanel.tsx`, `EmojiPanel.tsx` | import `blockedTitle` from S09's `titles.ts` |
 
 ## Work plan
 

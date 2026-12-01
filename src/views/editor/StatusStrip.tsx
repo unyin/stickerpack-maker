@@ -8,7 +8,6 @@ import { editorController as controller } from "../../editor/app/editor-controll
 import { readoutStatus } from "../../editor/model/constraints";
 import { useControllerVersion, useControllerZoom } from "./store";
 
-
 /** The zoom label: re-rendered by the stage's pan/zoom frames alone. */
 function ZoomLabel() {
   const zoom = useControllerZoom();

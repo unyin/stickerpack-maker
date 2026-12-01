@@ -1,5 +1,5 @@
 // The Editor's right panel (S10, SPM-50): the aside, its tab row and the three
-// tab panels. The markup is what `tabSet("layer", …)` built in editor.ts: the
+// tab panels. The markup is what tabSet built in editor.ts at 11bacb6: the
 // same ids, classes and aria wiring, so editor.css applies unchanged. The shown
 // tab is `controller.rightTab` (controller state, so it survives a remount); a
 // tab click is the controller's `surfaceRightTab`. The whole aside is hidden

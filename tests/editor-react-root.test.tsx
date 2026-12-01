@@ -37,7 +37,7 @@ mock.module("../src/views/editor", () => ({
 const { EditorApp } = await import("../src/views/editor/EditorApp");
 
 // The right panel's markup with no session (S10): hidden, Layers shown, as
-// tabSet("layer", …) and the three right sections built it at 11bacb6. (React's
+// built by tabSet in editor.ts at 11bacb6. (React's
 // server markup spells the one attribute `spellCheck`; the DOM lowercases it.)
 const RIGHT_PANEL =
   '<aside class="editor-layers" aria-label="Layers, actions and emoji" hidden="">' +
@@ -66,7 +66,7 @@ beforeEach(() => {
   editorController.message = { text: "", tone: "error", links: [] };
 });
 
-test("renders today's DOM order: toolbar, message, empty state, workspace(tools, canvas, layers), status strip", () => {
+test("renders today's DOM order: toolbar, message, empty state, workspace(tools, canvas, right panel), status strip", () => {
   const html = renderToStaticMarkup(<EditorApp />);
   // The toolbar, tools panel and status strip are React's own markup now (S09); the right panel's markup is RightPanel's (S10).
   const landmarks = [
@@ -115,7 +115,7 @@ test("the message row renders the controller's text, tone and links (a SavedLink
 // The stub replaces React's private hook dispatcher (internals `.H`) and was
 // written against react 19.3.1. A new hook used by EditorApp must be added to
 // the stub below; an unknown hook throws, naming it.
-const EFFECT_COUNT = 2; // EditorApp's OWN effects: the document listeners, the drag-drop registration. The dispatcher stand-in runs only EditorApp's function, so the React children (Toolbar, ToolsPanel, CanvasPanel, StatusStrip) are never rendered and their effects are not counted
+const EFFECT_COUNT = 2; // EditorApp's OWN effects: the document listeners, the drag-drop registration. The dispatcher stand-in runs only EditorApp's function, so the React children (Toolbar, ToolsPanel, CanvasPanel, RightPanel, StatusStrip) are never rendered and their effects are not counted
 type Effect = () => void | (() => void);
 function mountEditor(): { unmount: () => void; effectCount: number } {
   const internals = (React as unknown as { __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown } })

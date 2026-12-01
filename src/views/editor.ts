@@ -11,8 +11,8 @@
 //
 // SPM-47 splits this view in two: every piece of state and every command now
 // lives in the EditorController singleton (src/editor/app/), and this file
-// keeps the el() DOM build and the handlers that own DOM (the tab sets, the
-// text controls).
+// keeps the el() DOM build and the handlers that own DOM (the text
+// controls).
 //
 // S08 (SPM-48) mounts the Editor as a React root (src/views/editor/): the
 // canvas half, the message row, the empty state, the keyboard ladder and the
@@ -21,7 +21,8 @@
 //
 // S09 (SPM-49) ports the toolbar, the tools panel and the status strip to JSX
 // (src/views/editor/Toolbar.tsx, ToolsPanel.tsx, StatusStrip.tsx); S11 (SPM-51)
-// the Text section (TextControls.tsx, text-overlay.ts) and the saved-note links.
+// the Text section (TextControls.tsx, text-overlay.ts) and the saved-note links;
+// S10 (SPM-50) the right panel (RightPanel.tsx).
 // What stays here: the effect settings island, the hook layer the shell and the
 // Pack Manager call, and the dialogs the commands ask through the controller.
 import "../editor/editor.css";
@@ -63,7 +64,8 @@ export interface EditorParts {
 }
 
 /**
- * The lazy builder of the Editor's el() pieces; built once and reused so the
+ * The lazy builder of the Editor's el() pieces (only the Text section and
+ * EffectControls survive); built once and reused so the
  * panels (and the settings they hold) survive tab switches. No mount side
  * effect, and the hook layer below works before it ever runs: the Editor
  * itself mounts as `EditorApp`, which calls this. Opening a file calls it too,
