@@ -10,7 +10,7 @@ Companion runbook: `.scratch/mac-move/mac-setup.md`.
 
 Ordered by risk. "Owner" means it needs the owner's hands or a decision. "Agent" means an agent in WSL can run it once told to.
 
-1. **Back up the canonical skills library. It exists nowhere else.** (Owner decides where; agent can run it.)
+1. **DONE 2026-12-01: backed up to the private repo `unyin/agent-skills` (`git clone` it on the Mac).** ~~Back up the canonical skills library. It exists nowhere else.~~ (Owner decides where; agent can run it.)
    `C:\Users\xavie\.agents\` (419 KB: `skills/` plus `.skill-lock.json`) is not a git repo. Of its 41 skills, the 39 listed in `.skill-lock.json` are reinstallable from `mattpocock/skills` and `vercel-labs/skills`. `review-cycle` and `vibe-subagents` are owner-authored and in no lock or repo. These files were edited locally and exist only on this disk:
    `review-cycle/SKILL.md`, `review-cycle/agents/openai.yaml`, `vibe-subagents/SKILL.md`, `vibe-subagents/orchestrator-brief.md` (all newer than the lock file). Pick one of these:
    - Archive, then carry it on a USB stick or cloud drive:
