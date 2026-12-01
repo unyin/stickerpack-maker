@@ -1,0 +1,266 @@
+// Checklist "Right panel" (items 19-26).
+import { expect } from "bun:test";
+import { e2e } from "./harness/test";
+import { FIX, type Ed } from "./harness/editor";
+
+/** Paste a small PNG as a new layer through the real paste path; waits for the new row. */
+async function pasteLayer(e: Ed): Promise<void> {
+  const n = (await e.layers()).length;
+  await e.page.evaluate(() => {
+    const file = (window as any).__e2e.backend.files.get("C:\\fixtures\\small.png");
+    const dt = new DataTransfer();
+    dt.items.add(new File([file.bytes], "clip.png", { type: "image/png" }));
+    document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await e.page.waitForFunction((k) => document.querySelectorAll(".editor-layers-list li").length === k + 1, n);
+}
+
+const listBox = (e: Ed) => e.page.locator(".editor-layers-list").evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  return { top: r.top, bottom: r.bottom, scrollTop: (el as HTMLElement).scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+});
+const rowBox = (e: Ed, id: string) =>
+  e.page.locator(`.editor-layers-list li[data-layer-id="${id}"]`).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom };
+  });
+
+e2e("[#19] selecting a layer far down the stack scrolls the list to reveal it without moving rows already in view", async (e) => {
+  await e.openImage(FIX.photo);
+  for (let i = 0; i < 12; i++) await pasteLayer(e);
+  const box0 = await listBox(e);
+  expect(box0.scrollHeight, "the list overflows (13 rows)").toBeGreaterThan(box0.clientHeight);
+  const rows = await e.layers();
+  const base = rows[0].id;
+  const top = rows.at(-1)!.id;
+  // the newest layer was revealed when added; the base is out of view
+  const inView = (b: { top: number; bottom: number }, l: { top: number; bottom: number }) => b.top >= l.top - 0.5 && b.bottom <= l.bottom + 0.5;
+  expect(inView(await rowBox(e, top), box0)).toBe(true);
+  expect(inView(await rowBox(e, base), box0)).toBe(false);
+  // selecting the visible row does not scroll anything
+  const before = await listBox(e);
+  await e.page.locator(`.editor-layers-list li[data-layer-id="${top}"]`).click();
+  await e.settle(150);
+  expect((await listBox(e)).scrollTop).toBe(before.scrollTop);
+  // select the base by clicking on the canvas where only it is (its corner): the list reveals it
+  await e.clickDoc(120, 170);
+  await e.settle(200);
+  const sel = (await e.layers()).filter((l) => l.selected);
+  expect(sel.map((l) => l.id)).toEqual([base]);
+  const after = await listBox(e);
+  expect(inView(await rowBox(e, base), after), "the base row is now fully in view").toBe(true);
+  // minimal scroll: the row sits flush with an edge of the box, it is not centred
+  const rb = await rowBox(e, base);
+  expect(Math.min(Math.abs(rb.top - after.top), Math.abs(rb.bottom - after.bottom))).toBeLessThan(2);
+});
+
+e2e("[#20] layer actions Add / Delete / Move up / Move down / Merge enable and disable by the rules, with their reasons and the hint line", async (e) => {
+  await e.openImage(FIX.photo);
+  const t = (cls: string) => e.page.locator(`button.${cls}`);
+  const st = async (cls: string) => ({ off: await t(cls).isDisabled(), title: await e.title(t(cls)) });
+  // nothing selected
+  expect(await st("editor-cell-delete")).toEqual({ off: true, title: "Delete (Delete key) — Select the layers to delete." });
+  expect(await st("editor-cell-up")).toEqual({ off: true, title: "Move up — Select one layer to move it" });
+  expect(await st("editor-cell-down")).toEqual({ off: true, title: "Move down — Select one layer to move it" });
+  expect(await st("editor-cell-merge")).toEqual({ off: true, title: "Merge selected — Select two or more layers to merge." });
+  expect(await e.page.locator("p.editor-hint").first().innerText()).toBe("");
+  expect(await t("editor-cell-add").isEnabled()).toBe(true);
+  // Add: one more layer
+  await pasteLayer(e);
+  await pasteLayer(e);
+  expect((await e.layers()).length).toBe(3);
+  // the newest is selected: top of the stack
+  expect(await st("editor-cell-up")).toEqual({ off: true, title: "Move up — The layer is already at the top" });
+  expect((await st("editor-cell-down")).off).toBe(false);
+  expect(await st("editor-cell-delete")).toMatchObject({ off: false });
+  expect((await st("editor-cell-merge")).off).toBe(true);
+  expect(await e.page.locator("p.editor-hint").first().innerText()).toBe("Select two or more layers to merge.");
+  // bottom row selected
+  await e.page.locator(".editor-layers-list li").first().click();
+  expect(await st("editor-cell-down")).toEqual({ off: true, title: "Move down — The layer is already at the bottom" });
+  expect((await st("editor-cell-up")).off).toBe(false);
+  // Move up changes the stack order
+  const order = (await e.layers()).map((l) => l.id);
+  await t("editor-cell-up").click();
+  await e.settle(150);
+  const moved = (await e.layers()).map((l) => l.id);
+  expect(moved).toEqual([order[1], order[0], order[2]]);
+  await t("editor-cell-down").click();
+  expect((await e.layers()).map((l) => l.id)).toEqual(order);
+  // two selected: Merge enables, hint empties of the merge reason
+  await e.page.locator(".editor-layers-list li").nth(1).click({ modifiers: ["Control"] });
+  expect((await e.layers()).filter((l) => l.selected).length).toBe(2);
+  expect((await st("editor-cell-merge")).off).toBe(false);
+  expect((await st("editor-cell-up")).title).toBe("Move up — Select one layer to move it");
+  await t("editor-cell-merge").click();
+  await e.page.waitForFunction(() => document.querySelectorAll(".editor-layers-list li").length === 2);
+  expect((await e.actions()).at(-1)).toMatch(/Merge/);
+  // all layers selected: Delete keeps one layer
+  await e.page.locator(".editor-layers-list li").first().click();
+  await e.page.locator(".editor-layers-list li").nth(1).click({ modifiers: ["Control"] });
+  expect((await st("editor-cell-delete")).off).toBe(true);
+  expect((await st("editor-cell-delete")).title).toMatch(/^Delete \(Delete key\) — .+/);
+  // one selected: Delete removes it
+  await e.page.locator(".editor-layers-list li").nth(1).click();
+  await t("editor-cell-delete").click();
+  await e.settle(150);
+  expect((await e.layers()).length).toBe(1);
+});
+
+e2e("[#21] the Actions tab's current badge follows undo and redo (undo x3, redo)", async (e) => {
+  await e.openImage(FIX.photo);
+  for (const to of [[260, 260], [270, 250], [250, 270], [240, 240]] as [number, number][]) await e.dragDoc([256, 256], to);
+  await e.layerTab("Actions");
+  const rows = await e.actions();
+  expect(rows.length).toBe(5); // Opened image + 4 moves
+  const badgeRows = async () => e.page.$$eval(".editor-actions-list > li:not(.editor-actions-fill)", (ls) => ls.filter((l) => l.querySelector(".editor-actions-badge")).map((l) => (l.firstChild?.textContent ?? "").trim()));
+  expect(await badgeRows()).toEqual(["Move layer"]);
+  const indexOfCurrent = async () => e.page.$$eval(".editor-actions-list > li:not(.editor-actions-fill):not(.editor-actions-empty)", (ls) => ls.findIndex((l) => l.classList.contains("is-current")));
+  expect(await indexOfCurrent()).toBe(4);
+  for (const expected of [3, 2, 1]) {
+    await e.btn("Undo").click();
+    await e.settle(100);
+    expect(await indexOfCurrent()).toBe(expected);
+    expect((await e.page.locator(".editor-actions-badge").count()), "exactly one badge").toBe(1);
+  }
+  await e.btn("Redo").click();
+  await e.settle(100);
+  expect(await indexOfCurrent()).toBe(2);
+  expect(await e.page.locator(".editor-actions-list li.is-current").getAttribute("aria-current")).toBe("step");
+  // the rows beyond the current one stay listed (redo trail)
+  expect((await e.actions()).length).toBe(5);
+});
+
+e2e("[#22] with a long Actions list, an app-tab trip away and back leaves the current row in view", async (e) => {
+  await e.openImage(FIX.photo);
+  for (let i = 0; i < 26; i++) await e.dragDoc([256, 256], [256 + ((i % 2) * 6 - 3), 256 + 4], { steps: 2 });
+  await e.layerTab("Actions");
+  const inView = () =>
+    e.page.evaluate(() => {
+      const list = document.querySelector(".editor-actions-box") as HTMLElement;
+      const rows = list.querySelector(".editor-actions-list") as HTMLElement;
+      const cur = rows.querySelector("li.is-current") as HTMLElement;
+      const a = list.getBoundingClientRect(), b = cur.getBoundingClientRect();
+      return { fits: b.top >= a.top - 0.5 && b.bottom <= a.bottom + 0.5, scrollable: list.scrollHeight > list.clientHeight, scrollTop: list.scrollTop };
+    });
+  let v = await inView();
+  expect(v.scrollable, "the list is long enough to scroll").toBe(true);
+  expect(v.fits).toBe(true);
+  await e.tab("Pack Manager");
+  await e.tab("Editor");
+  expect(await e.activeLayerTab()).toBe("Actions");
+  v = await inView();
+  expect(v.fits, "current row in view after a round trip at the end").toBe(true);
+  // undo to the very first row, round trip again: the first row is in view (scrolled back up)
+  for (let i = 0; i < 26; i++) await e.btn("Undo").click();
+  await e.settle(150);
+  await e.tab("Settings");
+  await e.tab("Editor");
+  v = await inView();
+  expect(v.fits, "current row in view after undoing to the top").toBe(true);
+  expect(v.scrollTop).toBe(0);
+});
+
+e2e("[#23] Emoji box: Enter commits and hands focus back, Shift+Enter adds a line, >20 emoji warns without blocking, shortcuts typed in the box act on the box only", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.layerTab("Emoji");
+  const box = e.page.locator("textarea.editor-emoji-input");
+  expect(await box.isEnabled()).toBe(true);
+  await box.click();
+  await e.page.keyboard.type("😀😎");
+  await e.page.keyboard.press("Enter");
+  await e.settle(200);
+  expect(await e.page.evaluate(() => document.activeElement?.tagName), "focus handed back").not.toBe("TEXTAREA");
+  expect(await box.inputValue()).toBe("😀😎");
+  // the staged value survives a tab trip
+  await e.tab("Pack Manager");
+  await e.tab("Editor");
+  expect(await e.page.locator("textarea.editor-emoji-input").inputValue()).toBe("😀😎");
+  // Shift+Enter adds a line and does not commit/blur
+  await box.click();
+  await e.page.keyboard.press("End");
+  await e.page.keyboard.press("Shift+Enter");
+  await e.page.keyboard.type("🎉");
+  expect(await box.inputValue()).toBe("😀😎\n🎉");
+  expect(await e.page.evaluate(() => document.activeElement?.tagName)).toBe("TEXTAREA");
+  // Ctrl+Z, Delete and tool letters typed in the box act on the box
+  const layersBefore = (await e.layers()).length;
+  const actionsBefore = await e.actions();
+  await e.page.keyboard.type("rwvo");
+  await e.page.keyboard.press("Delete");
+  await e.page.keyboard.press("Control+z");
+  await e.settle(150);
+  expect((await e.layers()).length).toBe(layersBefore);
+  expect(await e.actions()).toEqual(actionsBefore);
+  expect(await e.tool("Move").getAttribute("aria-pressed") ?? "true").toBe("true");
+  expect(await e.page.locator('.editor-tool-list button[aria-pressed="true"]').count()).toBeLessThanOrEqual(1);
+  await e.page.keyboard.press("Escape");
+  // more than 20 emoji: a warning appears, nothing blocks
+  await box.fill("😀".repeat(21));
+  await box.press("Enter");
+  await e.settle(250);
+  const say = await e.say();
+  expect(say.length).toBeGreaterThan(0);
+  expect(say).toMatch(/21|20/);
+  expect(await box.isEnabled()).toBe(true);
+  expect(await box.inputValue()).toBe("😀".repeat(21));
+  expect(await e.btn("Save…").isEnabled()).toBe(true);
+});
+
+e2e("[#23b] a blocked Emoji box is disabled and shows its reason (origin sticker gone / other Library)", async (e) => {
+  const stickerId = 102;
+  await e.openPack("Cats");
+  await e.backend((b) => b.vanishOnImport.add(102));
+  await e.editSticker(stickerId);
+  await e.layerTab("Emoji");
+  await e.settle(300);
+  const box = e.page.locator("textarea.editor-emoji-input");
+  expect(await box.isDisabled()).toBe(true);
+  expect(await e.title(box)).toBe(
+    "Emoji String — This sticker no longer exists (it was deleted or moved since it was opened), so its Emoji String cannot be edited.",
+  );
+});
+
+e2e("[#24] the right panel left on Actions survives a trip to the Pack Manager and back", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.layerTab("Actions");
+  await e.openPack("Cats");
+  await e.tab("Editor");
+  expect(await e.activeLayerTab()).toBe("Actions");
+  expect(await e.page.locator("#editor-layer-panel-actions").isVisible()).toBe(true);
+  await e.layerTab("Emoji");
+  await e.tab("Settings");
+  await e.tab("Editor");
+  expect(await e.activeLayerTab()).toBe("Emoji");
+});
+
+e2e("[#25] a Thumbnail session hides the Emoji tab and shows Layers; a sticker session brings Emoji back", async (e) => {
+  await e.openPack("Cats");
+  await e.openThumbnailSession();
+  expect(await e.page.locator("#editor-layer-tab-emoji").isVisible(), "Emoji tab hidden").toBe(false);
+  expect(await e.activeLayerTab()).toBe("Layers");
+  // end it; a sticker session brings Emoji back
+  await e.btn("Close").click();
+  await confirmDiscardIfAsked(e);
+  await e.page.waitForSelector(".editor-empty:not([hidden])");
+  await e.openImage(FIX.photo);
+  expect(await e.page.locator("#editor-layer-tab-emoji").isVisible(), "Emoji tab back").toBe(true);
+});
+
+e2e("[#26] a Thumbnail session on Actions: Close, open another Thumbnail session: still on Actions", async (e) => {
+  await e.openPack("Cats");
+  await e.openThumbnailSession();
+  await e.layerTab("Actions");
+  expect(await e.activeLayerTab()).toBe("Actions");
+  await e.btn("Close").click();
+  await confirmDiscardIfAsked(e);
+  await e.page.waitForSelector(".editor-empty:not([hidden])");
+  await e.openPack("Cats");
+  await e.openThumbnailSession();
+  expect(await e.activeLayerTab()).toBe("Actions");
+});
+
+async function confirmDiscardIfAsked(e: Ed): Promise<void> {
+  const d = e.page.locator("dialog[open]");
+  if (await d.count()) await d.locator("button:has-text('Discard')").click();
+}

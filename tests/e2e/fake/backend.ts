@@ -115,6 +115,9 @@ export class Backend {
     return f;
   }
 
+  /** Stickers whose Library record vanishes right after the Editor imports their file (a "gone origin" at session start). */
+  vanishOnImport = new Set<number>();
+
   /** Test control: remove a sticker as if the Pack Manager deleted it. */
   deleteSticker(id: number): void {
     const s = this.sticker(id);
@@ -247,7 +250,15 @@ export class Backend {
       }
       case "editor_import_image": {
         const f = this.fileOf(args.path);
-        return im.frameOf(await this.decode(f.bytes, f.mime, args.scaleToFit));
+        const out = im.frameOf(await this.decode(f.bytes, f.mime, args.scaleToFit));
+        for (const id of [...this.vanishOnImport]) {
+          const s = this.stickers.find((q) => q.id === id);
+          if (s && this.stickerPath(s) === args.path) {
+            this.stickers = this.stickers.filter((q) => q.id !== id);
+            this.vanishOnImport.delete(id);
+          }
+        }
+        return out;
       }
       case "editor_probe_pasted": {
         const bmp = await createImageBitmap(new Blob([body]));

@@ -80,7 +80,8 @@ export class Ed {
     await this.answerDialog(path);
     await this.page.locator(".editor-empty:not([hidden]) button.primary, .editor-toolbar button:has-text('Open image')").first().click();
     if (opts.dialogs) return;
-    await this.page.waitForSelector(".editor-layers-list li");
+    await this.page.waitForSelector(".editor-workspace:not([hidden]) .editor-layers-list li", { state: "attached" });
+    await this.page.waitForSelector(".editor-workspace:not([hidden])");
     await this.settle(250);
   }
   /** Title (tooltip) of a toolbar/panel button, full text. */
@@ -223,5 +224,36 @@ export class Ed {
   async pressKey(key: string): Promise<void> {
     await this.page.keyboard.press(key);
     await this.settle(120);
+  }
+
+  // ---- Pack Manager ----
+  /** Open the pack with this title in the Pack Manager (from its list). */
+  async openPack(title = "Cats"): Promise<void> {
+    await this.tab("Pack Manager");
+    const open = this.page.locator(".pm-pack-open", { hasText: title });
+    if (await open.count()) await open.first().click();
+    await this.page.waitForSelector(".pm-grid");
+    await this.settle(250);
+  }
+  /** Pack Manager: select a sticker tile and press Edit (opens it in the Editor with its origin). */
+  async editSticker(stickerId: number): Promise<void> {
+    await this.page.locator(`.pm-tile[data-id='${stickerId}']`).click();
+    await this.page.locator('.pm-panel-actions button[title^="Open this sticker"]').click();
+    await this.page.locator("dialog[open] button:has-text('Edit')").click(); // "Edit sticker #N?" asks Edit / Replace… / Cancel
+    await this.page.waitForSelector(".editor-workspace:not([hidden]) .editor-layers-list li", { state: "attached" });
+    await this.page.waitForSelector(".editor-workspace:not([hidden])");
+    await this.settle(300);
+  }
+  /** Pack Manager: start a Thumbnail session for the open pack from a new image file. */
+  async openThumbnailSession(path = FIX.photo): Promise<void> {
+    await this.page.locator(".pm-thumb-slot").click();
+    await this.page.locator('.pm-panel-actions button[title^="Make this pack"], .pm-panel-actions button:has-text("Create…"), .pm-panel-actions button:has-text("Replace…")').first().click();
+    const dialog = this.page.locator("dialog[open]");
+    await dialog.waitFor();
+    await this.answerDialog(path);
+    await dialog.locator("button:has-text('From a new image')").click();
+    await this.page.waitForSelector(".editor-workspace:not([hidden]) .editor-layers-list li", { state: "attached" });
+    await this.page.waitForSelector(".editor-workspace:not([hidden])");
+    await this.settle(300);
   }
 }
