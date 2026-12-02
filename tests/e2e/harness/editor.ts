@@ -34,6 +34,10 @@ export class Ed {
   backend<T>(fn: (b: any) => T): Promise<Awaited<T>> {
     return this.page.evaluate(`(${fn.toString()})(window.__e2e.backend)`) as Promise<Awaited<T>>;
   }
+  /** Force the encoded sizes the next saves report (bytes per format). */
+  setSizes(sizes: { png?: number[]; webp?: number[] }): Promise<void> {
+    return this.page.evaluate((s) => void ((window as any).__e2e.backend.forcedSizes = s), sizes);
+  }
   async calls(): Promise<string[]> {
     return this.backend((b) => b.calls.map((c: any) => c.cmd));
   }

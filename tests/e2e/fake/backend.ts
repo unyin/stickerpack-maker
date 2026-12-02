@@ -1,6 +1,15 @@
 // The in-memory fake of the Rust backend, browser side. install.ts wires it
 // into Tauri's IPC seam (mockIPC); tests steer it through `window.__e2e`.
+//
+// The fake models the RUST CONTRACT, not the UI's expectations: every command
+// mirrors the signature, serde shape and semantics of its counterpart in
+// src-tauri/src (commands.rs, pack_commands.rs, clipboard_commands.rs,
+// drag_commands.rs, library/{packs,stickers,desync}.rs), error wording
+// included. Where a rule lives in Rust (the Short Name slug rules, the sticker
+// file checks, the presence memo behind `open_pack` vs `load_pack_view`, the
+// two-phase Send to pack), it is re-implemented here rather than short-circuited.
 import * as im from "./imaging";
+import limits from "../../../src/shared/limits.json";
 
 export interface FakeFile {
   bytes: Uint8Array;
@@ -8,7 +17,13 @@ export interface FakeFile {
   /** Declared size; an over-cap file is a thin real image so it stays cheap. */
   width: number;
   height: number;
+  /**
+   * Declared filesystem length when it differs from `bytes.length` (Rust checks
+   * `fs::metadata().len()`); lets an over-the-cap file stay cheap.
+   */
+  size?: number;
 }
+
 interface Pack {
   id: number;
   title: string;
@@ -26,11 +41,125 @@ interface Sticker {
   emojiString: string;
 }
 
+/** What the pack view shows about a present file (desync::FileInfo). */
+export interface FileInfo {
+  bytes: number;
+  width: number | null;
+  height: number | null;
+}
+
+/** stickers::Warning, tagged by `kind` like the Rust enum. */
+type Warning = { kind: "emojiCount"; count: number } | { kind: "packSize"; count: number };
+
+/** desync::PackPresence: what the last explicit check found per file. */
+interface Presence {
+  stickers: Map<number, FileInfo | null>;
+  thumbnail: { name: string; info: FileInfo | null } | null;
+}
+
 export const CAP_SIDE = 2000;
+/** The shared limits (src/shared/limits.json), the same file the app and the Rust core read. */
+export const STICKER_SIDE = limits.sticker.side;
+export const STICKER_MAX_KB = limits.sticker.maxKilobytes;
+export const THUMBNAIL_SIDE = limits.thumbnail.side;
+export const THUMBNAIL_MAX_KB = limits.thumbnail.maxKilobytes;
+export const PACK_MAX_STICKERS = limits.pack.maxStickers;
+export const TITLE_MAX_CHARS = limits.pack.titleMaxChars;
+export const SHORT_NAME_MAX_CHARS = limits.pack.shortNameMaxChars;
+export const EMOJI_MIN = limits.emojiString.minEmoji;
+export const EMOJI_MAX = limits.emojiString.maxEmoji;
+/** commands.rs CUSTOM_EMOJI_FONT_MAX_BYTES. */
+const CUSTOM_EMOJI_FONT_MAX_BYTES = 128 * 1024 * 1024;
+
 const LIB = "C:\\Library";
 
+/** Path of a library entry, with the Windows separator the app resolves. */
+const join = (dir: string, name: string) => `${dir}\\${name}`;
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * A grapheme that carries a character with the Unicode Emoji property, like
+ * Rust's `emoji_property::is_emoji`: a bare digit and a lone skin-tone modifier
+ * count; the ZWJ, VS16 and keycap mark alone do not.
+ */
+const EMOJI_CHAR = /\p{Emoji}/u;
+
+/** stickers::emoji_count: grapheme clusters that are not all whitespace. */
+export function emojiCount(emojiString: string): number {
+  let count = 0;
+  for (const { segment } of graphemes.segment(emojiString)) {
+    if (segment.trim() !== "") count += 1;
+  }
+  return count;
+}
+
+/** stickers::emoji_warning. */
+export function emojiWarning(emojiString: string): Warning | null {
+  const count = emojiCount(emojiString);
+  return count < EMOJI_MIN || count > EMOJI_MAX ? { kind: "emojiCount", count } : null;
+}
+
+/** stickers::strip_to_emoji: keep only graphemes that carry an emoji character. */
+export function stripToEmoji(emojiString: string): string {
+  let out = "";
+  for (const { segment } of graphemes.segment(emojiString)) {
+    if (EMOJI_CHAR.test(segment)) out += segment;
+  }
+  return out;
+}
+
+/** True when `name` is a Windows reserved device name (packs::is_windows_reserved). */
+function isWindowsReserved(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (["con", "prn", "aux", "nul"].includes(lower)) return true;
+  return lower.length === 4 && (lower.startsWith("com") || lower.startsWith("lpt")) && /[0-9]/.test(lower[3]!);
+}
+
+/** packs::validate_title: the trimmed Title to store, or the reason. */
+function validateTitle(title: string): string {
+  const trimmed = title.trim();
+  const len = [...trimmed].length;
+  if (len === 0 || len > TITLE_MAX_CHARS) {
+    throw new Error(`Title must be 1–${TITLE_MAX_CHARS} characters (got ${len}); a Title is always required`);
+  }
+  return trimmed;
+}
+
+/** packs::validate_short_name (Telegram slug rules, plus the Windows folder rules). */
+function validateShortName(shortName: string): void {
+  if (shortName === "") throw new Error("Short Name must not be empty");
+  if ([...shortName].length > SHORT_NAME_MAX_CHARS) throw new Error(`Short Name must be at most ${SHORT_NAME_MAX_CHARS} characters`);
+  if (!/^[A-Za-z]/.test(shortName)) throw new Error("Short Name must begin with a letter");
+  if (!/^[A-Za-z0-9_]+$/.test(shortName)) throw new Error("Short Name may only contain letters, digits, and underscores");
+  if (shortName.includes("__")) throw new Error("Short Name must not contain consecutive underscores");
+  if (isWindowsReserved(shortName)) throw new Error(`Short Name ${JSON.stringify(shortName)} is a name Windows reserves and cannot be a pack folder`);
+}
+
+/** packs::auto_short_name: lowercase, non-alphanumerics collapse to `_`, no edge `_`, always a valid slug. */
+export function autoShortName(title: string): string {
+  let out = "";
+  let pendingSeparator = false;
+  for (const c of title) {
+    if (/[A-Za-z0-9]/.test(c)) {
+      if (pendingSeparator && out !== "") out += "_";
+      pendingSeparator = false;
+      out += c.toLowerCase();
+    } else if (out !== "") {
+      pendingSeparator = true;
+    }
+  }
+  if (out === "") out = "pack";
+  else if (!/^[A-Za-z]/.test(out)) out = `pack_${out}`;
+  const truncated = [...out].slice(0, SHORT_NAME_MAX_CHARS).join("");
+  const short = truncated.replace(/_+$/, "");
+  return isWindowsReserved(short) ? `${short}_pack` : short;
+}
+
 export class Backend {
-  libraryPath = LIB;
+  libraryPath: string | null = LIB;
+  libraryStatus: "unconfigured" | "ready" | "invalid" = "ready";
+  libraryError: string | null = null;
   generation = 1;
   files = new Map<string, FakeFile>();
   packs: Pack[] = [];
@@ -45,6 +174,42 @@ export class Backend {
   /** What the last save request carried (target, format, emojiString, canvas). */
   lastSave: Record<string, unknown> | null = null;
   fonts = ["Arial", "Georgia", "Courier New", "DejaVu Sans", "Noto Sans", "Verdana"];
+  /** The emoji style the app config holds (commands.rs AppState). */
+  emojiStyle: "android" | "twemoji" | "windows" | "custom" = "android";
+  customEmojiFontPath: string | null = null;
+  /** The system clipboard's image frame, last set (clipboard_commands.rs). */
+  clipboardFrame: Uint8Array | null = null;
+  /** Upload list drags the app started, in order (drag_commands.rs). */
+  drags: { kind: "sticker" | "thumbnail"; id: number }[] = [];
+
+  constructor() {
+    // The Rust config's library path can also be absent: the first-run screen.
+    const query = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+    if (query.get("library") === "unconfigured") {
+      this.libraryPath = null;
+      this.libraryStatus = "unconfigured";
+    } else if (query.get("library") === "invalid") {
+      this.libraryStatus = "invalid";
+      this.libraryError = query.get("error") ?? "the database is missing";
+    }
+  }
+
+  // ---- test levers (steering; none of these is an IPC command) ----
+
+  /** Packs whose full open check fails, with the error the row reports. */
+  checkFailures = new Map<number, string>();
+  /** Sticker ids whose copy to another pack fails (Send to pack's phase 1). */
+  failSendCopy = new Set<number>();
+  /** Pack folders that cannot be removed: `delete_pack` reports a LeftoverFolder. */
+  lockedFolders = new Map<number, string>();
+  /** What `open_licence_texts` answers: null = opens, else the failure. */
+  licenceFailure: string | null = null;
+  /**
+   * The folders that exist on the fake disk, by path, with their entries and whether a
+   * `library.db` in them carries our schema marker (library::validate_intact /
+   * create_fresh read exactly this). The current Library's folder is intact.
+   */
+  libraryDirs = new Map<string, { entries: string[]; schemaOk: boolean }>([[LIB, { entries: ["library.db"], schemaOk: true }]]);
 
   // ---- files ----
 
@@ -81,32 +246,59 @@ export class Backend {
 
   /** A pack with `count` stickers (512 px, quadrants), for the Library. */
   async addPack(title: string, shortName: string, count: number, emoji = "😀"): Promise<number> {
-    const id = this.nextId++;
-    this.packs.push({ id, title, shortName, status: "draft", thumbnail: null, folderRenameFrom: null });
+    const id = this.addPackRow(title, shortName);
     for (let i = 1; i <= count; i++) await this.addSticker(id, 512, 512, emoji);
     return id;
   }
 
+  /**
+   * A pack with `count` stickers at the cost of ONE encode: every sticker's file
+   * shares the same bytes (the pack view decodes previews lazily anyway), so a
+   * 121-sticker pack is cheap.
+   */
+  async addBigPack(title: string, shortName: string, count: number, emoji = "😀"): Promise<number> {
+    const id = this.addPackRow(title, shortName);
+    const { bytes, mime } = await this.makeImage(512, 512);
+    for (let i = 1; i <= count; i++) {
+      const s = this.newSticker(id, "png");
+      this.files.set(this.stickerPath(s), { bytes, mime, width: 512, height: 512 });
+      s.emojiString = emoji;
+    }
+    return id;
+  }
+
+  /** A pack row alone (no folder, no stickers) — the database side of a pack. */
+  addPackRow(title: string, shortName: string): number {
+    const id = this.nextId++;
+    this.packs.push({ id, title, shortName, status: "draft", thumbnail: null, folderRenameFrom: null });
+    return id;
+  }
+
   async addSticker(packId: number, w: number, h: number, emoji: string, format: "png" | "webp" = "png"): Promise<Sticker> {
-    const position = this.stickers.filter((s) => s.packId === packId).length + 1;
-    const fileName = `${String(position).padStart(2, "0")}.${format}`;
-    const s: Sticker = { id: this.nextId++, packId, position, fileName, format, emojiString: emoji };
-    this.stickers.push(s);
+    const s = this.newSticker(packId, format);
+    s.emojiString = emoji;
     await this.addFile(this.stickerPath(s), w, h, format === "png" ? "image/png" : "image/webp");
+    return s;
+  }
+
+  private newSticker(packId: number, format: "png" | "webp"): Sticker {
+    const position = this.stickers.filter((s) => s.packId === packId).length + 1;
+    const s: Sticker = { id: this.nextId++, packId, position, fileName: `${String(position).padStart(2, "0")}.${format}`, format, emojiString: "" };
+    this.stickers.push(s);
     return s;
   }
 
   private pack(id: number): Pack {
     const p = this.packs.find((q) => q.id === id);
-    if (!p) throw new Error(`pack ${id} not found`);
+    if (!p) throw new Error(`pack ${id} does not exist`);
     return p;
   }
   stickerPath(s: Sticker): string {
-    return `${this.libraryPath}\\${this.pack(s.packId).shortName}\\${s.fileName}`;
+    return join(join(this.libraryPath ?? LIB, this.pack(s.packId).shortName), s.fileName);
   }
   private sticker(id: number): Sticker {
     const s = this.stickers.find((q) => q.id === id);
-    if (!s) throw new Error(`sticker ${id} not found`);
+    if (!s) throw new Error(`sticker ${id} does not exist`);
     return s;
   }
   private fileOf(path: string): FakeFile {
@@ -114,7 +306,6 @@ export class Backend {
     if (!f) throw new Error(`cannot read ${path}: no such file`);
     return f;
   }
-
   /** Stickers whose Library record vanishes right after the Editor imports their file (a "gone origin" at session start). */
   vanishOnImport = new Set<number>();
 
@@ -123,44 +314,324 @@ export class Backend {
     const s = this.sticker(id);
     this.stickers = this.stickers.filter((q) => q.id !== id);
     this.files.delete(this.stickerPath(s));
-    let n = 1;
-    for (const q of this.stickers.filter((x) => x.packId === s.packId).sort((a, b) => a.position - b.position)) q.position = n++;
+    this.renumber(s.packId);
+  }
+
+  /** Test control: the sticker's file is gone from the pack folder (Missing). */
+  dropStickerFile(id: number): void {
+    this.files.delete(this.stickerPath(this.sticker(id)));
+  }
+
+  /** Test control: the pack's thumbnail file is gone from the pack folder (Missing). */
+  dropThumbnailFile(packId: number): void {
+    const p = this.pack(packId);
+    if (p.thumbnail) this.files.delete(join(join(this.libraryPath ?? LIB, p.shortName), p.thumbnail));
+  }
+
+  /** Test control: a folder on the fake disk (an intact Library by default; `schemaOk: false` = a foreign database). */
+  addLibraryDir(path: string, entries: string[] = ["library.db"], schemaOk = true): void {
+    this.libraryDirs.set(path, { entries, schemaOk });
+  }
+
+  /** Test control: a loadable font file (the app's own bundled Twemoji face) at a path. */
+  async addFontFile(path: string): Promise<void> {
+    const bytes = await this.bundledFont();
+    this.files.set(path, { bytes, mime: "font/ttf", width: 0, height: 0 });
+  }
+
+  /** Test control: store an Emoji String straight into the Library (no command, no stripping). */
+  setEmoji(id: number, emojiString: string): void {
+    this.sticker(id).emojiString = emojiString;
+  }
+
+  /** Test control: a file whose declared size is `bytes` (Rust's `fs::metadata().len()`) while its bytes stay small. */
+  setFileSize(path: string, bytes: number): void {
+    const f = this.files.get(path);
+    if (!f) throw new Error(`cannot size ${path}: no such file`);
+    f.size = bytes;
+  }
+
+  /** Test control: write arbitrary (non-image) bytes at a path. */
+  writeJunk(path: string, bytes: number): void {
+    this.files.set(path, { bytes: new Uint8Array(bytes), mime: "application/octet-stream", width: 0, height: 0, size: bytes });
+  }
+
+  /** Test control: a thumbnail, without making one through the Editor. */
+  async addThumbnail(packId: number, format: "png" | "webp" = "png"): Promise<void> {
+    const p = this.pack(packId);
+    p.thumbnail = `thumbnail.${format}`;
+    await this.addFile(join(join(this.libraryPath ?? LIB, p.shortName), p.thumbnail), 100, 100, format === "png" ? "image/png" : "image/webp");
+  }
+
+  /** Test control: the sticker as the Library holds it now (a test that sends ones it did not create needs the ids). */
+  stickerIds(packId: number): number[] {
+    return this.stickers
+      .filter((s) => s.packId === packId)
+      .sort((a, b) => a.position - b.position)
+      .map((s) => s.id);
+  }
+
+  // ---- presence (desync::PresenceMemo) ----
+
+  /** What the last explicit check found per pack. */
+  presence = new Map<number, Presence>();
+
+  /** desync::PresenceMemo::forget_sticker. */
+  forgetStickerPresence(packId: number, stickerId: number): void {
+    this.presence.get(packId)?.stickers.delete(stickerId);
+  }
+
+  /** desync::PresenceMemo::forget_thumbnail. */
+  forgetThumbnailPresence(packId: number): void {
+    const p = this.presence.get(packId);
+    if (p) p.thumbnail = null;
+  }
+
+  private fileInfo(path: string): FileInfo | null {
+    const f = this.files.get(path);
+    if (!f) return null;
+    return { bytes: f.size ?? f.bytes.length, width: f.width || null, height: f.height || null };
   }
 
   // ---- views ----
 
-  private fileInfo(path: string) {
-    const f = this.files.get(path);
-    return f ? { bytes: f.bytes.length, width: f.width, height: f.height } : null;
+  private thumbPath(pack: Pack): string | null {
+    return pack.thumbnail ? join(join(this.libraryPath ?? LIB, pack.shortName), pack.thumbnail) : null;
   }
-  private packView(id: number) {
+
+  private stickersOf(packId: number): Sticker[] {
+    return this.stickers.filter((s) => s.packId === packId).sort((a, b) => a.position - b.position);
+  }
+
+  /**
+   * desync::build_view: the pack's rows, with `scan` (open_pack, Refresh, each
+   * show of the Pack list) re-reading every file and `!scan` (load_pack_view)
+   * keeping the last check's facts and reading only files it never saw.
+   */
+  private packView(id: number, scan: boolean): unknown {
+    const failure = this.checkFailures.get(id);
+    if (failure) throw new Error(failure);
     const pack = this.pack(id);
-    const stickers = this.stickers
-      .filter((s) => s.packId === id)
-      .sort((a, b) => a.position - b.position)
-      .map((s) => {
-        const file = this.fileInfo(this.stickerPath(s));
-        return { ...s, missing: file === null, emojiWarning: null, file };
-      });
-    const thumbPath = pack.thumbnail ? `${this.libraryPath}\\${pack.shortName}\\${pack.thumbnail}` : null;
+    const known = scan ? null : this.presence.get(id) ?? null;
+    const next: Presence = { stickers: new Map(), thumbnail: null };
+    const stickers = this.stickersOf(id).map((s) => {
+      // Remembered facts win (a null remembered value is a remembered Miss); files
+      // the last check never saw are read from disk, as Rust does.
+      const file = known?.stickers.has(s.id) ? known.stickers.get(s.id)! : this.fileInfo(this.stickerPath(s));
+      next.stickers.set(s.id, file);
+      return { ...s, missing: file === null, emojiWarning: emojiWarning(s.emojiString), file };
+    });
+    const thumbPath = this.thumbPath(pack);
+    let thumbnailFile: FileInfo | null = null;
+    if (thumbPath) {
+      const knownName = known?.thumbnail?.name === pack.thumbnail;
+      thumbnailFile = knownName ? known!.thumbnail!.info : this.fileInfo(thumbPath);
+      next.thumbnail = { name: pack.thumbnail!, info: thumbnailFile };
+    }
+    this.presence.set(id, next);
     return {
       pack,
       stickers,
-      thumbnailMissing: pack.thumbnail !== null && !this.files.has(thumbPath!),
-      thumbnailFile: thumbPath ? this.fileInfo(thumbPath) : null,
-      packSizeWarning: null,
+      thumbnailMissing: pack.thumbnail !== null && thumbnailFile === null,
+      thumbnailFile,
+      packSizeWarning: this.packSizeWarning(stickers.length),
     };
   }
+
+  private packSizeWarning(count: number): Warning | null {
+    return count > PACK_MAX_STICKERS ? { kind: "packSize", count } : null;
+  }
+
+  /** desync::PackListEntry: the full check's facts, or the database's alone when the check failed. */
+  private listEntry(pack: Pack): unknown {
+    try {
+      const view = this.packView(pack.id, true) as { stickers: { id: number; format: string; emojiString: string; missing: boolean }[]; thumbnailMissing: boolean };
+      return {
+        ...pack,
+        stickerCount: view.stickers.length,
+        missingCount: view.stickers.filter((s) => s.missing).length,
+        thumbnailMissing: view.thumbnailMissing,
+        emojiStrings: view.stickers.map((s) => s.emojiString),
+        firstSticker: view.stickers[0] ? { id: view.stickers[0].id, format: view.stickers[0].format, missing: view.stickers[0].missing } : null,
+        checkError: null,
+      };
+    } catch (err) {
+      const stickers = this.stickersOf(pack.id);
+      return {
+        ...pack,
+        stickerCount: stickers.length,
+        missingCount: 0,
+        thumbnailMissing: false,
+        emojiStrings: stickers.map((s) => s.emojiString),
+        firstSticker: stickers[0] ? { id: stickers[0].id, format: stickers[0].format, missing: false } : null,
+        checkError: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
   private summary(p: Pack) {
     return { ...p, stickerCount: this.stickers.filter((s) => s.packId === p.id).length };
   }
+
+  // ---- folders (the pack folder is named after the Short Name) ----
+
+  /** Folder names that exist on "disk" (the Library's own folders included). */
+  folders = new Set<string>();
+  private folderDir(name: string): string {
+    return join(this.libraryPath ?? LIB, name);
+  }
+  /** packs::folder_is_free: absent, or empty and not a foreign folder. */
+  private folderFree(name: string): boolean {
+    if (!this.folders.has(name)) return true;
+    // An existing folder this Library has no pack for is an empty orphan.
+    return !this.packs.some((p) => p.shortName === name);
+  }
+  private folderOccupied(name: string): string {
+    return `${this.folderDir(name)} already exists and is not an empty folder; it does not belong to this pack, so move or remove it first`;
+  }
+
+  /** packs::short_name_taken, case-insensitively, a pending rename's old name included. */
+  private shortNameTaken(shortName: string, except: number | null): boolean {
+    const lower = shortName.toLowerCase();
+    return this.packs.some((p) => p.id !== except && (p.shortName.toLowerCase() === lower || (p.folderRenameFrom ?? "").toLowerCase() === lower));
+  }
+
+  /** packs::unique_auto_short_name. */
+  private uniqueAutoShortName(base: string): string {
+    for (let n = 1; n <= 10_000; n++) {
+      const suffix = `_${n}`;
+      const candidate =
+        n === 1 ? base : `${[...base].slice(0, SHORT_NAME_MAX_CHARS - suffix.length).join("").replace(/_+$/, "")}${suffix}`;
+      if (!this.shortNameTaken(candidate, null) && this.folderFree(candidate)) return candidate;
+    }
+    throw new Error(`cannot find a free Short Name derived from ${JSON.stringify(base)}`);
+  }
+
+  /** library::validate_intact: an existing folder holding library.db with our schema marker. */
+  private validateIntact(dir: string): void {
+    const found = this.libraryDirs.get(dir);
+    if (!found) throw new Error(`${dir} is not an existing folder`);
+    if (!found.entries.includes("library.db")) {
+      throw new Error(
+        `${dir} does not contain library.db. Re-pointing expects an intact Library ` +
+          "(database included); reconstructing a Library from orphaned files is not supported.",
+      );
+    }
+    if (!found.schemaOk) {
+      throw new Error(
+        `${join(dir, "library.db")} contains a database, but it is not a Stickerpack Maker Library ` +
+          "(missing or unrecognized bootstrap schema)",
+      );
+    }
+  }
+
+  /** packs::open_pack_files: finish a pending folder rename, (re)create the folder. */
+  private openPackFiles(packId: number): Pack {
+    const pack = this.settlePackFolder(packId);
+    this.folders.add(pack.shortName);
+    return pack;
+  }
+
+  /** packs::settle_pack_folder: roll a pending rename forward, or say why it still cannot happen. */
+  private settlePackFolder(packId: number): Pack {
+    const pack = this.pack(packId);
+    if (!pack.folderRenameFrom) return pack;
+    const old = pack.folderRenameFrom;
+    const oldPresent = this.folders.has(old);
+    const newPresent = this.folders.has(pack.shortName);
+    if (oldPresent && newPresent) {
+      throw new Error(`both ${this.folderDir(old)} and ${this.folderDir(pack.shortName)} exist; the Library was modified outside the app`);
+    }
+    if (oldPresent) {
+      this.folders.delete(old);
+      this.folders.add(pack.shortName);
+    }
+    pack.folderRenameFrom = null;
+    return pack;
+  }
+
+  /** Rename a pack's folder on "disk", and every file inside it. */
+  private renameFolder(from: string, to: string): void {
+    if (!this.folders.has(from)) {
+      this.folders.add(to);
+      return;
+    }
+    this.folders.delete(from);
+    this.folders.add(to);
+    for (const [path, file] of [...this.files]) {
+      if (path.startsWith(`${this.folderDir(from)}\\`)) {
+        this.files.delete(path);
+        this.files.set(`${this.folderDir(to)}${path.slice(this.folderDir(from).length)}`, file);
+      }
+    }
+  }
+
+  // ---- sticker files ----
+
+  /**
+   * stickers::validate_sticker_file: PNG/WEBP by extension AND signature, at most
+   * 512 KB, one side exactly 512 with the other at most that. Returns the format.
+   */
+  private validateStickerFile(path: string): "png" | "webp" {
+    const name = path.slice(Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/")) + 1);
+    const dot = name.lastIndexOf(".");
+    if (dot < 0) throw new Error("has no file extension; expected .png or .webp");
+    const ext = name.slice(dot + 1).toLowerCase();
+    if (ext !== "png" && ext !== "webp") throw new Error(`has an unsupported extension ${JSON.stringify(ext)}; expected .png or .webp`);
+    const file = this.files.get(path);
+    if (!file) throw new Error("cannot read file: no such file or directory");
+    const size = file.size ?? file.bytes.length;
+    if (size > STICKER_MAX_KB * 1024) {
+      throw new Error(`is ${Math.ceil(size / 1024)} KB; stickers must be at most ${STICKER_MAX_KB} KB`);
+    }
+    const head = file.bytes;
+    const png = head.length >= 8 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+    const webp = head.length >= 12 && String.fromCharCode(...head.slice(0, 4)) === "RIFF" && String.fromCharCode(...head.slice(8, 12)) === "WEBP";
+    if ((ext === "png" && !png) || (ext === "webp" && !webp)) {
+      throw new Error(`is not a real ${ext.toUpperCase()} image (its content does not match the extension)`);
+    }
+    const { width, height } = file;
+    if (Math.max(width, height) !== STICKER_SIDE) {
+      throw new Error(`is ${width}×${height} px; one side must be exactly ${STICKER_SIDE} px and the other at most ${STICKER_SIDE} px`);
+    }
+    return ext;
+  }
+
+  private renumber(packId: number): void {
+    let n = 1;
+    for (const s of this.stickersOf(packId)) {
+      const before = this.stickerPath(s);
+      s.position = n++;
+      s.fileName = `${String(s.position).padStart(2, "0")}.${s.format}`;
+      const after = this.stickerPath(s);
+      if (before !== after) {
+        const file = this.files.get(before);
+        if (file) {
+          this.files.delete(before);
+          this.files.set(after, file);
+        }
+      }
+    }
+  }
+
+  /** Append a copy of `s`'s file to `targetPackId`, at the end, with its Emoji String. */
+  private appendCopy(s: Sticker, targetPackId: number, fileName?: string): Sticker {
+    const target = this.pack(targetPackId);
+    const copy = this.newSticker(targetPackId, s.format);
+    if (fileName) copy.fileName = fileName;
+    copy.emojiString = s.emojiString;
+    const source = this.files.get(this.stickerPath(s));
+    if (source) this.files.set(join(join(this.libraryPath ?? LIB, target.shortName), copy.fileName), source);
+    return copy;
+  }
+
   private appState() {
     return {
       libraryPath: this.libraryPath,
-      libraryStatus: "ready",
-      libraryError: null,
-      emojiStyle: "android",
-      customEmojiFontPath: null,
+      libraryStatus: this.libraryStatus,
+      libraryError: this.libraryError,
+      emojiStyle: this.emojiStyle,
+      customEmojiFontPath: this.customEmojiFontPath,
     };
   }
 
@@ -188,60 +659,339 @@ export class Backend {
     const header = (name: string) => JSON.parse(headers?.[name] ?? "null");
     const body = args instanceof Uint8Array ? args : new Uint8Array(0);
     switch (cmd) {
-      // ---- app ----
+      // ---- app (commands.rs) ----
       case "get_app_state":
         return this.appState();
       case "default_library_path":
-        return LIB;
-      case "create_library":
-        this.libraryPath = args.path;
+        return "C:\\Users\\owner\\Documents\\Stickerpack Library";
+      case "create_library": {
+        // library::create_fresh: a new folder, or an existing EMPTY one.
+        const dir = String(args.path);
+        const existing = this.libraryDirs.get(dir);
+        if (existing && existing.entries.length > 0) {
+          throw new Error(
+            `${dir} is not empty. A fresh Library requires an empty folder; moving or ` +
+              "reconstructing an existing Library is not supported in v1.",
+          );
+        }
+        this.libraryDirs.set(dir, { entries: ["library.db"], schemaOk: true });
+        this.libraryPath = dir;
+        this.libraryStatus = "ready";
+        this.libraryError = null;
         this.generation++;
         return this.appState();
-      case "repoint_library":
+      }
+      case "repoint_library": {
+        this.validateIntact(String(args.path));
         this.libraryPath = args.path;
+        this.libraryStatus = "ready";
+        this.libraryError = null;
         this.generation++;
         // The new Library here is the same data restored elsewhere: ids still resolve in the
         // backend, so "gone" can only come from the app's own Library-generation bookkeeping.
         return this.appState();
-      case "set_emoji_style":
+      }
+      case "set_emoji_style": {
+        if (!["android", "twemoji", "windows", "custom"].includes(args.style)) {
+          throw new Error(`unknown emoji style: ${args.style}`);
+        }
+        this.emojiStyle = args.style;
+        if (args.customPath) this.customEmojiFontPath = args.customPath;
         return this.appState();
+      }
+      case "read_custom_emoji_font": {
+        const path: string = args.path;
+        const ext = (path.split(".").pop() ?? "").toLowerCase();
+        if (!["ttf", "otf", "woff2"].includes(ext)) throw new Error(`not a .ttf, .otf or .woff2 font file: ${path}`);
+        // commands.rs custom_emoji_font_problem: metadata first (missing, size cap), then the read.
+        const stored = this.files.get(path);
+        if (!stored) throw new Error(`cannot read ${path}: The system cannot find the file specified. (os error 2)`);
+        const size = stored.size ?? stored.bytes.length;
+        if (size > CUSTOM_EMOJI_FONT_MAX_BYTES) {
+          throw new Error(
+            `font file ${path} is ${Math.ceil(size / (1024 * 1024))} MB; the app's embedded web engine ` +
+              `(WebView2) refuses web fonts over ${CUSTOM_EMOJI_FONT_MAX_BYTES / (1024 * 1024)} MB, so this one cannot ` +
+              "be loaded — pick a smaller font file",
+          );
+        }
+        return stored.bytes.slice().buffer;
+      }
+      case "open_licence_texts":
+        if (this.licenceFailure) throw new Error(this.licenceFailure);
+        return null;
       case "plugin:dialog|open":
       case "plugin:dialog|save":
         return this.dialogAnswers.length ? this.dialogAnswers.shift() : null;
       case "plugin:dialog|message":
         return "Ok";
-      // ---- pack manager ----
+
+      // ---- pack list (pack_commands.rs) ----
       case "list_packs":
         return this.packs.map((p) => this.summary(p));
       case "list_pack_facts":
-        return this.packs.map((p) => {
-          const stickers = this.stickers.filter((s) => s.packId === p.id).sort((a, b) => a.position - b.position);
-          return {
-            ...this.summary(p),
-            missingCount: 0,
-            thumbnailMissing: false,
-            emojiStrings: stickers.map((s) => s.emojiString),
-            firstSticker: stickers[0] ? { id: stickers[0].id, format: stickers[0].format, missing: false } : null,
-            checkError: null,
-          };
-        });
+        return this.packs.map((p) => this.listEntry(p));
+      case "reorder_pack": {
+        const count = this.packs.length;
+        if (args.newPosition < 1 || args.newPosition > count) throw new Error(`position ${args.newPosition} is outside 1-${count}`);
+        const from = this.packs.findIndex((p) => p.id === args.packId);
+        if (from < 0) throw new Error(`pack ${args.packId} does not exist`);
+        const [moved] = this.packs.splice(from, 1);
+        this.packs.splice(args.newPosition - 1, 0, moved!);
+        return null;
+      }
+      case "suggest_short_name":
+        return this.uniqueAutoShortName(autoShortName(String(args.title).trim()));
+      case "create_pack": {
+        const title = validateTitle(args.title);
+        let shortName: string;
+        if (args.shortName !== null && args.shortName !== undefined) {
+          shortName = String(args.shortName);
+          validateShortName(shortName);
+          if (this.shortNameTaken(shortName, null)) throw new Error(`Short Name ${JSON.stringify(shortName)} is already used by another pack in this Library`);
+          if (!this.folderFree(shortName)) throw new Error(`cannot create pack: ${this.folderOccupied(shortName)}`);
+        } else {
+          shortName = this.uniqueAutoShortName(autoShortName(title));
+        }
+        const pack: Pack = { id: this.nextId++, title, shortName, status: "draft", thumbnail: null, folderRenameFrom: null };
+        // New packs go at the top of the Pack list (Rust: sort_order 1).
+        this.packs.unshift(pack);
+        this.folders.add(shortName);
+        return pack;
+      }
+      case "delete_pack": {
+        const pack = this.pack(args.packId);
+        validateShortName(pack.shortName);
+        this.packs = this.packs.filter((p) => p.id !== pack.id);
+        this.stickers = this.stickers.filter((s) => s.packId !== pack.id);
+        this.presence.delete(pack.id);
+        const folders = [pack.shortName, ...(pack.folderRenameFrom ? [pack.folderRenameFrom] : [])];
+        const locked = this.lockedFolders.get(pack.id);
+        const leftover = locked ? { path: this.folderDir(folders[0]!), reason: locked } : null;
+        for (const folder of folders) {
+          if (!locked) {
+            this.folders.delete(folder);
+            for (const path of [...this.files.keys()]) if (path.startsWith(`${this.folderDir(folder)}\\`)) this.files.delete(path);
+          }
+        }
+        return leftover;
+      }
+
+      // ---- pack view ----
       case "open_pack":
+        return this.packView(args.packId, true);
       case "load_pack_view":
-        return this.packView(args.packId);
+        return this.packView(args.packId, false);
+      case "set_pack_title": {
+        const title = validateTitle(args.title);
+        const pack = this.pack(args.packId);
+        pack.title = title;
+        return pack;
+      }
+      case "set_pack_short_name": {
+        validateShortName(String(args.shortName));
+        const pack = this.settlePackFolder(args.packId);
+        if (pack.status === "live") {
+          throw new Error("Short Name is locked while the pack is Live (Telegram short names cannot change)");
+        }
+        const shortName = String(args.shortName);
+        if (pack.shortName === shortName) return pack;
+        if (this.shortNameTaken(shortName, pack.id)) throw new Error(`Short Name ${JSON.stringify(shortName)} is already used by another pack in this Library`);
+        const caseOnly = pack.shortName.toLowerCase() === shortName.toLowerCase();
+        if (!caseOnly && !this.folderFree(shortName)) throw new Error(`cannot change Short Name: ${this.folderOccupied(shortName)}`);
+        if (!caseOnly && this.folders.has(shortName)) this.folders.delete(shortName);
+        const from = pack.shortName;
+        pack.shortName = shortName;
+        pack.folderRenameFrom = from;
+        try {
+          this.renameFolder(from, shortName);
+        } catch {
+          return pack;
+        }
+        pack.folderRenameFrom = null;
+        return pack;
+      }
+      case "set_pack_status": {
+        const status = args.status;
+        if (status !== "draft" && status !== "live") throw new Error(`unknown pack status ${JSON.stringify(status)}`);
+        const pack = this.pack(args.packId);
+        pack.status = status;
+        return pack;
+      }
+      case "reorder_sticker": {
+        const sticker = this.sticker(args.stickerId);
+        const list = this.stickersOf(sticker.packId);
+        if (args.newPosition < 1 || args.newPosition > list.length) throw new Error(`position ${args.newPosition} is outside 1-${list.length}`);
+        const from = list.findIndex((s) => s.id === sticker.id);
+        const [moved] = list.splice(from, 1);
+        list.splice(args.newPosition - 1, 0, moved!);
+        list.forEach((s, index) => (s.position = index + 1));
+        this.renumber(sticker.packId); // renames files to match, keeping both ids and presence
+        return this.packView(sticker.packId, false);
+      }
+      case "delete_stickers": {
+        const list = this.stickersOf(args.packId);
+        const ids: number[] = args.stickerIds;
+        if (ids.length === 0) throw new Error("no stickers selected");
+        const wanted = new Set(ids);
+        const selected = list.filter((s) => wanted.has(s.id));
+        if (selected.length !== wanted.size) throw new Error(`some selected stickers are not in pack ${args.packId}`);
+        for (const s of selected) this.files.delete(this.stickerPath(s));
+        this.stickers = this.stickers.filter((s) => !wanted.has(s.id));
+        this.renumber(args.packId);
+        return this.packView(args.packId, false);
+      }
+      case "set_emoji_string": {
+        const sticker = this.sticker(args.stickerId);
+        sticker.emojiString = stripToEmoji(String(args.emojiString));
+        return { ...sticker };
+      }
+      case "import_stickers": {
+        this.openPackFiles(args.packId);
+        const pack = this.pack(args.packId);
+        const addedIds: number[] = [];
+        const rejected: { path: string; reason: string }[] = [];
+        for (const path of args.paths as string[]) {
+          try {
+            const format = this.validateStickerFile(path);
+            const s = this.newSticker(pack.id, format);
+            const file = this.fileOf(path);
+            this.files.set(join(join(this.libraryPath ?? LIB, pack.shortName), s.fileName), file);
+            addedIds.push(s.id);
+          } catch (err) {
+            rejected.push({ path, reason: err instanceof Error ? err.message : String(err) });
+          }
+        }
+        const view = this.packView(pack.id, false);
+        return { view, addedIds, rejected };
+      }
+      case "check_sticker_file":
+        this.validateStickerFile(args.path);
+        return null;
+      case "replace_sticker": {
+        const sticker = this.sticker(args.stickerId);
+        const format = this.validateStickerFile(args.path);
+        const pack = this.openPackFiles(sticker.packId);
+        const dir = join(this.libraryPath ?? LIB, pack.shortName);
+        const oldPath = join(dir, sticker.fileName);
+        const file = this.fileOf(args.path);
+        sticker.format = format;
+        sticker.fileName = `${String(sticker.position).padStart(2, "0")}.${format}`;
+        this.files.delete(oldPath);
+        this.files.set(join(dir, sticker.fileName), file);
+        this.forgetStickerPresence(pack.id, sticker.id);
+        return this.packView(pack.id, false);
+      }
+      case "send_to_pack": {
+        const ids: number[] = args.stickerIds;
+        if (ids.length === 0) throw { message: "no stickers selected", fileErrors: [] };
+        // Rust's load/open errors travel through `?` into a SendFailure with no file errors.
+        const asFailure = <T>(step: () => T): T => {
+          try {
+            return step();
+          } catch (e) {
+            throw { message: e instanceof Error ? e.message : String(e), fileErrors: [] };
+          }
+        };
+        const sourcePackId = asFailure(() => this.sticker(ids[0]!).packId);
+        if (sourcePackId === args.targetPackId) throw { message: "stickers cannot be sent to the pack they are in", fileErrors: [] };
+        asFailure(() => this.pack(args.targetPackId));
+        asFailure(() => this.openPackFiles(sourcePackId));
+        asFailure(() => this.openPackFiles(args.targetPackId));
+        const list = this.stickersOf(sourcePackId);
+        const wanted = new Set(ids);
+        const selected = list.filter((s) => wanted.has(s.id));
+        if (selected.length !== wanted.size) throw { message: `some selected stickers are not in pack ${sourcePackId}`, fileErrors: [] };
+        // Missing stickers block the send (phase 0).
+        const missing = selected
+          .map((s) => this.stickerPath(s))
+          .filter((path) => !this.files.has(path))
+          .map((path) => ({ path, reason: "sticker is Missing; replace it before sending" }));
+        if (missing.length > 0) throw { message: "Missing stickers cannot be sent", fileErrors: missing };
+        // Phase 1: copy and verify every selected sticker.
+        const failed = selected.filter((s) => this.failSendCopy.has(s.id));
+        if (failed.length > 0) {
+          throw {
+            message: "copying failed; nothing was changed",
+            fileErrors: failed.map((s) => ({ path: this.stickerPath(s), reason: "cannot copy file: the device is not ready" })),
+          };
+        }
+        // Phase 2a: append the copies at the target's end, in source order.
+        const copies = selected.map((s) => this.appendCopy(s, args.targetPackId));
+        const targetCount = this.stickersOf(args.targetPackId).length;
+        // Phase 2b: delete the originals and renumber the source.
+        let originalsDeleted = false;
+        if (args.deleteOriginals) {
+          for (const s of selected) this.files.delete(this.stickerPath(s));
+          this.stickers = this.stickers.filter((s) => !wanted.has(s.id));
+          this.renumber(sourcePackId);
+          originalsDeleted = true;
+        }
+        return { copied: copies, originalsDeleted, unfinished: null, targetSizeWarning: this.packSizeWarning(targetCount) };
+      }
+      case "delete_thumbnail": {
+        const pack = this.openPackFiles(args.packId);
+        const path = this.thumbPath(pack);
+        if (path) this.files.delete(path);
+        pack.thumbnail = null;
+        this.forgetThumbnailPresence(pack.id);
+        return this.packView(pack.id, false);
+      }
+      case "sticker_file_path": {
+        const s = this.sticker(args.stickerId);
+        this.openPackFiles(s.packId);
+        const path = this.stickerPath(s);
+        if (!this.files.has(path)) throw new Error(`sticker ${s.id} is Missing: ${path} is not in the pack folder`);
+        return path;
+      }
       case "sticker_image": {
         const s = this.sticker(args.stickerId);
         return this.fileOf(this.stickerPath(s)).bytes.slice().buffer;
       }
       case "thumbnail_image": {
         const p = this.pack(args.packId);
-        return this.fileOf(`${this.libraryPath}\\${p.shortName}\\${p.thumbnail}`).bytes.slice().buffer;
+        const path = this.thumbPath(p);
+        if (!path) throw new Error(`pack ${p.id} has no thumbnail`);
+        return this.fileOf(path).bytes.slice().buffer;
       }
-      case "sticker_file_path":
-        return this.stickerPath(this.sticker(args.stickerId));
-      case "check_sticker_file":
+      case "reveal_sticker": {
+        const s = this.sticker(args.stickerId);
+        const path = this.stickerPath(s);
+        if (!this.files.has(path)) throw new Error(`sticker ${s.id} is Missing: ${path} is not in the pack folder`);
         return null;
-      case "suggest_short_name":
-        return String(args.title).toLowerCase().replace(/\W+/g, "_");
+      }
+      case "reveal_thumbnail": {
+        const p = this.pack(args.packId);
+        const path = this.thumbPath(p);
+        if (!path || !this.files.has(path)) throw new Error(`the thumbnail ${path ?? ""} is missing from the pack folder`);
+        return null;
+      }
+      case "reveal_pack":
+        this.pack(args.packId);
+        return null;
+      case "drag_sticker": {
+        const s = this.sticker(args.stickerId);
+        const path = this.stickerPath(s);
+        if (!this.files.has(path)) throw new Error(`sticker ${s.id} is Missing: ${path} is not in the pack folder`);
+        this.drags.push({ kind: "sticker", id: s.id });
+        return null;
+      }
+      case "drag_thumbnail": {
+        const p = this.pack(args.packId);
+        const path = this.thumbPath(p);
+        if (!path || !this.files.has(path)) throw new Error(`the thumbnail ${path ?? ""} is missing from the pack folder`);
+        this.drags.push({ kind: "thumbnail", id: p.id });
+        return null;
+      }
+
+      // ---- clipboard (clipboard_commands.rs) ----
+      case "clipboard_set_image":
+        this.clipboardFrame = body.slice();
+        return null;
+      case "clipboard_get_image": {
+        if (!this.clipboardFrame) throw new Error("the clipboard holds no image (it is empty, or holds text or files)");
+        return this.clipboardFrame.slice().buffer;
+      }
+
       // ---- editor: files ----
       case "editor_probe_image": {
         const f = this.fileOf(args.path);
@@ -316,14 +1066,20 @@ export class Backend {
       }
       case "editor_save_image":
         return this.save(body, header("x-save-image"));
-      case "reveal_sticker":
-      case "reveal_thumbnail":
-      case "reveal_pack":
-        return null;
       default:
         if (cmd.startsWith("plugin:")) return null;
         throw new Error(`e2e fake backend: command "${cmd}" is not implemented`);
     }
+  }
+
+  /** The bundled Twemoji face's bytes, for a Custom emoji style that must really load. */
+  private bundledFontPromise: Promise<Uint8Array> | null = null;
+  private bundledFont(): Promise<Uint8Array> {
+    this.bundledFontPromise ??= (async () => {
+      const response = await fetch("/fonts/Twemoji_COLRv1.ttf");
+      return new Uint8Array(await response.arrayBuffer());
+    })();
+    return this.bundledFontPromise;
   }
 
   private rasterOf(body: Uint8Array, m: { width: number; height: number }): im.Img {
@@ -372,14 +1128,14 @@ export class Backend {
     if (t.kind === "thumbnail") {
       const p = this.pack(t.packId);
       p.thumbnail = `thumbnail.${m.format}`;
-      this.files.set(`${this.libraryPath}\\${p.shortName}\\${p.thumbnail}`, file);
+      this.files.set(join(join(this.libraryPath ?? LIB, p.shortName), p.thumbnail), file);
+      this.forgetThumbnailPresence(p.id);
       return { kind: "savedThumbnail", pack: p, bytes: size, quality };
     }
     if (t.kind === "append") {
       this.pack(t.packId);
-      const position = this.stickers.filter((s) => s.packId === t.packId).length + 1;
-      const s: Sticker = { id: this.nextId++, packId: t.packId, position, fileName: `${String(position).padStart(2, "0")}.${m.format}`, format: m.format, emojiString: m.emojiString ?? "" };
-      this.stickers.push(s);
+      const s = this.newSticker(t.packId, m.format);
+      s.emojiString = m.emojiString ?? "";
       this.files.set(this.stickerPath(s), file);
       return { kind: "saved", sticker: s, bytes: size, quality };
     }
@@ -388,6 +1144,7 @@ export class Backend {
     s.format = m.format;
     s.fileName = `${String(s.position).padStart(2, "0")}.${m.format}`;
     this.files.set(this.stickerPath(s), file);
+    this.forgetStickerPresence(s.packId, s.id);
     return { kind: "saved", sticker: s, bytes: size, quality };
   }
 }

@@ -1,18 +1,22 @@
 # End-to-end harness (SPM-89)
 
-Automates the owner's Windows checklist for the React Editor (S08-S12). The app runs in a real
+Automates the owner's Windows checklist for the React Editor (S08-S12) and for the Pack Manager and
+Settings screens (SPM-96). The app runs in a real
 Chromium (the engine family of WebView2), served by the repo's own Vite config, with the Tauri/Rust
 side replaced by an in-memory fake that lives in the page. Nothing under `src/` is changed, with one temporary exception: item 43 (Fast Refresh) edits a label in `src/views/editor/LayersPanel.tsx` on disk and puts it back (the original is parked in `node_modules/.vite-e2e/restore.json` and restored by the test's `finally`, by the exit/SIGINT/SIGTERM handlers and by the next run's startup, so an aborted run cannot leave it modified).
 
-[`CHECKLIST.md`](./CHECKLIST.md) is the map: every test name starts with its checklist item
-number(s) or, for regression tests outside the checklist, the Trekker task id, e.g.
-`[#32] Enter ends the edit ...` or `[SPM-98] ...`. The results of the last full run are in
+[`CHECKLIST.md`](./CHECKLIST.md) is the map: every test name starts with its item id, e.g.
+`[#32] Enter ends the edit ...` for the Editor's original 43 items (`[#N]`), and
+`[PL-xx]` (pack list), `[PV-xx]` (pack view), `[UL-xx]` (Upload list dialog) and `[ST-xx]` (Settings and
+first run) for the Pack Manager and Settings. Regression tests outside the checklist start with the
+Trekker task id instead, e.g. `[SPM-98] ...`. The results of the last full run are in
 `e2e-results.md`, beside the worktree directory (`spm-worktrees/e2e-results.md`).
 
 ## Run
 
 ```sh
-bun run e2e                 # everything, about 3 minutes
+bun run e2e                 # everything, about 5-6 minutes
+bun run e2e:sheet           # the screenshot sheet: one PNG per screen and dialog per theme, in tests/e2e/sheet-output/{light,dark}/ plus index.html (gitignored)
 bun test --preload ./tests/e2e/harness/preload.ts ./tests/e2e/text.e2e.ts   # one file
 bun test --preload ./tests/e2e/harness/preload.ts ./tests/e2e/*.e2e.ts -t "#32"   # one item
 ```
@@ -59,6 +63,22 @@ without it a single-file run still works (the next run kills a stale server thro
   `editor_save_image` (target, format, forced sizes for the over-the-cap flows). It records every
   call. `window.__e2e.backend` is the steering handle (queue dialog answers, hold a command to keep
   the Editor busy, make a sticker vanish after import, force encoded sizes).
+- The fake models the Rust contract (signatures, serde shapes, checks, error wording), not what the UI
+  expects; the limits come from `src/shared/limits.json`. Its steering levers (none is an IPC command):
+  `checkFailures` (a pack whose full open check fails), `lockedFolders` (a folder `delete_pack` cannot
+  remove), `failSendCopy`, `licenceFailure`, plus `addLibraryDir(path, entries, schemaOk)` (folders on the
+  fake disk that `repoint_library` validates and `create_library` refuses when non-empty) and
+  `addFontFile(path)` (a loadable font; `read_custom_emoji_font` fails on any unregistered path).
+- The fake keeps the core's **presence memo**: `open_pack` (and Refresh) re-read every file and remember
+  what each looked like, `load_pack_view` answers from that memo and reads only files it never saw, so a
+  file that vanishes shows as Missing only after an explicit check (open or Refresh). Tests drop
+  files with `dropStickerFile` / `dropThumbnailFile` and refresh to see the difference.
+- `harness/pack-manager.ts` (`Pm`, built on the Editor harness's `Ed`) is the Pack Manager's page object:
+  tabs, list rows, pack view tiles and panel, dialogs (`dialogButton`, `clickDialog`), the Upload list,
+  Settings cards, and `run(fn, arg)` to steer the fake from a test.
+- `sheet.ts` is the screenshot sheet (`bun run e2e:sheet`, not a test): it tours every screen and every
+  in-app dialog in light and dark, writes PNGs to `tests/e2e/sheet-output/{light,dark}/` and an
+  `index.html` contact sheet beside them. The owner judges it by eye (CHECKLIST "Sheet-reviewed").
 - `fake/imaging.ts` stands in for `src-tauri/src/editor/` with the same wire formats and structural
   behaviour (placement, merge, crop, cut/erase, wand flood fill, selection composition, effects, text
   rendering). It is not pixel-identical to Rust (no tiny-skia anti-aliasing, a simplified glow).

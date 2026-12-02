@@ -142,19 +142,25 @@ export interface App {
 }
 
 /** A fresh page with the app booted onto the Editor tab (the fake backend seeded). */
-export async function openApp(viewport = { width: 1280, height: 860 }): Promise<App> {
+export async function openApp(viewport = { width: 1280, height: 860 }, query = ""): Promise<App> {
   const b = await startHarness();
-  const context = await b.newContext({ viewport });
+  // The copy buttons write text to the system clipboard through the browser API:
+  // the permission makes `writeText` (and a test's read-back) work headless.
+  const context = await b.newContext({ viewport, permissions: ["clipboard-read", "clipboard-write"] });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(`console: ${m.text()}`);
   });
-  await page.goto(BASE_URL);
+  await page.goto(`${BASE_URL}${query}`);
   await page.waitForFunction(() => (window as any).__e2e !== undefined);
   await page.evaluate(() => (window as any).__e2e.ready);
-  await page.waitForSelector(`${ACTIVE_TAB}[data-view=editor]`);
+  // `library=unconfigured` boots the first-run screen, which has no nav tabs;
+  // `library=invalid` boots straight onto Settings (shell-model's startingScreen).
+  if (!query.includes("library=unconfigured")) {
+    await page.waitForSelector(query.includes("library=invalid") ? ACTIVE_TAB : `${ACTIVE_TAB}[data-view=editor]`);
+  }
   return { page, errors };
 }
 
