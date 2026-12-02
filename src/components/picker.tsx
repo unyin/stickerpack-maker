@@ -115,7 +115,7 @@ export function Picker<T>({
       <div
         hidden={!open}
         className={`absolute top-full left-0 z-30 mt-1 rounded-lg border border-input bg-popover shadow-lg ${
-          kind === "font" ? "w-[300px]" : "min-w-full"
+          kind === "font" ? "w-[300px]" : "w-full"
         }`}
         data-picker-popup={kind}
         onMouseDown={(event) => {
@@ -128,7 +128,9 @@ export function Picker<T>({
             <CommandItem
               key={keyOf(item)}
               value={keyOf(item)}
-              className="cursor-pointer data-selected:shadow-[inset_3px_0_var(--accent-ink)]"
+              // cmdk writes data-selected on EVERY item ("false" on the rest), so the
+              // highlight matches the value: one item is painted, not the whole list.
+              className="cursor-pointer data-[selected=true]:shadow-[inset_3px_0_var(--accent-ink)]"
               onSelect={() => {
                 dismiss();
                 if (value === null || itemKey(value) !== itemKey(item)) onPick(item);

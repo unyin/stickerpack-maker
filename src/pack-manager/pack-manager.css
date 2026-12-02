@@ -1074,6 +1074,26 @@ body.pm-row-dragging * {
   min-width: 0;
 }
 
+/* One pack per line, in the pre-SPM-54 option's four columns (title, Short
+   Name, count, badge; SPM-98). The item is a flex row, so the grid takes the
+   whole of it (width) and may shrink (min-width) for the title's ellipsis; an
+   app rule, not Tailwind utilities, so the option layout stays out of the
+   hand-kept @source list in src/shadcn.css. */
+.pack-combo-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.pack-combo-option .pm-target-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pm-target-title {
   font-weight: 600;
 }
