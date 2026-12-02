@@ -1,6 +1,7 @@
 # End-to-end harness (SPM-89)
 
-Automates the owner's Windows checklist for the React Editor (S08-S12). The app runs in a real
+Automates the owner's Windows checklist for the React Editor (S08-S12) and for the Pack Manager and
+Settings screens (SPM-96). The app runs in a real
 Chromium (the engine family of WebView2), served by the repo's own Vite config, with the Tauri/Rust
 side replaced by an in-memory fake that lives in the page. Nothing under `src/` is changed, with one temporary exception: item 43 (Fast Refresh) edits a label in `src/views/editor/LayersPanel.tsx` on disk and puts it back (the original is parked in `node_modules/.vite-e2e/restore.json` and restored by the test's `finally`, by the exit/SIGINT/SIGTERM handlers and by the next run's startup, so an aborted run cannot leave it modified).
 
@@ -11,7 +12,8 @@ side replaced by an in-memory fake that lives in the page. Nothing under `src/` 
 ## Run
 
 ```sh
-bun run e2e                 # everything, about 3 minutes
+bun run e2e                 # everything, about 5-6 minutes
+bun run e2e:sheet           # the screenshot sheet, into tests/e2e/sheet-output/ (gitignored)
 bun test --preload ./tests/e2e/harness/preload.ts ./tests/e2e/text.e2e.ts   # one file
 bun test --preload ./tests/e2e/harness/preload.ts ./tests/e2e/*.e2e.ts -t "#32"   # one item
 ```
