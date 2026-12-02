@@ -176,6 +176,10 @@ e2e("[#23] Emoji box: Enter commits and hands focus back, Shift+Enter adds a lin
   await e.tab("Pack Manager");
   await e.tab("Editor");
   expect(await e.page.locator("textarea.editor-emoji-input").inputValue()).toBe("😀😎");
+  // One document step, which also selects the base layer: Delete and Ctrl+Z below then have something to act on
+  await e.dragDoc([256, 256], [270, 266]);
+  await e.layerTab("Emoji");
+  expect((await e.layers())[0].selected).toBe(true);
   // Shift+Enter adds a line and does not commit/blur
   await box.click();
   await e.page.keyboard.press("End");
@@ -183,18 +187,22 @@ e2e("[#23] Emoji box: Enter commits and hands focus back, Shift+Enter adds a lin
   await e.page.keyboard.type("🎉");
   expect(await box.inputValue()).toBe("😀😎\n🎉");
   expect(await e.page.evaluate(() => document.activeElement?.tagName)).toBe("TEXTAREA");
-  // Ctrl+Z, Delete and tool letters typed in the box act on the box
-  const layersBefore = (await e.layers()).length;
+  // Ctrl+Z, Delete and tool letters typed in the box act on the box only
+  const layersBefore = await e.layers();
   const actionsBefore = await e.actions();
+  expect(actionsBefore).toEqual(["Opened image", "Move layer"]);
   await e.page.keyboard.type("rwvo");
   expect(await box.inputValue(), "the letters went into the box").toContain("rwvo");
   await e.page.keyboard.press("Home");
-  await e.page.keyboard.press("Delete"); // deletes a character of the box, not a layer
-  expect(await box.inputValue()).not.toContain("😀😎\n🎉rwvo");
+  await e.page.keyboard.press("Delete"); // deletes a character of the box, not the selected layer
+  const afterDelete = await box.inputValue();
+  expect(afterDelete.length).toBeLessThan("😀😎\n🎉rwvo".length);
   await e.page.keyboard.press("Control+z"); // the box's own undo, not the document's
   await e.settle(150);
-  expect((await e.layers()).length).toBe(layersBefore);
-  expect(await e.actions()).toEqual(actionsBefore);
+  expect(await box.inputValue(), "Ctrl+Z changed the box's own text").not.toBe(afterDelete);
+  expect(await e.layers(), "layer list untouched (the base layer still there and selected)").toEqual(layersBefore);
+  expect(await e.actions(), "Actions trail untouched").toEqual(actionsBefore);
+  expect(await e.undoEnabled()).toBe(true);
   expect(await e.tool("Move").getAttribute("aria-pressed"), "tool letters typed in the box change no tool").toBe("true");
   await e.page.keyboard.press("Escape");
   // more than 20 emoji: a warning appears, nothing blocks

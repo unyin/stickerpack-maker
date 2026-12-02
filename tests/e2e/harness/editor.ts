@@ -53,6 +53,25 @@ export class Ed {
   async activeTab(): Promise<string> {
     return (await this.page.locator("button.nav-btn.active").first().innerText()).trim();
   }
+  /**
+   * Waits until nothing is in flight: the fake backend's IPC call log has stopped growing for several polls and two
+   * animation frames have passed. Used before asserting that something did NOT happen, so the absence is read after
+   * the app has had every chance (a follow-up command, a re-render) rather than after a fixed sleep.
+   */
+  async idle(): Promise<void> {
+    await this.page.evaluate(async () => {
+      const calls = () => (window as any).__e2e.backend.calls.length as number;
+      let last = -1;
+      let stable = 0;
+      for (let i = 0; i < 100 && stable < 4; i++) {
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        await new Promise((r) => setTimeout(r, 30));
+        const n = calls();
+        stable = n === last ? stable + 1 : 0;
+        last = n;
+      }
+    });
+  }
   async settle(ms = 120): Promise<void> {
     await this.page.waitForTimeout(ms);
   }

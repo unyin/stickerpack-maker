@@ -1,11 +1,11 @@
 // Checklist item 43: Fast Refresh. The dev server (the harness's own Vite) is running with an Editor session
 // open; a label in a .tsx under src/views/editor/ is edited on disk and restored afterwards.
 import { expect } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
-import { REPO } from "./harness";
+import { applyTemporaryEdit, REPO, restorePendingEdit } from "./harness";
 
 const FILE = join(REPO, "src/views/editor/LayersPanel.tsx");
 const OLD = "Add image as layer…\n        </button>";
@@ -30,7 +30,7 @@ e2e("[#43] editing a label in src/views/editor/*.tsx hot-swaps it without a relo
     await e.page.evaluate(() => ((window as any).__reloadMarker = "still-here"));
     expect(await e.page.locator("button.editor-cell-add").innerText()).toBe("Add image as layer…");
 
-    writeFileSync(FILE, original.replace(OLD, NEW));
+    applyTemporaryEdit(FILE, (text) => text.replace(OLD, NEW));
     await e.page.waitForFunction(() => document.querySelector("button.editor-cell-add")?.textContent?.includes("(hot)"), undefined, { timeout: 20_000 });
 
     // hot-swapped: same page, same session
@@ -51,7 +51,7 @@ e2e("[#43] editing a label in src/views/editor/*.tsx hot-swaps it without a relo
     await e.btn("Redo").click();
     expect(await e.currentAction()).toBe("Move layer");
   } finally {
-    writeFileSync(FILE, original);
+    restorePendingEdit();
   }
   // restored on disk, and the page follows it back
   expect(readFileSync(FILE, "utf8")).toBe(original);

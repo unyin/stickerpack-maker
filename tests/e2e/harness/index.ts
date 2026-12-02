@@ -34,6 +34,32 @@ function killStaleServer(): void {
   rmSync(PID_FILE, { force: true });
 }
 
+/**
+ * Temporary edits of a file under src/ (item 43 only). The original text is parked in a marker file first, and
+ * restored by the test's own finally, by the exit/signal handlers and by the next run's startup, so an aborted run
+ * cannot leave a modified source file behind.
+ */
+const RESTORE_FILE = join(REPO, "node_modules/.vite-e2e/restore.json");
+
+export function restorePendingEdit(): void {
+  try {
+    const { file, original } = JSON.parse(readFileSync(RESTORE_FILE, "utf8")) as { file: string; original: string };
+    writeFileSync(file, original);
+  } catch {
+    /* nothing pending */
+  }
+  rmSync(RESTORE_FILE, { force: true });
+}
+
+/** Overwrite `file` with `edited` (derived from its current text); `undoEdit` puts it back. */
+export function applyTemporaryEdit(file: string, edit: (original: string) => string): void {
+  mkdirSync(join(REPO, "node_modules/.vite-e2e"), { recursive: true });
+  restorePendingEdit();
+  const original = readFileSync(file, "utf8");
+  writeFileSync(RESTORE_FILE, JSON.stringify({ file, original }));
+  writeFileSync(file, edit(original));
+}
+
 /** Stops the browser and the dev server. The test run's preload calls it after the last test; exit and signals call it too. */
 export async function stopHarness(): Promise<void> {
   server?.kill("SIGKILL");
@@ -45,12 +71,19 @@ export async function stopHarness(): Promise<void> {
 }
 process.on("exit", () => {
   server?.kill("SIGKILL");
+  restorePendingEdit();
 });
-for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { void stopHarness().finally(() => process.exit(1)); });
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, () => {
+    restorePendingEdit();
+    void stopHarness().finally(() => process.exit(1));
+  });
+}
 
 async function startServer(): Promise<void> {
   if (server) return;
   killStaleServer();
+  restorePendingEdit(); // an earlier run that died mid-edit
   const child = spawn(process.execPath === "" ? "node" : "node", [join(REPO, "node_modules/vite/bin/vite.js"), "--config", "tests/e2e/vite.e2e.config.ts"], {
     cwd: REPO,
     env: { ...process.env, E2E_PORT: String(PORT) },

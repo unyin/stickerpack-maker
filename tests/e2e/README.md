@@ -2,7 +2,7 @@
 
 Automates the owner's Windows checklist for the React Editor (S08-S12). The app runs in a real
 Chromium (the engine family of WebView2), served by the repo's own Vite config, with the Tauri/Rust
-side replaced by an in-memory fake that lives in the page. Nothing under `src/` is changed.
+side replaced by an in-memory fake that lives in the page. Nothing under `src/` is changed, with one temporary exception: item 43 (Fast Refresh) edits a label in `src/views/editor/LayersPanel.tsx` on disk and puts it back (the original is parked in `node_modules/.vite-e2e/restore.json` and restored by the test's `finally`, by the exit/SIGINT/SIGTERM handlers and by the next run's startup, so an aborted run cannot leave it modified).
 
 [`CHECKLIST.md`](./CHECKLIST.md) is the map: every test name starts with its item number(s), e.g.
 `[#32] Enter ends the edit ...`. The results of the last full run are in

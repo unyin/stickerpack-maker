@@ -192,7 +192,7 @@ e2e("[#4] mid-drag Erase / Warp / Wand across an app-tab round trip: session, un
   await midGestureRoundTrip(e, [200, 200], [210, 212]);
   expect((await e.actions()).slice(0, trailBefore.length)).toEqual(trailBefore);
   await e.page.mouse.up();
-  await e.settle(300);
+  await e.idle();
   expect(await e.say()).toBe("");
   expect(await e.tool("Wand").getAttribute("aria-pressed")).toBe("true");
 });
@@ -200,7 +200,7 @@ e2e("[#4] mid-drag Erase / Warp / Wand across an app-tab round trip: session, un
 // OBSERVED: a stroke begun before the tab switch is dropped by the rebuilt stage:
 // after the round trip strokeInProgress() is false and the release commits nothing
 // (no Erase / Warp row, no message). S08's exit criterion says "no stroke cancelled by cleanup".
-e2eKnownBug("[#4b] a mid-drag Erase and Warp stroke survives the app-tab round trip and commits on release", "stroke is silently dropped by the stage rebuild", async (e) => {
+e2eKnownBug("[#4b] a mid-drag Erase and Warp stroke survives the app-tab round trip and commits on release", "stroke is silently dropped by the stage rebuild", /(Erase|Warp) committed/, async (e) => {
   await e.openImage(FIX.photo);
   await e.toolTab("Paint");
   for (const tool of ["Erase", "Warp"]) {
@@ -256,9 +256,10 @@ e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S other
 
   // Ctrl+X: with nothing selected it says why; with a rectangle on one image layer it cuts.
   await e.page.keyboard.press("Escape");
+  expect((await e.layers()).filter((l) => l.selected), "nothing selected").toHaveLength(0);
   await e.page.keyboard.press("Control+x");
   await e.settle(150);
-  expect(await e.say()).not.toBe("");
+  expect(await e.say()).toBe("Select the one image layer to cut from.");
   await e.page.keyboard.press("Escape");
   await e.toolTab("Select");
   await e.page.locator(".editor-layers-list li").first().click(); // two image layers now: say which to cut from
@@ -291,6 +292,8 @@ e2e("[#7] Esc cascade, innermost first: region, then the effect preview, then th
   expect(await e.tool("Outline").getAttribute("aria-pressed")).toBe("true");
   await e.page.keyboard.press("Escape");
   expect(await e.tool("Outline").getAttribute("aria-pressed")).toBe("false");
+  // the code treats an Esc that would deselect as the discard: the same press drops the selection too
+  expect((await e.layers())[0].selected, "the discarding Esc is also the deselecting Esc").toBe(false);
   await e.toolTab("Select");
   expect(await e.tool("Move").getAttribute("aria-pressed")).toBe("true");
   expect((await e.actions()).length, "nothing was applied").toBe(1);

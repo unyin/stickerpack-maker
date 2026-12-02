@@ -126,10 +126,16 @@ e2e("[#12] the side-length field: Resize follows the typed value and the typed t
   const doc = await e.sessionDoc();
   expect(Math.max(doc.layers[0].transform.scaleX * doc.layers[0].w, doc.layers[0].transform.scaleY * doc.layers[0].h)).toBeCloseTo(150, 0);
   // a click on Resize takes the field's current text, not a stale one
+  const rowsBefore = (await e.actions()).length;
   await input.fill("100");
   await resize.click();
   await e.settle(300);
   expect(await input.inputValue()).toBe("100");
+  const rows = await e.actions();
+  expect(rows).toHaveLength(rowsBefore + 1);
+  expect(rows.at(-1)).toBe("Free resize");
+  const after = (await e.sessionDoc()).layers[0];
+  expect(Math.max(after.transform.scaleX * after.w, after.transform.scaleY * after.h)).toBeCloseTo(100, 0);
 });
 
 /** Read a slider row of the visible settings block: slider value and its text field. */
@@ -187,6 +193,8 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   await e.page.mouse.wheel(0, 100);
   await e.settle(150);
   expect(await range.inputValue()).toBe("98"); // up at the max is a no-op, two steps down
+  expect(await field.inputValue()).toBe("98");
+  expect(await lastWidth(), "the preview follows the wheel").toBe(98);
   // drag the slider thumb to its middle
   const box = (await range.boundingBox())!;
   await e.page.mouse.move(box.x + box.width * 0.99, box.y + box.height / 2);
@@ -240,6 +248,7 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   expect(await brushNow(), "not committed per keystroke").toBe(before);
   await brush.press("Enter");
   expect(await brushNow()).toBe(77);
+  expect(await brush.inputValue()).toBe("77");
   await brush.fill("9999");
   await brush.press("Enter");
   expect(await brushNow(), "invalid size refused").toBe(77);
@@ -248,6 +257,7 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   await brush.fill("12");
   await e.page.locator(".editor-tool-section:not([hidden]) .editor-tool-section-title").click(); // blur commits
   expect(await brushNow()).toBe(12);
+  expect(await brush.inputValue()).toBe("12");
   await e.toolTab("Select");
   const tol = e.field("Tolerance");
   const tolNow = () => e.page.evaluate(() => (globalThis as any).__spmController.tolerance);
@@ -261,6 +271,13 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   await tol.press("Enter");
   expect(await tolNow()).toBe(44);
   expect(await tol.inputValue()).toBe("44");
+  // leaving the field commits too
+  await tol.fill("55");
+  expect(await tolNow()).toBe(44);
+  await e.page.locator(".editor-tool-section:not([hidden]) .editor-tool-section-title").click();
+  await e.settle(100);
+  expect(await tolNow()).toBe(55);
+  expect(await tol.inputValue()).toBe("55");
 });
 
 e2e("[#14] Apply / Cancel on a raster layer and a text layer: Outline keeps text as text, Glow bakes it to an image", async (e) => {
@@ -309,8 +326,13 @@ e2e("[#14] Apply / Cancel on a raster layer and a text layer: Outline keeps text
 
 e2e("[#15] switching tools (buttons, hotkeys, T) shows the right left-panel category", async (e) => {
   await e.openImage(FIX.photo);
-  // buttons: each tool's own category stays/comes up
+  // buttons: start every time from a DIFFERENT category tab than the tool's own, click that tab, then the tool.
+  // (A tool button is only visible on its own category, so the button itself cannot be what surfaces it;
+  // what is checked is that picking the tool leaves that category showing and the tool pressed.)
+  const tabs = ["Select", "Paint", "Effects", "Text"] as const;
   for (const [tool, tab] of Object.entries(TOOL_TAB_OF)) {
+    const from = tabs.find((t) => t !== tab && t !== (tool === "Move" ? "Select" : ""))!;
+    await e.toolTab(from);
     await e.toolTab(tab as any);
     await e.tool(tool).click();
     expect(await e.activeToolTab(), `${tool} button`).toBe(tab);
@@ -332,14 +354,14 @@ e2e("[#15] switching tools (buttons, hotkeys, T) shows the right left-panel cate
   await e.toolTab("Paint");
   await e.pressKey("t");
   expect(await e.activeToolTab()).toBe("Text");
-  // the hotkey is the ONE Move path that surfaces Select; the Move button does not
+  // the hotkey is the ONE Move path that surfaces Select; the Move button does not surface it:
+  // with Erase active (Paint showing) a key 'v' lands on Select, while clicking Move needs Select showing already,
+  // so the Move button cannot change the shown category by construction (see the loop above).
   await e.toolTab("Paint");
   await e.tool("Erase").click();
-  await e.toolTab("Select");
-  await e.tool("Move").click();
-  await e.toolTab("Paint");
-  await e.tool("Erase").click();
-  expect(await e.activeToolTab()).toBe("Paint");
+  await e.pressKey("v");
+  expect(await e.activeToolTab(), "V surfaces Select").toBe("Select");
+  expect(await e.tool("Move").getAttribute("aria-pressed")).toBe("true");
 });
 
 e2e("[#16] an app-tab round trip keeps the left-panel category, a half-typed side length and the Long/Short choice", async (e) => {

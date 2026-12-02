@@ -55,10 +55,19 @@ e2e("[#8c] a drop is refused while a dialog is open: no outline, no open, no sec
   await drag(e, "over");
   expect(await e.page.locator(".editor-canvas.drop-target").count(), "no outline under a dialog").toBe(0);
   await drag(e, "drop", [FIX.small]);
+  await e.idle();
   expect(await e.page.locator("dialog[open]").count()).toBe(1);
   expect(await e.page.locator("dialog[open] h2").innerText()).toBe("Save sticker");
   expect(await importCalls(e)).toBe(before);
   expect((await e.layers()).length).toBe(1);
+  // positive follow-up: with the dialog closed the same drop is handled (the listener is alive), and the refused
+  // drop did not leave anything queued behind it
+  await e.page.locator("dialog[open] button:has-text('Cancel')").click();
+  await drag(e, "drop", [FIX.small]);
+  await e.page.waitForSelector("dialog[open] h2:has-text('Dropped image')");
+  await e.idle();
+  expect(await e.page.locator("dialog[open]").count()).toBe(1);
+  expect(await importCalls(e)).toBe(before);
 });
 
 e2e("[#8d] after several app-tab switches a drop opens the file once, not several times", async (e) => {
@@ -71,7 +80,7 @@ e2e("[#8d] after several app-tab switches a drop opens the file once, not severa
   await drag(e, "enter");
   await drag(e, "drop", [FIX.photo]);
   await e.page.waitForSelector(".editor-layers-list li");
-  await e.settle(600);
+  await e.idle();
   expect(await importCalls(e)).toBe(1);
   expect((await e.calls()).filter((c) => c === "editor_probe_image").length).toBe(1);
   expect((await e.layers()).length).toBe(1);
@@ -82,7 +91,9 @@ e2e("[#8d] after several app-tab switches a drop opens the file once, not severa
   }
   await drag(e, "drop", [FIX.small]);
   await e.page.waitForSelector("dialog[open]");
-  await e.settle(400);
+  await e.idle();
   expect(await e.page.locator("dialog[open]").count()).toBe(1);
   await e.page.locator("dialog[open] button:has-text('Cancel')").click();
+  await e.idle();
+  expect(await e.page.locator("dialog[open]").count(), "Cancel leaves no second dialog queued").toBe(0);
 });

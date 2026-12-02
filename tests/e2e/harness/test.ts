@@ -34,22 +34,34 @@ export function e2e(name: string, body: (e: Ed) => Promise<void>, o: Opts = {}):
   );
 }
 
-/** Known app bug: the test stays in the suite and is expected to fail; it turns into a failure of the suite when the bug is fixed (so the note gets removed). */
-export function e2eKnownBug(name: string, bug: string, body: (e: Ed) => Promise<void>, o: Opts = {}): void {
+/**
+ * Known app bug: the test stays in the suite and passes only while the bug reproduces. "Reproduces" means an
+ * expect() failure whose message matches `expected` (give the assertion a message that names the symptom);
+ * any other error (a timeout, a missing selector, a harness fault) is rethrown, and so is a page error.
+ * Once the bug is fixed the test fails and says so.
+ */
+export function e2eKnownBug(name: string, bug: string, expected: RegExp, body: (e: Ed) => Promise<void>, o: Opts = {}): void {
   test(
     `${name} [KNOWN BUG: ${bug}]`,
     async () => {
       const app = await openApp(o.viewport);
       const e = new Ed(app);
-      let failed = false;
       try {
-        await body(e);
-      } catch {
-        failed = true;
+        let failure: unknown = null;
+        try {
+          await body(e);
+        } catch (err) {
+          failure = err;
+        }
+        const errs = app.errors.filter((m) => !/Failed to load resource/.test(m));
+        if (errs.length) throw new Error(`page errors during the test:\n${errs.join("\n")}`);
+        if (failure === null) throw new Error(`known bug no longer reproduces: ${bug}; make this a normal e2e test`);
+        const message = failure instanceof Error ? failure.message : String(failure);
+        const isExpect = failure instanceof Error && /expect|toBe|toEqual|Expected/i.test(`${failure.name} ${message}`) && !/Timeout|waiting for/i.test(message);
+        if (!isExpect || !expected.test(message)) throw failure;
       } finally {
         await closeApp(app);
       }
-      if (!failed) throw new Error(`known bug no longer reproduces: ${bug}; make this a normal e2e test`);
     },
     o.timeout ?? 90_000,
   );

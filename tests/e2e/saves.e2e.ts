@@ -6,18 +6,17 @@ import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
 
 const lastSave = (e: Ed) => e.backend((b) => b.lastSave);
-const forceSizes = (e: Ed, sizes: { png?: number[]; webp?: number[] }) => e.backend((b) => void (b.forcedSizes = JSON.parse(JSON.stringify((globalThis as any).__sizes))), ).catch(() => {});
 const setSizes = (e: Ed, sizes: { png?: number[]; webp?: number[] }) =>
   e.page.evaluate((s) => void ((window as any).__e2e.backend.forcedSizes = s), sizes);
 
 e2e("[#37a] save as a new sticker: the pack picker, the format default, the neutral note and its link", async (e) => {
   await e.openImage(FIX.square);
   await e.openSave();
-  expect(await e.saveDialog.locator("button:has-text('Save')").first().isDisabled() || (await e.saveDialog.locator("li.pack-combo-option").count()) > 0).toBe(true);
   expect(await e.checkedFormat(), "PNG by default").toBe("png");
-  // no pack chosen: Save is blocked and says why
+  // no pack chosen yet: Save is blocked and says why
   const save = e.saveDialog.locator("button.primary");
-  if (await save.isDisabled()) expect(await save.getAttribute("title")).toBe("Choose a pack to save into");
+  expect(await save.isDisabled()).toBe(true);
+  expect(await save.getAttribute("title")).toBe("Choose a pack to save into");
   expect(await e.saveDialog.innerText()).toContain("The sticker goes to the end of the pack, without emoji.");
   await e.pickPack("Cats");
   expect(await save.isEnabled()).toBe(true);
@@ -143,9 +142,6 @@ e2e("[#38b] even WEBP too large: the give-up question; Maybe I can fix it return
   await setSizes(e, { png: [600 * 1024], webp: [700 * 1024] });
   for (const choice of ["Maybe I can fix it", "Nah fuck it"]) {
     if ((await e.layers()).length === 0 && (await e.page.locator(".editor-empty:not([hidden])").count()) === 1) await e.openImage(FIX.square);
-    if (choice === "Nah fuck it") {
-      // second pass needs a fresh session after the first one stays open
-    }
     await e.dragDoc([256, 256], [262, 258]); // a change, so "unsaved" means something
     await e.openSave();
     await e.pickPack("Cats");
