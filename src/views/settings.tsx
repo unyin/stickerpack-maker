@@ -27,6 +27,8 @@ import {
   THEME_CHOICES,
 } from "../theme";
 import { useMessage } from "../react/use-message";
+import { Button } from "../components/ui/button";
+import { NativeSelect } from "../components/ui/native-select";
 
 /**
  * Settings: show the Library path, re-point at another intact Library, or
@@ -104,12 +106,12 @@ function LibraryCard({ state, onChanged }: { state: AppState; onChanged: () => v
       <code className="path">{state.libraryPath ?? "Not configured"}</code>
       <p className="muted">{`Status: ${statusText}`}</p>
       <div className="actions">
-        <button className="secondary" onClick={() => void repoint()}>
+        <Button variant="outline" onClick={() => void repoint()}>
           Re-point to another Library…
-        </button>
-        <button className="secondary" onClick={() => void createFresh()}>
+        </Button>
+        <Button variant="outline" onClick={() => void createFresh()}>
           Create fresh Library…
-        </button>
+        </Button>
       </div>
       <p className="message" role="alert">{message.text}</p>
       <p className="muted">
@@ -126,8 +128,7 @@ function AppearanceCard() {
   return (
     <div className="card">
       <label className="field-label">Appearance</label>
-      <select
-        className="theme-select"
+      <NativeSelect
         value={theme}
         onChange={(event) => {
           const next = parseThemePreference(event.target.value);
@@ -140,7 +141,7 @@ function AppearanceCard() {
             {label}
           </option>
         ))}
-      </select>
+      </NativeSelect>
       <p className="muted">
         The app follows your system dark/light setting by default. Choose Light or Dark to override it on this machine.
       </p>
@@ -218,8 +219,7 @@ function EmojiCard() {
   return (
     <div className="card">
       <label className="field-label">Emoji font</label>
-      <select
-        className="emoji-style-select"
+      <NativeSelect
         aria-label="Emoji font"
         value={pending ?? preference}
         onChange={(event) => choose(parseEmojiStyle(event.target.value))}
@@ -229,7 +229,7 @@ function EmojiCard() {
             {label}
           </option>
         ))}
-      </select>
+      </NativeSelect>
       {/* The choice, the custom file row, the problem and any message all
           sit under the select: eye order is use-case order. */}
       <p className="muted" hidden={preference !== "custom"}>
@@ -238,9 +238,9 @@ function EmojiCard() {
       </p>
       {/* "Custom font file…" only fires onchange when the value CHANGES, so an
           active Custom needs its own route to a different file. */}
-      <button className="secondary" type="button" hidden={preference !== "custom"} onClick={repick}>
+      <Button variant="outline" type="button" hidden={preference !== "custom"} onClick={repick}>
         Choose another file…
-      </button>
+      </Button>
       <p className="message" role="alert" hidden={problem === null}>{problem ?? ""}</p>
       <p className="message" role="alert">{styleMessage.text}</p>
       <p className="muted">
@@ -273,13 +273,13 @@ function CreditsCard() {
         The fonts' full licence texts ship with the app beside the bundled font files.
       </p>
       {/* SPM-29: every shipped component's licence text, one file beside the exe. */}
-      <button
-        className="secondary"
+      <Button
+        variant="outline"
         type="button"
         onClick={() => void licencesMessage.run(openLicenceTexts)}
       >
         Open licence texts
-      </button>
+      </Button>
       <p className="message" role="alert">{licencesMessage.text}</p>
     </div>
   );

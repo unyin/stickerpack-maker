@@ -93,7 +93,7 @@ export class PackListStore {
         Fragment,
         null,
         createElement("p", null, packDeleteMessage(pack.title, pack.status, pack.stickerCount)),
-        ...(live ? [createElement("p", { className: "pm-warning-text" }, "This does not delete the pack on Telegram.")] : []),
+        ...(live ? [createElement("p", { className: "pm-warning-text tone-warning tone-text" }, "This does not delete the pack on Telegram.")] : []),
       ),
       { actionLabel: live ? "Delete locally" : "Delete pack", keepLabel: "Cancel", danger: true },
     );

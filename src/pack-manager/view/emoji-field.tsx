@@ -2,6 +2,7 @@
 // (SPEC §5): measuring an emoji glyph, the save-on-change / Enter-ends-the-edit
 // wiring, and the copy button with its feedback.
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../../components/ui/button";
 import { Icon } from "../../react/Icon";
 import { Tip } from "../../components/Tip";
 import { useMounted } from "../../react/use-mounted";
@@ -95,8 +96,9 @@ export function CopyButton({ getText, label }: { getText: () => string; label: s
   return (
     <>
       <Tip text={flash === null ? COPY_TITLE : flash.text}>
-        <button
-          className={flash === null ? "secondary pm-copy" : `secondary pm-copy ${flash.ok ? "tone-success" : "tone-danger"}`}
+        <Button
+          variant={flash === null ? "outline" : flash.ok ? "success" : "destructive"}
+          className="pm-copy"
           type="button"
           aria-label={label}
           onClick={() => {
@@ -107,7 +109,7 @@ export function CopyButton({ getText, label }: { getText: () => string; label: s
           }}
         >
           <Icon name={flash !== null && flash.ok ? "check" : "copy"} />
-        </button>
+        </Button>
       </Tip>
       <span className="sr-only" role="status">
         {flash === null ? null : flash.text}
