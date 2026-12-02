@@ -386,11 +386,8 @@ body.pm-row-dragging * {
    wrap puts Short Name and the status row below it, so nothing is ever
    clipped. `field-sizing` is Chromium/WebView2's; WebView2 is the only engine
    the app ships in. The paddings + the 26px line keep the input's 38px
-   single-row height while a Title fits (owner, 2026-12-02, SPM-94). Measured
-   in the e2e harness at the 1100px window floor: 64 worst-case "W" glyphs need
-   1271px at 18px/600 against 1038px of room on the Title's own line, so the
-   field becomes two rows there; the harness's DejaVu Sans is wider than
-   Windows' Segoe UI, so the rule is conservative (measurements in SPEC §5). */
+   single-row height while a Title fits (owner, 2026-12-02, SPM-94). The
+   measurements at the 1100px window floor are in SPEC §5. */
 .pm-title-input {
   font-size: 18px;
   font-weight: 600;
@@ -410,15 +407,6 @@ body.pm-row-dragging * {
   align-items: center;
   gap: 8px;
   min-height: 38px;
-}
-
-/* Tighter side padding (12px, not the app-wide 18px) on exactly the two header
-   buttons after the Short Name: the status button and Upload…, so the header
-   fits one line at the 1100px window floor (owner decision 2026-11-25). The
-   app-wide button padding is untouched. */
-.pm-header-btn {
-  padding-left: 12px;
-  padding-right: 12px;
 }
 
 /* A label that keeps the width of the longer of two (dialogs.tsx ReservedLabel):

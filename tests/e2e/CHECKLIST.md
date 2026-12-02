@@ -11,7 +11,7 @@ platform** as `O-NN` lines, while the item itself stays in **Automated** where i
 
 ## The id scheme
 
-Every e2e test's name starts with its checklist id, so a failure names the item it covers. The suite is
+Every e2e test's name starts with its checklist id, so a failure names the item it covers. The one exception is a regression test outside the checklist, which starts with its Trekker task id (`[SPM-NN]`) instead; those are listed under **Regression tests** below. The suite is
 `bun run e2e`; one file is `bun test --preload ./tests/e2e/harness/preload.ts ./tests/e2e/<file>`.
 
 | Prefix | Area | File | Ids |
@@ -21,6 +21,7 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 | `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-16` |
 | `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-11` |
 | `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
+| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts` | `SPM-94`, `SPM-98` |
 
 The three buckets are: **Automated** (a running test asserts it), **Sheet-reviewed** (judged by looking at
 `bun run e2e:sheet`), and **Owner-only on the real platform** (a Windows/WebView2/Rust fact no headless
@@ -142,6 +143,21 @@ the Windows system menu.
 - [ST-11] Library path: Create fresh Library… on a folder that already holds files is refused with the core's "is not empty" message and the old path stays.
 - [ST-09] An unusable Library boots on Settings with the shell's banner and the card's "Not usable: …" status.
 - [ST-10] First run: the default Library path is suggested, another folder can be chosen, and creating it lands on the Editor.
+
+### Regression tests outside the checklist (`SPM-…`)
+
+`title-wrap.e2e.ts` (SPM-94, the Pack view Title field; SPEC §5 carries the numbers):
+
+- [SPM-94] A 64-character Title shows whole at the 1100x600 floor: the field wraps and the header row keeps Short Name and the status buttons.
+- [SPM-94] A Title that fits keeps the header on one line at the 1100x600 floor (the field is one 38px row and the other header controls sit on its line).
+
+`picker.e2e.ts` (SPM-98, the shared Picker's arrow-key navigation and highlight):
+
+- [SPM-98] The save dialog's pack picker: ArrowDown/ArrowUp/Home/End and PageDown/PageUp move the single highlight.
+- [SPM-98] The pack picker keeps one highlight: hovering then ArrowDown moves that same highlight.
+- [SPM-98] Enter picks the highlighted pack: the field shows its Title, the list closes, Save enables.
+- [SPM-98] One line per pack in the four old columns, a long Title ellipsizes, the list is the field's width.
+- [SPM-98] The font picker (the same Picker): arrow keys move its one highlight, its entries are one line.
 
 ---
 

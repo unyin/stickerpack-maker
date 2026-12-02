@@ -851,7 +851,6 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
           >
             <Button
               variant="outline"
-              className="pm-header-btn"
               type="button"
               disabled={store.busy}
               onClick={() => store.toggleStatus()}
@@ -862,7 +861,6 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
           <Tip text={uploadBlocker ?? (ready ? UPLOAD_READY_TITLE : UPLOAD_LIST_TITLE)}>
             <Button
               variant={ready ? "success" : "outline"}
-              className="pm-header-btn"
               type="button"
               disabled={uploadDisabled}
               onClick={() => store.openUpload()}

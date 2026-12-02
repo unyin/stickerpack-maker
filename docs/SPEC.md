@@ -83,8 +83,11 @@ dragged straight out of the app or from the explorer.
     native colour input). Measured at a 1100px window on the 36px tree (SPM-95): the row's
     natural width stays 1060px with no overflow, one control height (36px) tall, and 31.9px
     of slack in its flexible spacer (41.9px before the whole-pixel rounding, 51.9px at SPM-56's
-    32px controls, 67.9px at the 37px buttons before it). The Pack view header also keeps its one line at 36px (re-measured on
-    this tree at the 1100px floor: 60px tall, no overflow, its 38px field pin unchanged).
+    32px controls, 67.9px at the 37px buttons before it). The Pack view header's one line at 36px was
+    measured on the SPM-95 branch, before the Title became a Textarea (SPM-94): 60px tall, no overflow,
+    its 38px field pin unchanged. On the combined tree it is guarded by `[SPM-94] a Title that fits keeps the header on one
+    line at the 1100x600 floor` in `title-wrap.e2e.ts`, which pins the field to 37.5-38.5px and checks that
+    the other header controls sit on its line; the 60px total height is not asserted anywhere.
   - **App colours in shadcn's variables**, on `:root`, as `var()` onto the app's tokens, so
     the dark theme follows without a second set. `--background` is `--bg`; `--card` and
     `--popover` are `--panel`; `--foreground` is `--text`; `--primary` is `--accent` with
@@ -571,8 +574,8 @@ every sticker in order with its emoji, to copy from. All of it is owner decision
   to Draft"), so toggling the status never moves Upload…; the width is reserved by
   laying the other label invisibly over the shown one, not by a pixel value, so it holds in
   whatever font Windows draws. The header stays on one line at the 1100px window minimum
-  (owner decisions 2026-11-25). Those two buttons, and no other, take 12px of side padding
-  instead of the app-wide 18px, to make that fit.
+  (owner decisions 2026-11-25). The status button and Upload… use the default Button side
+  padding (11px, §2), with no override.
   A Title too long for that line is never clipped, it makes the header wrap: the field is a
   one-row textarea that sizes to its own text (`field-sizing: content`, max-width 100%, and
   the 260px minimum it always had; an input cannot wrap, it only scrolls its text out of

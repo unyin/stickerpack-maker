@@ -6,7 +6,7 @@ Chromium (the engine family of WebView2), served by the repo's own Vite config, 
 side replaced by an in-memory fake that lives in the page. Nothing under `src/` is changed, with one temporary exception: item 43 (Fast Refresh) edits a label in `src/views/editor/LayersPanel.tsx` on disk and puts it back (the original is parked in `node_modules/.vite-e2e/restore.json` and restored by the test's `finally`, by the exit/SIGINT/SIGTERM handlers and by the next run's startup, so an aborted run cannot leave it modified).
 
 [`CHECKLIST.md`](./CHECKLIST.md) is the map: every test name starts with its item id, e.g.
-`[#32] Enter ends the edit ...` for the Editor's original 43 items (`[#N]`), and
+`[#32] Enter ends the edit ...` for the Editor's items 1–45 (`[#N]`), and
 `[PL-xx]` (pack list), `[PV-xx]` (pack view), `[UL-xx]` (Upload list dialog) and `[ST-xx]` (Settings and
 first run) for the Pack Manager and Settings. Regression tests outside the checklist start with the
 Trekker task id instead, e.g. `[SPM-98] ...`. The results of the last full run are in
