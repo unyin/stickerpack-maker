@@ -69,14 +69,16 @@ beforeEach(() => {
 });
 
 test("renders today's DOM order: toolbar, message, empty state, workspace(tools, canvas, right panel), status strip", () => {
-  const html = renderToStaticMarkup(<EditorApp />);
+  // Disabled controls carry the inert tooltip trigger's id/marker (stable tree); the order is what is asserted.
+  const strip = (markup: string): string => markup.replace(/ id="base-ui-[^"]*"| data-base-ui-tooltip-trigger=""/g, "");
+  const html = strip(renderToStaticMarkup(<EditorApp />));
   // The toolbar, tools panel and status strip are React's own markup now (S09); the right panel's markup is RightPanel's (S10).
   const landmarks = [
     '<section class="view editor"><div class="editor-toolbar" hidden="">',
     '<p class="message editor-message" role="alert"></p>',
     '<div class="editor-empty">',
     '<div class="editor-workspace" hidden=""><aside class="editor-tools" aria-label="Tools" hidden="">',
-    `</aside>${""}<div class="editor-canvas"></div>${RIGHT_PANEL}</div>`,
+    `</aside>${""}<div class="editor-canvas"></div>${strip(RIGHT_PANEL)}</div>`,
     '<div class="editor-status" hidden="">',
   ];
   let at = 0;

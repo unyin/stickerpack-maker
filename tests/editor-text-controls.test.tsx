@@ -49,7 +49,8 @@ test("the controls keep the el() build's classes, order, names and tooltips", ()
 
 test("while the fonts are loading or missing every control says why, name stem kept", () => {
   controller.fonts = null;
-  const html = markup();
+  // The inert trigger's id/marker ride the disabled controls too (stable tree); the contract is the rest.
+  const html = markup().replace(/ id="base-ui-[^"]*"| data-base-ui-tooltip-trigger=""/g, "");
   // Disabled: the reason is the native title, the styled tooltip's fallback (SPEC §2).
   expect(html).toContain(
     '<button class="secondary" disabled="" title="Add text — Looking for the installed fonts…" data-tooltip="Add text — Looking for the installed fonts…">Add text</button>',

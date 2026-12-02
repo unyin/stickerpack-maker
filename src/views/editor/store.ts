@@ -3,7 +3,7 @@
 // #4): the version number is the snapshot, and the controller's fields are
 // read directly when the component renders. It also holds the number fields'
 // commit helpers (useNativeChange, enteredOf).
-import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { editorController as controller } from "../../editor/app/editor-controller";
 
 // Bound once at module level: useSyncExternalStore needs a stable subscribe.
@@ -33,14 +33,18 @@ export function enteredOf(text: string): number {
 /**
  * A number or colour field's commit is the native `change` event (Enter or
  * leaving the field), which React's `onChange` is not (that fires on every
- * keystroke): the listener is attached to the element itself, once.
+ * keystroke): the listener is attached to the element itself, and re-attached whenever the element behind the ref changes.
  */
 export function useNativeChange(ref: RefObject<HTMLInputElement | null>, handler: (input: HTMLInputElement) => void): void {
+  const latest = useRef(handler);
+  latest.current = handler;
+  // No dependency list: runs after every render and re-attaches only when the
+  // element behind the ref changed (a remount), so the listener follows it.
   useLayoutEffect(() => {
-    const input = ref.current!;
-    const listener = (): void => handler(input);
+    const input = ref.current;
+    if (input === null) return;
+    const listener = (): void => latest.current(input);
     input.addEventListener("change", listener);
     return () => input.removeEventListener("change", listener);
-    // handlers only read the controller (and refs), so the first closure is the only one needed
-  }, []);
+  });
 }

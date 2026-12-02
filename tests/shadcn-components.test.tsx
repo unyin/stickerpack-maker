@@ -61,7 +61,9 @@ test("a disabled tip keeps the blocker reason as the native title, because a dis
   );
   expect(html).toContain('title="The pack has no stickers yet"');
   expect(html).toContain('data-tooltip="The pack has no stickers yet"');
-  expect(html).not.toContain("data-base-ui-tooltip-trigger");
+  // The tooltip trigger stays on the control (inert: the root is disabled), so the
+  // tree is identical to the enabled one and a busy toggle never remounts it.
+  expect(html).toContain('data-base-ui-tooltip-trigger=""');
 });
 
 test("a tip with no text leaves its control exactly as it was", () => {

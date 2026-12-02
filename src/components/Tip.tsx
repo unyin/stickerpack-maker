@@ -42,15 +42,24 @@ interface TipTarget {
 /** The app's tooltip around one control. */
 export function Tip({ text, children }: TipProps) {
   if (text === undefined || text === "") return children;
-  if (children.props.disabled === true) {
-    // cloneElement keeps the child's own props and handlers; only the title
-    // is added, so a disabled control behaves exactly as it did.
-    return cloneElement(children, { title: text, "data-tooltip": text });
-  }
+  // One tree for both cases, so a disabled toggle never remounts the control
+  // (an input would lose its listeners and its typed text): the Tooltip root
+  // stays, `disabled` only suppresses the popup, and the native title rides
+  // the child while it is disabled. cloneElement keeps the child's own props.
+  const disabled = children.props.disabled === true;
+  const target = cloneElement(children, disabled ? { title: text, "data-tooltip": text } : {});
   return (
-    <Tooltip>
-      <TooltipPrimitive.Trigger render={children} data-tooltip={text} />
-      <TooltipContent>{text}</TooltipContent>
+    <Tooltip
+      disabled={disabled}
+      // Open on hover only: a focused text field must not keep a popup up over
+      // its neighbours, and the popup itself never takes the pointer.
+      disableHoverablePopup
+      onOpenChange={(_open, details) => {
+        if (details.reason === "trigger-focus" || details.reason === "trigger-press") details.cancel();
+      }}
+    >
+      <TooltipPrimitive.Trigger render={target} data-tooltip={text} />
+      <TooltipContent className="pointer-events-none">{text}</TooltipContent>
     </Tooltip>
   );
 }
