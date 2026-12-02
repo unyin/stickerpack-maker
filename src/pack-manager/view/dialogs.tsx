@@ -533,7 +533,7 @@ export interface PackPickerHandle {
 /** One pack in the picker's list: title, Short Name, sticker count and badge, in the old option's four columns. */
 function PackOption({ pack }: { pack: PackSummary }) {
   return (
-    <span className="grid w-full grid-cols-[1fr_auto_auto_auto] items-center gap-2.5">
+    <span className="pack-combo-option">
       <span className="pm-target-title">{pack.title}</span>
       <span className="muted pm-mono">{pack.shortName}</span>
       <span className="muted">{stickerCountText(pack.stickerCount)}</span>

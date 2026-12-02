@@ -3,11 +3,15 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // SPM-53: the app's colours mapped into shadcn's variables (src/shadcn.css)
-// are measured, light and dark. Every pair below must reach 3:1 (WCAG 1.4.11
-// for control boundaries and focus rings; the text pairs clear it too).
+// are measured, light and dark. Every asserted pair below must reach 3:1 (WCAG
+// 1.4.11 for focus rings; the text pairs clear it too).
 // --border is the exception: it draws decorative separators and frames only
 // (the backdrop separates dialogs), exactly as before shadcn; it is reported
 // in the table but not asserted.
+// Owner revision 2026-12-02 (SPM-99): control boundaries are exempt from 3:1
+// too. --input follows --border (the pre-SPM-53 frame colour) and is reported
+// but not asserted; text pairs, focus rings and the state cues (accent-ink and
+// tone boundaries) still are.
 
 type Vars = Map<string, string>;
 
@@ -97,8 +101,8 @@ const PAIRS: ReadonlyArray<readonly [string, string, string, boolean]> = [
   ["warning (text) / warn-bg", "--warning", "--warn-bg", true],
   ["warning (text) / background", "--warning", "--background", true],
   ["warning (text) / card", "--warning", "--card", true],
-  ["input (boundary) / background", "--input", "--background", true],
-  ["input (boundary) / card", "--input", "--card", true],
+  ["input (boundary, exempt) / background", "--input", "--background", false],
+  ["input (boundary, exempt) / card", "--input", "--card", false],
   ["primary border (accent-ink) / background", "--accent-ink", "--background", true],
   ["primary border (accent-ink) / card", "--accent-ink", "--card", true],
   ["destructive border / background", "--danger-border", "--background", true],

@@ -98,10 +98,12 @@ dragged straight out of the app or from the explorer.
     **Close** is the Button `destructive` variant, its message line carries
     `tone-danger tone-text`, and so do the status strip's off readout and a blocked effect
     target.
-  - **Measured boundaries** (the faithful mapping fails 3:1, owner decisions 2026-12-01):
-    `--input` is `#7d8f9f` light and `#5d7184` dark; the default button's border is
-    `--accent-ink`, the destructive button's `--danger-border`, the outline button's
-    `--input`. Inactive tab text is `text-muted-foreground` (muted-foreground / card in the
+  - **Boundary values** (the faithful mapping fails 3:1, owner decisions 2026-12-01;
+    revised 2026-12-02): `--input` is the app's `--border` (what `button.secondary` and the
+    inputs used before SPM-53) and is exempt from 3:1 by owner decision 2026-12-02: the
+    measured value read too strong around enabled, unhighlighted controls (SPM-99). The
+    default button's border is `--accent-ink`, the destructive button's `--danger-border`,
+    the outline button's `--input`. Inactive tab text is `text-muted-foreground` (muted-foreground / card in the
     table below). A checked checkbox's border is `--accent-ink` (from the prototype sheet,
     not the owner's listed fixes; the Checkbox landed with SPM-56's Feather toggle). `--border` keeps
     the app's value for decorative separators and panel dividers, as today (about 1.1 to
@@ -139,11 +141,17 @@ dragged straight out of the app or from the explorer.
     Chromium suppresses its mouse events, so a styled tooltip could never open there and the
     blocker reason would vanish with it (CMT-837). The imperative `dialog.ts`, `combobox.ts`
     and their stylesheets are retired.
-  - **Contrast rule**: every text pair, control boundary and focus ring below is at least
-    3:1 in both themes. `tests/shadcn-contrast.test.ts` is the source of truth: it asserts
-    the pairs and that this table equals the computed ratios; print the table with
-    `SHADCN_CONTRAST_TABLE=1 bun test tests/shadcn-contrast.test.ts`. `--border` is reported
-    but exempt.
+  - **Contrast rule**: every text pair, focus ring and state cue below is at least 3:1 in
+    both themes. Control boundaries are exempt by owner decision 2026-12-02 (SPM-99): the
+    frames `--input` draws (inputs, selects, textareas, the outline button, an unchecked
+    checkbox, the picker popup) and the decorative `--border` are reported but not
+    thresholded; `--input` also tints the faint fills of the dark Checkbox and the Input
+    Group, which no threshold covers. What the state cues are: the `--accent-ink`
+    boundaries (the default button, a checked checkbox, the focus ring), the
+    `--danger-border` and tone edges, and the tone fills' text.
+    `tests/shadcn-contrast.test.ts` is the source of truth: it asserts the thresholded pairs
+    and that this table equals the computed ratios, exempt rows included; print the table
+    with `SHADCN_CONTRAST_TABLE=1 bun test tests/shadcn-contrast.test.ts`.
 
     | Pair | Light | Dark |
     | --- | --- | --- |
@@ -170,8 +178,8 @@ dragged straight out of the app or from the explorer.
     | warning (text) / warn-bg | 7.49 | 10.03 |
     | warning (text) / background | 7.55 | 12.63 |
     | warning (text) / card | 8.06 | 11.41 |
-    | input (boundary) / background | 3.12 | 3.58 |
-    | input (boundary) / card | 3.33 | 3.23 |
+    | input (boundary, exempt) / background | 1.24 | 1.53 |
+    | input (boundary, exempt) / card | 1.32 | 1.38 |
     | primary border (accent-ink) / background | 5.16 | 7.01 |
     | primary border (accent-ink) / card | 5.51 | 6.33 |
     | destructive border / background | 4.03 | 4.24 |
