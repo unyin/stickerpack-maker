@@ -37,7 +37,7 @@ Chromium run can answer).
 2. [#2] Zoom/pan persists across an app-tab switch and back; a newly opened image still fits.
 3. [#3] After opening an image and after an app-tab round trip, the crop box shows and Fit / Cover / Long side / Resize show their real state (never "There is nothing to resize.").
 4. [#4] Mid-drag Warp / Wand / Erase, switch app tab away and back: session intact, undo trail intact, pan/zoom restored. (Owner 2026-12-02: a stroke held across an app-tab switch is dropped; accepted.)
-6. [#6] Ctrl+S mid-stroke is refused with the reason; Ctrl+V pastes an image as a new layer (synthetic paste event only; the real clipboard is `O-02`); Ctrl+X cuts the selection into a new "Cutout" layer, with nothing written to the system clipboard.
+6. [#6] Ctrl+S mid-stroke is refused with the reason; Ctrl+V pastes an image as a new layer (synthetic paste event only; the real clipboard's Paste is `O-02`); Ctrl+X is the Cut tool, not a clipboard operation: with nothing selected it says why, and with a Rectangle on one image layer it lifts the selected pixels into a new "Cutout" layer (selected, directly above the source; the source is transparent where they were) as one undo step, and writes nothing to the system clipboard.
 7. [#7] Esc cascade in order: effect (the layer selection stays, SPM-92), then text, then selection.
 8. [#8a]–[#8d] Drag an image from Explorer onto the empty Editor and onto an open session: drop outline; refused while a dialog is open; after several app-tab switches it opens once, not several times. (Simulated Tauri drag-drop event; the real Explorer drag is `O-03`.)
 9. [#9] Type in a text box while panning; switch app tab mid-typing: the text commits.

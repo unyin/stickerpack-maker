@@ -251,9 +251,28 @@ e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S other
   await e.tool("Rectangle").click();
   await e.dragDoc([200, 200], [300, 300]);
   const n = (await e.layers()).length;
+  // document point -> the source layer's own pixel (the Erase stroke at the top of this test took the area near 200-250 x 230-260, so the points are taken clear of it)
+  const sourceAlpha = async (docX: number, docY: number) => {
+    const t = (await e.sessionDoc()).layers[0].transform;
+    return (await e.pixel(0, Math.round(docX - t.x), Math.round(docY - t.y)))[3];
+  };
+  expect(await sourceAlpha(285, 285), "the source pixel inside the rectangle is opaque before the cut").toBe(255);
   await e.page.keyboard.press("Control+x");
   await e.page.waitForFunction((k) => document.querySelectorAll(".editor-layers-list li").length === k + 1, n);
   expect((await e.actions()).at(-1)).toMatch(/Cut/);
+  // Cut is the Cut tool, not a clipboard operation (SPEC §6): the selected pixels are lifted into a new
+  // layer named "Cutout" (directly above the source, selected), and the source is transparent where they were.
+  const layers = await e.layers();
+  expect(layers.map((l) => l.name), "the new layer is named Cutout").toContain("Cutout");
+  const cutout = layers.find((l) => l.name === "Cutout")!;
+  expect(cutout.selected, "the cutout is the selected layer").toBe(true);
+  expect(await sourceAlpha(285, 285), "the source's pixels in the cut region are now transparent").toBe(0);
+  expect(await sourceAlpha(350, 350), "while pixels outside the region are untouched").toBe(255);
+  // one undo step: Undo brings the source pixels back and removes the layer
+  await e.page.keyboard.press("Control+z");
+  await e.settle(200);
+  expect((await e.layers()).length, "Ctrl+Z undoes the whole cut").toBe(n);
+  expect(await sourceAlpha(285, 285), "and the source pixels are back").toBe(255);
 });
 
 e2e("[#7] Esc cascade, innermost first: region, then the effect preview (selection kept), then the layer selection; an open text edit takes Esc alone", async (e) => {
