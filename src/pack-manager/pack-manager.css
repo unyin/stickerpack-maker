@@ -54,8 +54,10 @@
   white-space: nowrap;
 }
 
-/* Still used by the dialogs' pack picker (view/dialogs.tsx) until SPM-54
-   replaces it; the Pack list and the pack header use shadcn Badge now. */
+/* Still used by the React dialog bodies' pack picker (view/dialogs.tsx,
+   StatusBadge in the option rows), which keeps the app's own styling until
+   SPM-93 (T5) converts it; the Pack list and the pack header use shadcn
+   Badge now. */
 .pm-badge-draft {
   color: var(--muted);
   background: var(--bg);
