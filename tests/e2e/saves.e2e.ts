@@ -6,8 +6,6 @@ import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
 
 const lastSave = (e: Ed) => e.backend((b) => b.lastSave);
-const setSizes = (e: Ed, sizes: { png?: number[]; webp?: number[] }) =>
-  e.page.evaluate((s) => void ((window as any).__e2e.backend.forcedSizes = s), sizes);
 
 e2e("[#37a] save as a new sticker: the pack picker, the format default, the neutral note and its link", async (e) => {
   await e.openImage(FIX.square);
@@ -85,7 +83,7 @@ e2e("[#37d] save the thumbnail: the thumbnail dialog names the pack, saves, note
 });
 
 e2e("[#37e] decline: a PNG over the cap offers WEBP; Cancel keeps PNG, says so in the dialog and saves nothing", async (e) => {
-  await setSizes(e, { png: [600 * 1024] });
+  await e.setSizes({ png: [600 * 1024] });
   await e.openImage(FIX.square);
   await e.openSave();
   await e.pickPack("Cats");
@@ -126,7 +124,7 @@ e2e("[#37f] gone origin: Replace is disabled with the reason, Save as a new stic
 });
 
 e2e("[#38a] a PNG over the cap: Save as WEBP is offered and saves as WEBP", async (e) => {
-  await setSizes(e, { png: [600 * 1024], webp: [100 * 1024] });
+  await e.setSizes({ png: [600 * 1024], webp: [100 * 1024] });
   await e.openImage(FIX.square);
   await e.openSave();
   await e.pickPack("Cats");
@@ -139,7 +137,7 @@ e2e("[#38a] a PNG over the cap: Save as WEBP is offered and saves as WEBP", asyn
 });
 
 e2e("[#38b] even WEBP too large: the give-up question; Maybe I can fix it returns to the Editor, Nah fuck it closes it", async (e) => {
-  await setSizes(e, { png: [600 * 1024], webp: [700 * 1024] });
+  await e.setSizes({ png: [600 * 1024], webp: [700 * 1024] });
   for (const choice of ["Maybe I can fix it", "Nah fuck it"]) {
     if ((await e.layers()).length === 0 && (await e.page.locator(".editor-empty:not([hidden])").count()) === 1) await e.openImage(FIX.square);
     await e.dragDoc([256, 256], [262, 258]); // a change, so "unsaved" means something
@@ -216,6 +214,7 @@ e2e("[#39] the saved note's link opens the Pack Manager at the sticker, and at t
 
 /** Settings -> "Re-point to another Library…": answers the db picker and waits for the re-boot. */
 async function repoint(e: Ed): Promise<void> {
+  await e.backend((b) => b.addLibraryDir("D:\\Restored")); // the fake core validates the folder it is pointed at
   await e.tab("Settings");
   await e.answerDialog("D:\\Restored\\library.db");
   await e.page.locator("button:has-text('Re-point to another Library')").click();

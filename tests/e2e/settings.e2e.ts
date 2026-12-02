@@ -1,4 +1,4 @@
-// CHECKLIST "Settings" (ST-01..ST-10), against the fake Library and the fake
+// CHECKLIST "Settings" (ST-01..ST-11), against the fake Library and the fake
 // Rust config. Every test name starts with its id (tests/e2e/CHECKLIST.md).
 // SPEC §2 (Settings, the emoji font), §3 (Library) and the Rust commands'
 // contracts (src-tauri/src/commands.rs) are the reference; the fake mirrors the
@@ -68,6 +68,8 @@ e2e("[ST-02] Emoji font: all four styles change the drawing stack, and Custom as
   expect(await emojiStack(pm)).toContain("Segoe UI Emoji");
 
   // Custom: the file dialog is the mocked picker; the chosen file is read and named.
+  // The file must exist on the fake disk, as Rust reads it from there.
+  await pm.run((b) => b.addFontFile("C:\\fixtures\\emoji.ttf"), null);
   await e.answerDialog("C:\\fixtures\\emoji.ttf");
   await pm.emojiSelect.selectOption("custom");
   await pm.settle(600);
@@ -116,6 +118,7 @@ e2e("[ST-03] Emoji font: a wrong suffix and a file the web engine refuses are bo
 e2e("[ST-04] Library path: re-pointing at a picked library.db switches the Library and lands back on Settings", async (e) => {
   const pm = new Pm(e);
   const before = await pm.run((b) => b.libraryPath, null);
+  await pm.run((b) => b.addLibraryDir("D:\\Restored"), null);
   await pm.showSettings();
   expect(await pm.libraryPath()).toBe(before);
   expect(await pm.libraryStatus()).toBe("Status: Ready");
@@ -158,15 +161,31 @@ e2e("[ST-05] Library path: a file that is not library.db is refused with Setting
 e2e("[ST-06] Library path: a folder without an intact Library is refused with the core's message and the old path stays", async (e) => {
   const pm = new Pm(e);
   const before = await pm.run((b) => b.libraryPath, null);
-  const refusal = "D:\\Broken does not contain library.db. Re-pointing expects an intact Library (database included); reconstructing a Library from orphaned files is not supported.";
-  await pm.run((b, reason: string) => void b.repointFailures.set("D:\\Broken", reason), refusal);
+  // The fake runs the core's validate_intact: a folder of loose files, a foreign database, no folder at all.
+  await pm.run((b) => {
+    b.addLibraryDir("D:\\Broken", ["01.png", "02.png"]);
+    b.addLibraryDir("D:\\Foreign", ["library.db"], false);
+  }, null);
   await pm.showSettings();
-  await e.answerDialog("D:\\Broken\\library.db");
-  await pm.page.locator('.card button:has-text("Re-point to another Library…")').click();
-  await pm.settle(700);
-  expect(await pm.cardMessage("Library path")).toBe(refusal);
-  expect(await pm.libraryPath()).toBe(before);
-  expect(await pm.libraryStatus()).toBe("Status: Ready");
+  const refusals: [string, string][] = [
+    [
+      "D:\\Broken",
+      "D:\\Broken does not contain library.db. Re-pointing expects an intact Library (database included); reconstructing a Library from orphaned files is not supported.",
+    ],
+    [
+      "D:\\Foreign",
+      "D:\\Foreign\\library.db contains a database, but it is not a Stickerpack Maker Library (missing or unrecognized bootstrap schema)",
+    ],
+    ["D:\\Nowhere", "D:\\Nowhere is not an existing folder"],
+  ];
+  for (const [folder, refusal] of refusals) {
+    await e.answerDialog(`${folder}\\library.db`);
+    await pm.page.locator('.card button:has-text("Re-point to another Library…")').click();
+    await pm.settle(700);
+    expect(await pm.cardMessage("Library path")).toBe(refusal);
+    expect(await pm.libraryPath()).toBe(before);
+    expect(await pm.libraryStatus()).toBe("Status: Ready");
+  }
 });
 
 e2e("[ST-07] Library path: Create fresh Library… confirms the folder first and only then creates the Library", async (e) => {
@@ -194,6 +213,23 @@ e2e("[ST-07] Library path: Create fresh Library… confirms the folder first and
   expect(await pm.libraryPath()).toBe("E:\\Packs\\New Library");
   expect(await pm.libraryStatus()).toBe("Status: Ready");
   expect((await pm.calls()).filter((c) => c === "create_library")).toHaveLength(1);
+});
+
+e2e("[ST-11] Library path: Create fresh Library… on a folder that already holds files is refused with the core's message", async (e) => {
+  const pm = new Pm(e);
+  const before = await pm.run((b) => b.libraryPath, null);
+  await pm.run((b) => b.addLibraryDir("E:\\Occupied", ["notes.txt"]), null);
+  await pm.showSettings();
+  await e.answerDialog("E:\\Occupied");
+  await pm.page.locator('.card button:has-text("Create fresh Library…")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  await pm.clickDialog("Create Library");
+  await pm.settle(600);
+  expect(await pm.cardMessage("Library path")).toBe(
+    "E:\\Occupied is not empty. A fresh Library requires an empty folder; moving or reconstructing an existing Library is not supported in v1.",
+  );
+  expect(await pm.libraryPath()).toBe(before);
 });
 
 e2e("[ST-08] Credits: Open licence texts reports the core's failure in the card's message line", async (e) => {

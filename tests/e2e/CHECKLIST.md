@@ -7,7 +7,7 @@ IPC contract, and the screenshot sheet, and re-cut this file into the three sect
 **History.** The Editor items 1–43 keep their numbers: the existing tests name them (`[#7] Esc cascade …`),
 so the numbers are part of the suite, not a reading aid. Items marked PART mean "the page's half is
 automated, the real-platform half is the owner's"; those halves are listed under **Owner-only on the real
-platform** as `item N — real platform`, while the item itself stays in **Automated** where its test lives.
+platform** as `O-NN` lines, while the item itself stays in **Automated** where its test lives.
 
 ## The id scheme
 
@@ -20,7 +20,7 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 | `PL-NN` | Pack Manager — the pack list | `pack-list.e2e.ts` | `PL-01`–`PL-11` |
 | `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-16` |
 | `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-11` |
-| `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-10` |
+| `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
 
 The three buckets are: **Automated** (a running test asserts it), **Sheet-reviewed** (judged by looking at
 `bun run e2e:sheet`), and **Owner-only on the real platform** (a Windows/WebView2/Rust fact no headless
@@ -36,9 +36,9 @@ Chromium run can answer).
 2. [#2] Zoom/pan persists across an app-tab switch and back; a newly opened image still fits.
 3. [#3] After opening an image and after an app-tab round trip, the crop box shows and Fit / Cover / Long side / Resize show their real state (never "There is nothing to resize.").
 4. [#4] Mid-drag Warp / Wand / Erase, switch app tab away and back: session intact, undo trail intact, pan/zoom restored. (Owner 2026-12-02: a stroke held across an app-tab switch is dropped; accepted.)
-6. [#6] Ctrl+S mid-stroke is refused with the reason; Ctrl+V / Ctrl+X paste/cut as before (synthetic paste event only; the real clipboard is `item 6 — real platform`).
+6. [#6] Ctrl+S mid-stroke is refused with the reason; Ctrl+V / Ctrl+X paste/cut as before (synthetic paste event only; the real clipboard is `O-02`).
 7. [#7] Esc cascade in order: effect (the layer selection stays, SPM-92), then text, then selection.
-8. [#8a]–[#8d] Drag an image from Explorer onto the empty Editor and onto an open session: drop outline; refused while a dialog is open; after several app-tab switches it opens once, not several times. (Simulated Tauri drag-drop event; the real Explorer drag is `item 8 — real platform`.)
+8. [#8a]–[#8d] Drag an image from Explorer onto the empty Editor and onto an open session: drop outline; refused while a dialog is open; after several app-tab switches it opens once, not several times. (Simulated Tauri drag-drop event; the real Explorer drag is `O-03`.)
 9. [#9] Type in a text box while panning; switch app tab mid-typing: the text commits.
 10. [#10], [#10b], [#10c] Hover disabled controls (Undo/Redo on a fresh session, sizing tools, Crop, Cut, Remove background, Save while busy): each has its reason in the title, never empty. An enabled control shows its SPEC §2 tooltip in the styled Tooltip, not the native title; the popup takes the pointer and a click dismisses it.
 11. [#11] Fit / Cover / Long side / Resize at odd image sizes: each enabled exactly when its blocker passes.
@@ -57,22 +57,22 @@ Chromium run can answer).
 24. [#24] Right panel left on Actions survives a trip to the Pack Manager and back.
 25. [#25] Thumbnail session: Emoji tab hidden and panel on Layers; a sticker session brings Emoji back.
 26. [#26] Thumbnail session on Actions, Close, open another Thumbnail: still on Actions.
-27. [#27] No text selected: set font size, colour, outline: a new text starts with them (no outline by default, SPM-18). (The native colour dialog is `item 27 — real platform`.)
+27. [#27] No text selected: set font size, colour, outline: a new text starts with them (no outline by default, SPM-18). (The native colour dialog is `O-04`.)
 28. [#28] Both eyedroppers pick; the font picker opens and selects.
 29. [#29] Size and Outline width fields commit on Enter / leaving the field, not per keystroke; a refused entry (e.g. Size 5000) reverts to the current value (SPM-91).
-30. [#30], [#30b] Change font, size, colour, outline colour, outline width, use both eyedroppers (SPM-90): the edit stays open and restyles live; focus returns to the textarea, the caret kept.
+30. [#30], [#30b] Change font, size, colour, outline colour, outline width, use both eyedroppers (SPM-90): the edit stays open and restyles live; focus returns to the textarea, the caret kept. (The native colour dialog is `O-04`.)
 31. [#31] Press blank space in the Text tab, a caption, the Size / Outline label rows (caption, " px", padding): edit stays open, caret stays.
 32. [#32] Enter, or a press on the canvas, a tool button, another tab, the layer list, a layer-action button, an empty spot of the right panel, Add text, Edit text: ends the edit as ONE undo step (text + style).
 33. [#33] Esc cancels everything; style changes don't reach the next text's style (only a committed non-blank edit carries them).
 34. [#34], [#34b] Tab out of a style control to another button: commits. Middle-button pan while typing: edit stays open. Right-click: on the canvas it ends the edit (owner 2026-12-02: accepted); on the edit field itself it keeps it open.
 35. [#35] Ending an edit leaves the left panel on Text.
 36. [#36] With an edit open, click a layer row: the edit commits AND the row is selected.
-37. [#37a]–[#37f] Save paths: save as new (pack picker), replace origin, save thumbnail, decline, gone-origin save: wording and outcome as before (the Rust side is mocked; the real write is `item 37 — real platform`).
-38. [#38a]–[#38c] PNG over the import cap offers WEBP; exhausted inference shows the give-up question (mocked size results; the real encoder is `item 38 — real platform`).
-39. [#39] Saved-note links open the Pack Manager (sticker and thumbnail).
-40. [#40a], [#40b] After a Settings re-point the links report gone, with the Editor on screen AND after re-pointing while it is off screen then switching to it (Emoji box disabled, Replace refused at once). (A real moved Library is `item 40 — real platform`.)
-41. [#41] Save as WEBP once: the next save dialog starts on WEBP.
-42. [#42] Text-heavy session: open image, add text, type, pick a font in the Picker, change colour via eyedropper, move the text layer, undo through each step, save. Scripted, each step asserted; "feels exactly as before" is judged on the sheet.
+37. [#37a]–[#37f] Save paths: save as new (pack picker), replace origin, save thumbnail, decline, gone-origin save: wording and outcome as before (the Rust side is mocked; the real write is `O-05`).
+38. [#38a]–[#38c] PNG over the import cap offers WEBP; exhausted inference shows the give-up question (mocked size results; the real encoder is `O-05`).
+39. [#39] Saved-note links open the Pack Manager (sticker and thumbnail). (The real sticker it lands on is `O-06`.)
+40. [#40a], [#40b] After a Settings re-point the links report gone, with the Editor on screen AND after re-pointing while it is off screen then switching to it (Emoji box disabled, Replace refused at once). (A real moved Library is `O-06`.)
+41. [#41] Save as WEBP once: the next save dialog starts on WEBP. (The real encoding is `O-05`.)
+42. [#42] Text-heavy session: open image, add text, type, pick a font in the Picker, change colour via eyedropper, move the text layer, undo through each step, save. The page half is scripted, each step asserted; "feels exactly as before" is the owner's (`O-07`).
 43. [#43] Fast Refresh: in a running dev session with an Editor session open, edit a .tsx under `src/views/editor/` (change a label): it hot-swaps without losing the session.
 
 Item 5's page half is automated as `[#5 bonus]` in `owner-only.e2e.ts` (the Editor marks a bare Alt
@@ -137,6 +137,7 @@ the Windows system menu.
 - [ST-06] Library path: a folder without an intact Library is refused with the core's message and the old path stays.
 - [ST-07] Library path: Create fresh Library… confirms the folder first (Esc creates nothing), then creates it and shows the new path.
 - [ST-08] Credits: Open licence texts says nothing on success and shows the core's message on failure.
+- [ST-11] Library path: Create fresh Library… on a folder that already holds files is refused with the core's "is not empty" message and the old path stays.
 - [ST-09] An unusable Library boots on Settings with the shell's banner and the card's "Not usable: …" status.
 - [ST-10] First run: the default Library path is suggested, another folder can be chosen, and creating it lands on the Editor.
 
@@ -144,7 +145,7 @@ the Windows system menu.
 
 ## Sheet-reviewed (visual)
 
-Run `bun run e2e:sheet` (about 45 s, 20 PNGs per theme) and open
+Run `bun run e2e:sheet` (about 60 s, 28 PNGs per theme) and open
 `tests/e2e/sheet-output/index.html` — a plain contact sheet
 that opens from the file system, every screen and dialog in **both themes** at 1280×860, plus the Editor at
 its 1100 px floor. The data on screen is the e2e fake's (ADR-0011): judge looks, contrast, spacing and
@@ -159,10 +160,10 @@ its 1100 px floor. The data on screen is the e2e fake's (ADR-0011): judge looks,
 - [S-07] The Upload list dialog: the Draft note, the warning line, the fixed columns (#N, preview, Open in explorer, copy, the emoji box), ten emoji per row fitting at 1280, the copy button always fully visible, and the thumbnail row's note.
 - [S-08] Settings: the four cards, the Library path in mono, the "Using:" row, the Credits text and the message lines.
 - [S-09] The first-run screen: the welcome copy, the default path, the two buttons and the muted note.
-- [S-10] The in-app dialogs (New pack, Delete this pack?, Delete sticker #N?, Delete N stickers?, Go Live?, Revert to Draft?, Send to pack, Not added, Edit sticker #N?): title, body, button order, the safe choice's prominence, and that every one is legible over the page in both themes.
+- [S-10] The in-app dialogs (New pack, Delete this pack?, Delete sticker #N?, Delete N stickers?, Go Live?, Revert to Draft?, Send to pack, Not added, Edit sticker #N?, Create fresh Library, the Editor's Save sticker and Save thumbnail dialogs, Too large even as WEBP, Dropped image, the thumbnail source question (Replace/Create a thumbnail?), Copy which sticker?, Delete thumbnail?): title, body, button order, the safe choice's prominence, and that every one is legible over the page in both themes.
 - [S-11] The ready-to-go-live **Upload…** button (`light/pack-view-ready.png`, `dark/pack-view-ready.png`): its green fill, border and text against the header in both themes, and that the colour is never the only signal (the tooltip says it too).
 - [S-12] The overall theme pairing: every screen above exists in light and dark, the dark surfaces do not crush the borders, and the accent tones stay distinguishable (the number of PNGs matches the sheet's count).
-- [S-13] Item 42's "feels exactly as before": the Editor's session screen is the closest the sheet gets to it; the real judgement is on Windows.
+- [S-13] Item 42's "feels exactly as before": the Editor's session screen is the closest the sheet gets to it; the real judgement is on Windows (`O-07`).
 
 ---
 
@@ -171,18 +172,20 @@ its 1100 px floor. The data on screen is the e2e fake's (ADR-0011): judge looks,
 No headless Chromium run can answer these: they are WebView2/Windows facts, native dialogs, or the real
 Rust backend writing to a real disk. Each line says what to check.
 
-- [item 5 — real platform] Alt press/release doesn't flip zoom or open the system menu; AltGr still types its characters. (The in-page half is `[#5 bonus]`.)
-- [item 6 — real platform] Ctrl+V with an image copied in Explorer puts that image on the canvas; Ctrl+X cuts and the system clipboard holds the result; a text-only clipboard is refused with the reason.
-- [item 8 — real platform] Drag an image file from Windows Explorer onto the window (empty Editor and an open session): the drop outline follows the pointer, and the drop opens it once. Drag a file onto the window while a dialog is open: nothing happens.
-- [item 27 / item 30 — real platform] The colour swatch opens the Windows colour dialog; a picked colour reaches the text and the next text.
-- [item 37 / item 38 / item 41 — real platform] Save writes a real file: PNG and WEBP encodings, the 512 KB and 512 px sticker rules, the 128 KB and 100 px thumbnail rules, the "too large" give-up flow on a real encoder, and the next dialog's remembered format.
-- [item 39 / item 40 — real platform] The saved note's "Show in Pack Manager" link lands on the real sticker; re-point at a real moved/restored Library, on screen and from an off-screen Editor session, and the links report the sticker gone with the Emoji box disabled and Replace refused at once.
-- [N-01] The native file dialogs: Add images…, Replace…, the emoji font picker (its .ttf/.otf/.woff2 filter) and the library.db picker (the .db filter, the default path, and that a folder picker is never used for re-pointing) — check they open, filter, and start where they should.
-- [N-02] The real system clipboard behind the copy buttons (the pack view's panel and every Upload list row): copy an Emoji String, paste it into Notepad — the exact string arrives, and the button flashes green. A clipboard the OS refuses fails red.
-- [N-03] Drag out: press a preview in the Upload list (sticker and thumbnail) and drag it into Telegram Desktop's @Stickers chat — a real file drag with the app's own cursor image (Windows OLE; other platforms do not drag).
-- [N-04] "Open in explorer" on each row: Explorer opens with that file selected; a Missing file leaves the button disabled with its reason.
-- [N-05] The real emoji font engine (WebView2/Blink): pick a custom .woff2, a font over 128 MiB (the message must name the limit before the engine's opaque refusal), and a font Windows renders but Blink refuses (the app must fall back to Android with the message in Settings). Check the emoji in the app follow the choice without a restart.
-- [N-06] The window chrome: the Windows title bar follows the Light/Dark choice (Follow system hands it back to the OS).
-- [N-07] The first-run default path: `Documents\Stickerpack Library` on this machine, creating the folder and database in a folder that already holds files (refused), and on a drive letter with no space.
-- [N-08] The real Rust Library: a sticker file renamed or deleted outside the app is Missing after Refresh; Replace fills the slot and keeps position and emoji; Send to pack's two-phase transaction leaves nothing half-copied when a copy fails; a Live pack's Short Name is locked; the 120-sticker cap and the Emoji String's 1–20 count agree with the real core on ZWJ families, flags and skin tones.
-- [N-09] Recovery on a real disk: a pack folder locked by another program (delete reports the leftover path), a pack folder renamed outside the app, and the app's startup after either.
+- [O-01] (item 5) Alt press/release doesn't flip zoom or open the system menu; AltGr still types its characters. (The in-page half is `[#5 bonus]`.)
+- [O-02] (item 6) Ctrl+V with an image copied in Explorer puts that image on the canvas; Ctrl+X cuts and the system clipboard holds the result; a text-only clipboard is refused with the reason.
+- [O-03] (item 8) Drag an image file from Windows Explorer onto the window (empty Editor and an open session): the drop outline follows the pointer, and the drop opens it once. Drag a file onto the window while a dialog is open: nothing happens.
+- [O-04] (items 27 / 30) The colour swatch opens the Windows colour dialog; a picked colour reaches the text and the next text.
+- [O-05] (items 37 / 38 / 41) Save writes a real file: PNG and WEBP encodings, the 512 KB and 512 px sticker rules, the 128 KB and 100 px thumbnail rules, the "too large" give-up flow on a real encoder, and the next dialog's remembered format.
+- [O-06] (items 39 / 40) The saved note's "Show in Pack Manager" link lands on the real sticker; re-point at a real moved/restored Library, on screen and from an off-screen Editor session, and the links report the sticker gone with the Emoji box disabled and Replace refused at once.
+- [O-07] (item 42) The text-heavy session "feels exactly as before": open an image, add text, pick a font, eyedrop a colour, move the text layer, undo through each step, save, and compare by hand with the last release.
+- [O-08] The native file dialogs: Add images…, Replace…, the emoji font picker (its .ttf/.otf/.woff2 filter) and the library.db picker (the .db filter, the default path, and that a folder picker is never used for re-pointing) — check they open, filter, and start where they should.
+- [O-09] The real system clipboard behind the copy buttons (the pack view's panel and every Upload list row): copy an Emoji String, paste it into Notepad — the exact string arrives, and the button flashes green. A clipboard the OS refuses fails red.
+- [O-10] Drag out: press a preview in the Upload list (sticker and thumbnail) and drag it into Telegram Desktop's @Stickers chat — a real file drag with the app's own cursor image (Windows OLE; other platforms do not drag).
+- [O-11] "Open in explorer" on each row: Explorer opens with that file selected; a Missing file leaves the button disabled with its reason.
+- [O-12] The real emoji font engine (WebView2/Blink): pick a custom .woff2, a font over 128 MiB (the message must name the limit before the engine's opaque refusal), and a font Windows renders but Blink refuses (the app must fall back to Android with the message in Settings). Check the emoji in the app follow the choice without a restart.
+- [O-13] The window chrome: the Windows title bar follows the Light/Dark choice (Follow system hands it back to the OS).
+- [O-14] The first-run default path: `Documents\Stickerpack Library` on this machine, creating the folder and database in a folder that already holds files (refused), and on a drive letter with no space.
+- [O-15] The real Rust Library: a sticker file renamed or deleted outside the app is Missing after Refresh; Replace fills the slot and keeps position and emoji; Send to pack's two-phase transaction leaves nothing half-copied when a copy fails; a Live pack's Short Name is locked; the 120-sticker cap and the Emoji String's 1–20 count agree with the real core on ZWJ families, flags and skin tones.
+- [O-16] Recovery on a real disk: a pack folder locked by another program (delete reports the leftover path), a pack folder renamed outside the app, and the app's startup after either.
+- [O-17] The native `<select>` popup in both themes (SPM-97): open Appearance and Emoji font in Settings, in Light and in Dark, and check by eye the highlighted option inside the popup (its text against its highlight). Only WebView2 on Windows can show it; headless Chromium draws no popup.

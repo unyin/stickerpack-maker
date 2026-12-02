@@ -377,12 +377,13 @@ e2e("[UL-11] the Emoji String box saves through the same command: non-emoji stri
   const pm = await openCats(e);
   const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
   await pm.openUploadList();
-  // The core strips everything that is not an emoji; the box shows what was stored.
+  // The core strips everything without the Unicode Emoji property: letters go, a bare digit
+  // stays (the accepted edge of strip_to_emoji); the box shows what was stored.
   const box = rowAt(pm, 0).locator("textarea");
   await box.fill("hello 🎉 1");
   await box.press("Enter");
   await pm.settle(400);
-  expect(await box.inputValue()).toBe("🎉");
+  expect(await box.inputValue()).toBe("🎉1");
   const saves = await pm.page.evaluate(
     () => (window as any).__e2e.backend.calls.filter((c: any) => c.cmd === "set_emoji_string").map((c: any) => c.info.emojiString),
   );

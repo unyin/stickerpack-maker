@@ -91,7 +91,7 @@ export class Pm {
     return (await this.dialog.locator(".app-dialog-body").innerText()).trim();
   }
   async clickDialog(label: string): Promise<void> {
-    await this.dialog.locator(`[data-slot=dialog-footer] button:has-text("${label}")`).first().click();
+    await this.dialogButton(label).click();
     await this.settle(200);
   }
   /** The dialog's own button by label (the footer's buttons, never a body one). */

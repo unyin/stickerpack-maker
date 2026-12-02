@@ -9,6 +9,7 @@
 // file checks, the presence memo behind `open_pack` vs `load_pack_view`, the
 // two-phase Send to pack), it is re-implemented here rather than short-circuited.
 import * as im from "./imaging";
+import limits from "../../../src/shared/limits.json";
 
 export interface FakeFile {
   bytes: Uint8Array;
@@ -57,16 +58,18 @@ interface Presence {
 }
 
 export const CAP_SIDE = 2000;
-/** limits.json: sticker.side / sticker.maxKilobytes / thumbnail.* / pack.maxStickers / emojiString. */
-export const STICKER_SIDE = 512;
-export const STICKER_MAX_KB = 512;
-export const THUMBNAIL_SIDE = 100;
-export const THUMBNAIL_MAX_KB = 128;
-export const PACK_MAX_STICKERS = 120;
-export const TITLE_MAX_CHARS = 64;
-export const SHORT_NAME_MAX_CHARS = 64;
-export const EMOJI_MIN = 1;
-export const EMOJI_MAX = 20;
+/** The shared limits (src/shared/limits.json), the same file the app and the Rust core read. */
+export const STICKER_SIDE = limits.sticker.side;
+export const STICKER_MAX_KB = limits.sticker.maxKilobytes;
+export const THUMBNAIL_SIDE = limits.thumbnail.side;
+export const THUMBNAIL_MAX_KB = limits.thumbnail.maxKilobytes;
+export const PACK_MAX_STICKERS = limits.pack.maxStickers;
+export const TITLE_MAX_CHARS = limits.pack.titleMaxChars;
+export const SHORT_NAME_MAX_CHARS = limits.pack.shortNameMaxChars;
+export const EMOJI_MIN = limits.emojiString.minEmoji;
+export const EMOJI_MAX = limits.emojiString.maxEmoji;
+/** commands.rs CUSTOM_EMOJI_FONT_MAX_BYTES. */
+const CUSTOM_EMOJI_FONT_MAX_BYTES = 128 * 1024 * 1024;
 
 const LIB = "C:\\Library";
 
@@ -75,8 +78,12 @@ const join = (dir: string, name: string) => `${dir}\\${name}`;
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-/** A grapheme that carries an emoji character (filtered where a glyph is only a variation selector). */
-const EMOJI_CHAR = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u;
+/**
+ * A grapheme that carries a character with the Unicode Emoji property, like
+ * Rust's `emoji_property::is_emoji`: a bare digit and a lone skin-tone modifier
+ * count; the ZWJ, VS16 and keycap mark alone do not.
+ */
+const EMOJI_CHAR = /\p{Emoji}/u;
 
 /** stickers::emoji_count: grapheme clusters that are not all whitespace. */
 export function emojiCount(emojiString: string): number {
@@ -195,20 +202,14 @@ export class Backend {
   failSendCopy = new Set<number>();
   /** Pack folders that cannot be removed: `delete_pack` reports a LeftoverFolder. */
   lockedFolders = new Map<number, string>();
-  /** Pack folders a Short Name edit cannot rename right now: the pack keeps `folderRenameFrom`. */
-  blockedFolderRenames = new Map<number, string>();
-  /** Folders that exist and hold foreign files, by folder name: `create_pack`/`set_short_name` refuse them. */
-  occupiedFolders = new Set<string>();
-  /** A failure the next `set_emoji_string` reports (the Sticker is unchanged). */
-  failEmojiSave: { ids: Set<number>; reason: string } | null = null;
   /** What `open_licence_texts` answers: null = opens, else the failure. */
   licenceFailure: string | null = null;
-  /** What `set_emoji_style` answers: null = persists, else the failure (the config is unchanged). */
-  emojiStyleFailure: string | null = null;
-  /** Pack ids whose `repoint_library` is refused, with the reason. */
-  repointFailures = new Map<string, string>();
-  /** A failure the next `read_custom_emoji_font` reports (a font the engine refuses, say). */
-  fontReadFailure: string | null = null;
+  /**
+   * The folders that exist on the fake disk, by path, with their entries and whether a
+   * `library.db` in them carries our schema marker (library::validate_intact /
+   * create_fresh read exactly this). The current Library's folder is intact.
+   */
+  libraryDirs = new Map<string, { entries: string[]; schemaOk: boolean }>([[LIB, { entries: ["library.db"], schemaOk: true }]]);
 
   // ---- files ----
 
@@ -325,6 +326,17 @@ export class Backend {
   dropThumbnailFile(packId: number): void {
     const p = this.pack(packId);
     if (p.thumbnail) this.files.delete(join(join(this.libraryPath ?? LIB, p.shortName), p.thumbnail));
+  }
+
+  /** Test control: a folder on the fake disk (an intact Library by default; `schemaOk: false` = a foreign database). */
+  addLibraryDir(path: string, entries: string[] = ["library.db"], schemaOk = true): void {
+    this.libraryDirs.set(path, { entries, schemaOk });
+  }
+
+  /** Test control: a loadable font file (the app's own bundled Twemoji face) at a path. */
+  async addFontFile(path: string): Promise<void> {
+    const bytes = await this.bundledFont();
+    this.files.set(path, { bytes, mime: "font/ttf", width: 0, height: 0 });
   }
 
   /** Test control: store an Emoji String straight into the Library (no command, no stripping). */
@@ -470,7 +482,6 @@ export class Backend {
   }
   /** packs::folder_is_free: absent, or empty and not a foreign folder. */
   private folderFree(name: string): boolean {
-    if (this.occupiedFolders.has(name)) return false;
     if (!this.folders.has(name)) return true;
     // An existing folder this Library has no pack for is an empty orphan.
     return !this.packs.some((p) => p.shortName === name);
@@ -496,6 +507,24 @@ export class Backend {
     throw new Error(`cannot find a free Short Name derived from ${JSON.stringify(base)}`);
   }
 
+  /** library::validate_intact: an existing folder holding library.db with our schema marker. */
+  private validateIntact(dir: string): void {
+    const found = this.libraryDirs.get(dir);
+    if (!found) throw new Error(`${dir} is not an existing folder`);
+    if (!found.entries.includes("library.db")) {
+      throw new Error(
+        `${dir} does not contain library.db. Re-pointing expects an intact Library ` +
+          "(database included); reconstructing a Library from orphaned files is not supported.",
+      );
+    }
+    if (!found.schemaOk) {
+      throw new Error(
+        `${join(dir, "library.db")} contains a database, but it is not a Stickerpack Maker Library ` +
+          "(missing or unrecognized bootstrap schema)",
+      );
+    }
+  }
+
   /** packs::open_pack_files: finish a pending folder rename, (re)create the folder. */
   private openPackFiles(packId: number): Pack {
     const pack = this.settlePackFolder(packId);
@@ -506,8 +535,6 @@ export class Backend {
   /** packs::settle_pack_folder: roll a pending rename forward, or say why it still cannot happen. */
   private settlePackFolder(packId: number): Pack {
     const pack = this.pack(packId);
-    const blocked = this.blockedFolderRenames.get(packId);
-    if (blocked) throw new Error(blocked);
     if (!pack.folderRenameFrom) return pack;
     const old = pack.folderRenameFrom;
     const oldPresent = this.folders.has(old);
@@ -637,15 +664,25 @@ export class Backend {
         return this.appState();
       case "default_library_path":
         return "C:\\Users\\owner\\Documents\\Stickerpack Library";
-      case "create_library":
-        this.libraryPath = args.path;
+      case "create_library": {
+        // library::create_fresh: a new folder, or an existing EMPTY one.
+        const dir = String(args.path);
+        const existing = this.libraryDirs.get(dir);
+        if (existing && existing.entries.length > 0) {
+          throw new Error(
+            `${dir} is not empty. A fresh Library requires an empty folder; moving or ` +
+              "reconstructing an existing Library is not supported in v1.",
+          );
+        }
+        this.libraryDirs.set(dir, { entries: ["library.db"], schemaOk: true });
+        this.libraryPath = dir;
         this.libraryStatus = "ready";
         this.libraryError = null;
         this.generation++;
         return this.appState();
+      }
       case "repoint_library": {
-        const failure = this.repointFailures.get(String(args.path));
-        if (failure) throw new Error(failure);
+        this.validateIntact(String(args.path));
         this.libraryPath = args.path;
         this.libraryStatus = "ready";
         this.libraryError = null;
@@ -655,25 +692,29 @@ export class Backend {
         return this.appState();
       }
       case "set_emoji_style": {
-        if (this.emojiStyleFailure) throw new Error(this.emojiStyleFailure);
         if (!["android", "twemoji", "windows", "custom"].includes(args.style)) {
-          throw new Error(`unknown emoji style ${JSON.stringify(args.style)}`);
+          throw new Error(`unknown emoji style: ${args.style}`);
         }
         this.emojiStyle = args.style;
         if (args.customPath) this.customEmojiFontPath = args.customPath;
         return this.appState();
       }
       case "read_custom_emoji_font": {
-        if (this.fontReadFailure) throw new Error(this.fontReadFailure);
         const path: string = args.path;
         const ext = (path.split(".").pop() ?? "").toLowerCase();
         if (!["ttf", "otf", "woff2"].includes(ext)) throw new Error(`not a .ttf, .otf or .woff2 font file: ${path}`);
+        // commands.rs custom_emoji_font_problem: metadata first (missing, size cap), then the read.
         const stored = this.files.get(path);
-        if (stored) return stored.bytes.slice().buffer;
-        // A real, loadable font: the app's own bundled Twemoji face, so a Custom
-        // style can actually apply in the webview (the fake cannot invent a font).
-        const bundled = await this.bundledFont();
-        return bundled.slice().buffer;
+        if (!stored) throw new Error(`cannot read ${path}: The system cannot find the file specified. (os error 2)`);
+        const size = stored.size ?? stored.bytes.length;
+        if (size > CUSTOM_EMOJI_FONT_MAX_BYTES) {
+          throw new Error(
+            `font file ${path} is ${Math.ceil(size / (1024 * 1024))} MB; the app's embedded web engine ` +
+              `(WebView2) refuses web fonts over ${CUSTOM_EMOJI_FONT_MAX_BYTES / (1024 * 1024)} MB, so this one cannot ` +
+              "be loaded — pick a smaller font file",
+          );
+        }
+        return stored.bytes.slice().buffer;
       }
       case "open_licence_texts":
         if (this.licenceFailure) throw new Error(this.licenceFailure);
@@ -761,8 +802,6 @@ export class Backend {
         const from = pack.shortName;
         pack.shortName = shortName;
         pack.folderRenameFrom = from;
-        const blocked = this.blockedFolderRenames.get(pack.id);
-        if (blocked) return pack; // committed, the rename stays pending (folder_rename_from)
         try {
           this.renameFolder(from, shortName);
         } catch {
@@ -803,7 +842,6 @@ export class Backend {
       }
       case "set_emoji_string": {
         const sticker = this.sticker(args.stickerId);
-        if (this.failEmojiSave?.ids.has(sticker.id)) throw new Error(this.failEmojiSave.reason);
         sticker.emojiString = stripToEmoji(String(args.emojiString));
         return { ...sticker };
       }
@@ -846,11 +884,19 @@ export class Backend {
       case "send_to_pack": {
         const ids: number[] = args.stickerIds;
         if (ids.length === 0) throw { message: "no stickers selected", fileErrors: [] };
-        const sourcePackId = this.sticker(ids[0]!).packId;
+        // Rust's load/open errors travel through `?` into a SendFailure with no file errors.
+        const asFailure = <T>(step: () => T): T => {
+          try {
+            return step();
+          } catch (e) {
+            throw { message: e instanceof Error ? e.message : String(e), fileErrors: [] };
+          }
+        };
+        const sourcePackId = asFailure(() => this.sticker(ids[0]!).packId);
         if (sourcePackId === args.targetPackId) throw { message: "stickers cannot be sent to the pack they are in", fileErrors: [] };
-        this.pack(args.targetPackId);
-        this.openPackFiles(sourcePackId);
-        this.openPackFiles(args.targetPackId);
+        asFailure(() => this.pack(args.targetPackId));
+        asFailure(() => this.openPackFiles(sourcePackId));
+        asFailure(() => this.openPackFiles(args.targetPackId));
         const list = this.stickersOf(sourcePackId);
         const wanted = new Set(ids);
         const selected = list.filter((s) => wanted.has(s.id));
