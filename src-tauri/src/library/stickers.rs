@@ -801,6 +801,43 @@ mod tests {
         assert_eq!(emoji_count(" 😀 "), 1, "whitespace is not an emoji");
     }
 
+    /// The shared fixture (src/shared/emoji-count-cases.json) is also run
+    /// against the webview's counter (tests/emoji-count.test.ts). A case may
+    /// pin a known `rustCount` that differs from the expected `count`.
+    fn emoji_cases() -> Vec<(String, String, usize, Option<usize>)> {
+        let doc: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/shared/emoji-count-cases.json")).unwrap();
+        doc["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                let name = c["name"].as_str().unwrap().to_string();
+                let text = c["text"].as_str().unwrap().repeat(c["repeat"].as_u64().unwrap_or(1) as usize);
+                let count = c["count"].as_u64().unwrap() as usize;
+                (name, text, count, c["rustCount"].as_u64().map(|n| n as usize))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn emoji_count_matches_the_shared_cases() {
+        let cases = emoji_cases();
+        assert!(cases.len() > 40);
+        for (name, text, count, rust_count) in cases {
+            assert_eq!(emoji_count(&text), rust_count.unwrap_or(count), "case {name:?}");
+        }
+    }
+
+    #[test]
+    fn pinned_rust_differences_still_differ_from_the_expected_count() {
+        for (name, _, count, rust_count) in emoji_cases() {
+            if let Some(pinned) = rust_count {
+                assert_ne!(pinned, count, "case {name:?} no longer differs; drop its rustCount");
+            }
+        }
+    }
+
     #[test]
     fn emoji_string_warns_outside_one_to_twenty() {
         assert_eq!(emoji_warning(""), Some(Warning::EmojiCount { count: 0 }));

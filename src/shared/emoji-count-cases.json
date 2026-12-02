@@ -1,0 +1,298 @@
+{
+ "_comment": "Shared emoji-count cases: the Rust core (stickers::emoji_count, tests in stickers.rs) and the webview (pack-manager/model/emoji.ts emojiCount, tests/emoji-count.test.ts) must agree on each. text is repeated `repeat` times when given. count is the expected number of emoji a person sees (non-whitespace grapheme clusters); a case may carry rustCount / tsCount where one counter is known to disagree (the test then pins that disagreement). minEmoji/maxEmoji come from limits.json.",
+ "cases": [
+  {
+   "name": "empty",
+   "text": "",
+   "count": 0
+  },
+  {
+   "name": "spaces only",
+   "text": "   ",
+   "count": 0
+  },
+  {
+   "name": "newline and tab only",
+   "text": "\n\t",
+   "count": 0
+  },
+  {
+   "name": "one smiley",
+   "text": "😀",
+   "count": 1
+  },
+  {
+   "name": "two smileys",
+   "text": "😀🎉",
+   "count": 2
+  },
+  {
+   "name": "smileys separated by a space",
+   "text": "😀 🎉",
+   "count": 2
+  },
+  {
+   "name": "surrounding whitespace is not counted",
+   "text": " 😀 ",
+   "count": 1
+  },
+  {
+   "name": "no-break space is whitespace",
+   "text": "😀 🎉",
+   "count": 2
+  },
+  {
+   "name": "skin tone",
+   "text": "👍🏽",
+   "count": 1
+  },
+  {
+   "name": "two skin tones",
+   "text": "👋🏻👋🏿",
+   "count": 2
+  },
+  {
+   "name": "ZWJ family",
+   "text": "👨‍👩‍👧‍👦",
+   "count": 1
+  },
+  {
+   "name": "ZWJ couple with heart",
+   "text": "👩‍❤️‍👨",
+   "count": 1
+  },
+  {
+   "name": "ZWJ rainbow flag",
+   "text": "🏳️‍🌈",
+   "count": 1
+  },
+  {
+   "name": "ZWJ technologist",
+   "text": "🧑‍💻",
+   "count": 1
+  },
+  {
+   "name": "ZWJ with skin tones (Unicode 14 handshake)",
+   "text": "🫱🏻‍🫲🏿",
+   "count": 1
+  },
+  {
+   "name": "ZWJ phoenix (Emoji 15.1)",
+   "text": "🐦‍🔥",
+   "count": 1
+  },
+  {
+   "name": "ZWJ head shaking (Emoji 15.1)",
+   "text": "🙂‍↔️",
+   "count": 1
+  },
+  {
+   "name": "flag",
+   "text": "🇺🇦",
+   "count": 1
+  },
+  {
+   "name": "two flags",
+   "text": "🇫🇷🇩🇪",
+   "count": 2
+  },
+  {
+   "name": "four regional indicators are two flags",
+   "text": "🇺🇦🇫🇷",
+   "count": 2
+  },
+  {
+   "name": "lone regional indicator",
+   "text": "🇺",
+   "count": 1
+  },
+  {
+   "name": "three regional indicators",
+   "text": "🇺🇦🇫",
+   "count": 2
+  },
+  {
+   "name": "subdivision flag (tag sequence)",
+   "text": "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+   "count": 1
+  },
+  {
+   "name": "keycap 1",
+   "text": "1️⃣",
+   "count": 1
+  },
+  {
+   "name": "keycap number sign",
+   "text": "#️⃣",
+   "count": 1
+  },
+  {
+   "name": "keycap asterisk",
+   "text": "*️⃣",
+   "count": 1
+  },
+  {
+   "name": "two keycaps",
+   "text": "1️⃣2️⃣",
+   "count": 2
+  },
+  {
+   "name": "heart with VS16",
+   "text": "❤️",
+   "count": 1
+  },
+  {
+   "name": "heart without VS16",
+   "text": "❤",
+   "count": 1
+  },
+  {
+   "name": "smiling face text presentation",
+   "text": "☺",
+   "count": 1
+  },
+  {
+   "name": "smiling face emoji presentation",
+   "text": "☺️",
+   "count": 1
+  },
+  {
+   "name": "check mark with VS16",
+   "text": "✔️",
+   "count": 1
+  },
+  {
+   "name": "text presentation selector VS15",
+   "text": "❤︎",
+   "count": 1
+  },
+  {
+   "name": "copyright sign",
+   "text": "©️",
+   "count": 1
+  },
+  {
+   "name": "mixed sequence",
+   "text": "😀👍🏽👨‍👩‍👧🇫🇷",
+   "count": 4
+  },
+  {
+   "name": "plain letters count as graphemes",
+   "text": "ab",
+   "count": 2
+  },
+  {
+   "name": "letter plus emoji",
+   "text": "a😀",
+   "count": 2
+  },
+  {
+   "name": "combining accent is one grapheme",
+   "text": "é",
+   "count": 1
+  },
+  {
+   "name": "Devanagari conjunct (GB9c, Unicode 15.1)",
+   "text": "क्ष",
+   "count": 1
+  },
+  {
+   "name": "CRLF is one whitespace grapheme",
+   "text": "\r\n",
+   "count": 0
+  },
+  {
+   "name": "line separator U+2028 is whitespace",
+   "text": "😀 🎉",
+   "count": 2
+  },
+  {
+   "name": "next line U+0085",
+   "text": "😀🎉",
+   "count": 2,
+   "tsCount": 3
+  },
+  {
+   "name": "zero width no-break space U+FEFF",
+   "text": "﻿",
+   "count": 0,
+   "rustCount": 1
+  },
+  {
+   "name": "zero width space U+200B",
+   "text": "​",
+   "count": 1
+  },
+  {
+   "name": "zero width joiner alone",
+   "text": "‍",
+   "count": 1
+  },
+  {
+   "name": "1 smileys",
+   "text": "😀",
+   "repeat": 1,
+   "count": 1
+  },
+  {
+   "name": "2 smileys",
+   "text": "😀",
+   "repeat": 2,
+   "count": 2
+  },
+  {
+   "name": "19 smileys",
+   "text": "😀",
+   "repeat": 19,
+   "count": 19
+  },
+  {
+   "name": "20 smileys",
+   "text": "😀",
+   "repeat": 20,
+   "count": 20
+  },
+  {
+   "name": "21 smileys",
+   "text": "😀",
+   "repeat": 21,
+   "count": 21
+  },
+  {
+   "name": "25 smileys",
+   "text": "😀",
+   "repeat": 25,
+   "count": 25
+  },
+  {
+   "name": "20 ZWJ families (upper bound)",
+   "text": "👨‍👩‍👧‍👦",
+   "repeat": 20,
+   "count": 20
+  },
+  {
+   "name": "21 ZWJ families (over the bound)",
+   "text": "👨‍👩‍👧‍👦",
+   "repeat": 21,
+   "count": 21
+  },
+  {
+   "name": "20 keycaps (upper bound)",
+   "text": "1️⃣",
+   "repeat": 20,
+   "count": 20
+  },
+  {
+   "name": "21 flags are 21",
+   "text": "🇺🇦",
+   "repeat": 21,
+   "count": 21
+  },
+  {
+   "name": "20 skin-toned thumbs",
+   "text": "👍🏽",
+   "repeat": 20,
+   "count": 20
+  }
+ ]
+}
