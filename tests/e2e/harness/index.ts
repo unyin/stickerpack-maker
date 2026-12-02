@@ -23,6 +23,8 @@ export const ACTIVE_TAB = "button.nav-btn[data-active]";
 
 let server: ChildProcess | null = null;
 let browser: Browser | null = null;
+/** A second Chromium that draws classic (space-taking) scrollbars, started on first use (SPM-102). */
+let classicBrowser: Browser | null = null;
 
 /** The dev server's pid, so a run that died without cleaning up cannot leave a stale server behind (bun test never fires process "exit"). */
 const PID_FILE = join(REPO, "node_modules/.vite-e2e/e2e-server.pid");
@@ -71,6 +73,9 @@ export async function stopHarness(): Promise<void> {
   const b = browser;
   browser = null;
   await b?.close().catch(() => {});
+  const c = classicBrowser;
+  classicBrowser = null;
+  await c?.close().catch(() => {});
 }
 process.on("exit", () => {
   server?.kill("SIGKILL");
@@ -119,20 +124,29 @@ async function startServer(): Promise<void> {
   throw new Error(`vite did not start in time:\n${log}`);
 }
 
-async function startBrowser(): Promise<Browser> {
-  if (browser) return browser;
+/**
+ * The shared headless browser. Playwright launches headless Chromium with --hide-scrollbars, so a scrollbar
+ * takes no width and no test can see content narrow when one appears — which is what it does on Windows
+ * (15-17px). `classicScrollbars` starts a second browser without that flag, for the few tests about a
+ * scrollbar's width (SPM-102); everything else keeps the hidden-scrollbar browser its measurements were made in.
+ */
+async function startBrowser(classicScrollbars = false): Promise<Browser> {
+  if (classicScrollbars ? classicBrowser : browser) return (classicScrollbars ? classicBrowser : browser)!;
   if (!existsSync(CHROMIUM)) throw new Error(`No browser at ${CHROMIUM}; set E2E_CHROMIUM (see tests/e2e/README.md)`);
-  browser = await chromium.launch({
+  const launched = await chromium.launch({
     executablePath: CHROMIUM,
     args: ["--no-sandbox"],
+    ignoreDefaultArgs: classicScrollbars ? ["--hide-scrollbars"] : undefined,
     env: { ...process.env, LD_LIBRARY_PATH: [LIBS, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") } as Record<string, string>,
   });
-  return browser;
+  if (classicScrollbars) classicBrowser = launched;
+  else browser = launched;
+  return launched;
 }
 
-export async function startHarness(): Promise<Browser> {
+export async function startHarness(classicScrollbars = false): Promise<Browser> {
   await startServer();
-  return startBrowser();
+  return startBrowser(classicScrollbars);
 }
 
 export interface App {
@@ -142,8 +156,8 @@ export interface App {
 }
 
 /** A fresh page with the app booted onto the Editor tab (the fake backend seeded). */
-export async function openApp(viewport = { width: 1280, height: 860 }, query = ""): Promise<App> {
-  const b = await startHarness();
+export async function openApp(viewport = { width: 1280, height: 860 }, query = "", classicScrollbars = false): Promise<App> {
+  const b = await startHarness(classicScrollbars);
   // The copy buttons write text to the system clipboard through the browser API:
   // the permission makes `writeText` (and a test's read-back) work headless.
   const context = await b.newContext({ viewport, permissions: ["clipboard-read", "clipboard-write"] });

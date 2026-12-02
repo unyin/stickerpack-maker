@@ -756,7 +756,17 @@ pass.
   scrolling. The icon pass (EPIC-10) will compact the panels later. At the 600px floor minimum
   the left Select body already spills; the right panel's boxes give way there, so its body
   spills only below that floor — the production window cannot reach it, and the e2e case pins
-  the mechanism at a below-floor height through the harness.
+  the mechanism at a below-floor height through the harness. The mode is **per panel, not per
+  tab**: a panel is in it while ANY of its tabs would spill, with a stable scrollbar gutter, so
+  a scrollbar (15-17px on Windows) never narrows one tab's contents against another's.
+- **Switching a side panel's tab moves nothing but the swapped content** (owner finding,
+  2026-12-02, SPM-102, after a Windows pass): the tab strip, every leaf's x and width, the
+  panel body's box and its content width stay put. The selected leaf is semibold and the
+  others regular, and bold text is wider, so each label always lays out at its semibold width
+  (a hidden semibold copy of the text sets the leaf's width; `TabLabel`). The selected leaf's
+  extra height (the leaf look) is the one intended change. The e2e regression test
+  (`panel-jump.e2e.ts`, in a browser that draws classic scrollbars) measures all of it at the
+  default window and at the floor.
 - **Both modes keep identical GEOMETRY** in the top row, the panels and the strip (owner
   decision 2026-11-20, CMT-72): Thumbnail mode greys out **Long side 100** in place, visible
   and disabled with its reason (Save, below). The ONE exception is the Emoji tab's hiding

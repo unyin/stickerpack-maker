@@ -34,6 +34,7 @@ import type { EffectControls } from "../../editor/view/effect-controls";
 import { cutBlocker } from "../../editor/view/geometry";
 import { blockedTitle, toolTitle } from "./titles";
 import { EffectActions, EffectSettings, WarpSettings, effectTargetView } from "./EffectControls";
+import { TabLabel } from "./TabLabel";
 import { TextControls } from "./TextControls";
 import { enteredOf, useControllerVersion, useNativeChange } from "./store";
 import { useToolsBodyScroll } from "./use-tools-body-scroll";
@@ -164,7 +165,7 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
               aria-controls={`editor-tool-panel-${name}`}
               onClick={() => controller.surfaceLeftTab(name)}
             >
-              {TAB_LABELS[name]}
+              <TabLabel text={TAB_LABELS[name]} />
             </Button>
           </Tip>
         ))}

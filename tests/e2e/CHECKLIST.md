@@ -21,7 +21,7 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 | `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-16` |
 | `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-11` |
 | `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
-| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts` | `SPM-94`, `SPM-98` |
+| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts` | `SPM-94`, `SPM-98`, `SPM-102` |
 
 The three buckets are: **Automated** (a running test asserts it), **Sheet-reviewed** (judged by looking at
 `bun run e2e:sheet`), and **Owner-only on the real platform** (a Windows/WebView2/Rust fact no headless
@@ -158,6 +158,11 @@ the Windows system menu.
 - [SPM-98] Enter picks the highlighted pack: the field shows its Title, the list closes, Save enables.
 - [SPM-98] One line per pack in the four old columns, a long Title ellipsizes, the list is the field's width.
 - [SPM-98] The font picker (the same Picker): arrow keys move its one highlight, its entries are one line.
+
+`panel-jump.e2e.ts` (SPM-102, the side panels' tab switching; SPEC §6 Layout; runs in a Chromium that draws classic scrollbars, as WebView2 does):
+
+- [SPM-102] Left tools panel, at 1350x1000 and at the 1100x600 floor: switching Select / Paint / Effects / Text (forward, then back) leaves the panel, tab strip and body boxes, every leaf's x and width, the body's content width and the first content element unchanged.
+- [SPM-102] Right panel, at both window sizes: the same for Layers / Actions / Emoji.
 
 ---
 

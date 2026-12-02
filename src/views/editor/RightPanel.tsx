@@ -13,6 +13,7 @@ import { Tip } from "../../components/Tip";
 import { ActionsPanel } from "./ActionsPanel";
 import { EmojiPanel } from "./EmojiPanel";
 import { LayersPanel } from "./LayersPanel";
+import { TabLabel } from "./TabLabel";
 import { useToolsBodyScroll } from "./use-tools-body-scroll";
 
 const TABS: readonly { name: RightTab; label: string; title: string }[] = [
@@ -58,7 +59,7 @@ export function RightPanel() {
               hidden={name === "emoji" && emojiHidden}
               onClick={() => controller.surfaceRightTab(name)}
             >
-              {label}
+              <TabLabel text={label} />
             </Button>
           </Tip>
         ))}

@@ -145,6 +145,28 @@
   border-radius: 8px 8px 0 0;
 }
 
+/* A leaf's label always occupies its SEMIBOLD width (SPM-102): the selected
+   leaf is semibold and the others regular, and bold text is wider, so a bare
+   label made the selected leaf and everything after it shift on every tab
+   switch. The zero-height, invisible ::after is the label's own text again at
+   semibold; the box is as wide as the wider of the two lines, so the visible
+   text changes weight without changing the leaf's width. */
+.editor-tab-label {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.editor-tab-label::after {
+  content: attr(data-text);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+  pointer-events: none;
+  user-select: none;
+}
+
 /* The active leaf merges into the body: no bottom border, and its 1px
    overlap swallows the body's top border. */
 .editor-tool-tab[aria-selected="true"] {
@@ -169,9 +191,10 @@
      would clip it and add a sideways scrollbar at every window size. A shrunken
      window is the other half of the rule: nothing may be clipped and nothing
      unreachable, so the body becomes a vertical scroll container exactly when
-     its contents would spill — the `data-scroll` attribute useToolsBodyScroll
-     keeps true in that case. The right panel shares this body; its lists
-     scroll inside their own boxes.
+     any of the panel's tabs would spill — the `data-scroll` attribute
+     useToolsBodyScroll keeps true in that case, for all of the panel's tabs
+     at once so that no tab switch changes the contents' width. The right
+     panel shares this body; its lists scroll inside their own boxes.
      The residual trade-off, on purpose: in the shrunk scroll mode the font
      popup is clipped at the panel edge. Its list scrolls internally, so every
      font stays reachable, and the icon pass (EPIC-10) will compact the panels
@@ -188,6 +211,10 @@
 .editor-tools-body[data-scroll="1"] {
   overflow-y: auto;
   overflow-x: clip;
+  /* The mode covers every tab of the panel (SPM-102), the ones that fit
+     included: the gutter keeps their width the same as the tabs that scroll,
+     so switching tabs never narrows or widens the contents. */
+  scrollbar-gutter: stable;
 }
 
 /* One category, as a bordered section with a mini-heading (the mockup's

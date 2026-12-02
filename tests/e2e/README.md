@@ -32,6 +32,10 @@ without it a single-file run still works (the next run kills a stale server thro
 | `E2E_PORT` | dev-server port | `5295` |
 | `E2E_SERVER_LOG` | file that receives the Vite server's output (debugging) | unset |
 
+Playwright starts headless Chromium with `--hide-scrollbars`, so in the default browser a scrollbar
+takes no width. A test about a scrollbar's width (SPM-102) passes `classicScrollbars: true` to `e2e()`
+and runs in a second Chromium without that flag, where scrollbars take 15px as they do in WebView2.
+
 ## Machine setup (Linux/WSL without root)
 
 1. `playwright-core` is a devDependency (Apache-2.0, build/test tooling only, never shipped, so it
