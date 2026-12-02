@@ -200,9 +200,8 @@ export class Backend {
       case "repoint_library":
         this.libraryPath = args.path;
         this.generation++;
-        // A re-pointed Library is another Library: the old ids no longer resolve.
-        this.stickers = [];
-        this.packs = [];
+        // The new Library here is the same data restored elsewhere: ids still resolve in the
+        // backend, so "gone" can only come from the app's own Library-generation bookkeeping.
         return this.appState();
       case "set_emoji_style":
         return this.appState();
@@ -353,7 +352,7 @@ export class Backend {
   }
 
   private async save(body: Uint8Array, m: any): Promise<unknown> {
-    this.lastSave = { width: m.width, height: m.height, format: m.format, target: m.target, emojiString: m.emojiString };
+    this.lastSave = { width: m.width, height: m.height, format: m.format, target: m.target, emojiString: m.emojiString, layers: m.layers.map((l: any) => ({ text: l.text?.text ?? null, textColor: l.text?.color ?? null, fontFamily: l.text?.fontFamily ?? null, transform: l.transform })) };
     const thumb = m.target.kind === "thumbnail";
     const side = thumb ? 100 : 512;
     const ok = thumb ? m.width === side && m.height === side : Math.max(m.width, m.height) === side;

@@ -71,6 +71,14 @@ export class Ed {
   async say(): Promise<string> {
     return ((await this.message.innerText()) ?? "").trim();
   }
+  /** The note's own text, without the "Show in Pack Manager" link button appended to it. */
+  async note(): Promise<string> {
+    return this.message.evaluate((p) => {
+      const c = p.cloneNode(true) as HTMLElement;
+      c.querySelectorAll("button").forEach((b) => b.remove());
+      return (c.textContent ?? "").trim();
+    });
+  }
   field(label: string): Locator {
     return this.page.locator(`[aria-label="${label}"]`).first();
   }
@@ -255,5 +263,32 @@ export class Ed {
     await this.page.waitForSelector(".editor-workspace:not([hidden]) .editor-layers-list li", { state: "attached" });
     await this.page.waitForSelector(".editor-workspace:not([hidden])");
     await this.settle(300);
+  }
+  // ---- saving ----
+  get saveDialog(): Locator {
+    return this.page.locator("dialog[open]");
+  }
+  /** Open the Save dialog with Ctrl+S and wait for it (the pack list loaded). */
+  async openSave(title = "Save sticker"): Promise<void> {
+    await this.page.keyboard.press("Control+s");
+    await this.page.waitForSelector(`dialog[open] h2:has-text('${title}')`);
+    await this.settle(350);
+  }
+  async pickPack(title = "Cats"): Promise<void> {
+    const opt = this.saveDialog.locator("li.pack-combo-option", { hasText: title });
+    if (!(await opt.isVisible())) await this.saveDialog.locator("input.pack-combo-input").click();
+    await opt.click();
+    await this.settle(100);
+  }
+  async chooseFormat(f: "png" | "webp"): Promise<void> {
+    await this.saveDialog.locator(`label.editor-format-half:has(input[value=${f}])`).click();
+  }
+  async checkedFormat(): Promise<string> {
+    return this.saveDialog.evaluate((d) => (d.querySelector("input[name=save-format]:checked") as HTMLInputElement | null)?.value ?? "");
+  }
+  /** The dialog's Save button, then wait for the dialog to go (or not). */
+  async pressSave(): Promise<void> {
+    await this.saveDialog.locator("button:has-text('Save')").first().click();
+    await this.settle(400);
   }
 }
