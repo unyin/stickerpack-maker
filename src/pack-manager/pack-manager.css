@@ -371,15 +371,37 @@ body.pm-row-dragging * {
 
 /* The header's fields keep their pre-shadcn height: an 18px Title in the
    default 32px control would sit cramped, and 38px is the status row's own
-   height beside them (`.pm-header-status`), so the header keeps one line. */
+   height beside them (`.pm-header-status`), so the header keeps one line. This
+   is the Short Name's; the Title is a textarea (below) and takes the same 38px
+   from its own rule. */
 .pm-header-field input {
   height: 38px;
 }
 
+/* The Title shows its whole text, however long: it is a textarea, so it wraps
+   and grows with its text instead of scrolling the end out of sight the way an
+   input does, and it sizes to its own text (`field-sizing: content`) between
+   the 260px floor it always had and the header line's width. A Title too long
+   for the line takes the line and grows to a second row, and the header's own
+   wrap puts Short Name and the status row below it, so nothing is ever
+   clipped. `field-sizing` is Chromium/WebView2's; WebView2 is the only engine
+   the app ships in. The paddings + the 26px line keep the input's 38px
+   single-row height while a Title fits (owner, 2026-12-02, SPM-94). Measured
+   in the e2e harness at the 1100px window floor: 64 worst-case "W" glyphs need
+   1271px at 18px/600 against 1038px of room on the Title's own line, so the
+   field becomes two rows there; the harness's DejaVu Sans is wider than
+   Windows' Segoe UI, so the rule is conservative (measurements in SPEC §5). */
 .pm-title-input {
   font-size: 18px;
   font-weight: 600;
   min-width: 260px;
+  max-width: 100%;
+  min-height: 38px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  line-height: 26px;
+  resize: none;
+  field-sizing: content;
 }
 
 /* Right after the Short Name it belongs with (owner, 2026-11-21). */

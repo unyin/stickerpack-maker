@@ -553,6 +553,19 @@ every sticker in order with its emoji, to copy from. All of it is owner decision
   whatever font Windows draws. The header stays on one line at the 1100px window minimum
   (owner decisions 2026-11-25). Those two buttons, and no other, take 12px of side padding
   instead of the app-wide 18px, to make that fit.
+  A Title too long for that line is never clipped, it makes the header wrap: the field is a
+  one-row textarea that sizes to its own text (`field-sizing: content`, max-width 100%, and
+  the 260px minimum it always had; an input cannot wrap, it only scrolls its text out of
+  sight) and, when even one line cannot hold it, it takes its own line at full width and grows
+  to a second row, with Short Name and the status row wrapping below it — so a full-length
+  Title (64 characters, limits.json) is shown whole, and the one-line rule above holds for
+  every Title that fits it (owner, 2026-12-02, SPM-94). Measured in the e2e harness at the
+  1100px window floor, in its default font: 64 worst-case "W" glyphs need 1271px at the
+  Title's 18px/600 against 1060px of header line (1038px inside the field), so the Title
+  takes two rows there; the 251px-wide field before the rule clipped 1020px of that text.
+  The harness's `system-ui` is DejaVu Sans, wider than Windows' Segoe UI, so the rule is
+  conservative. The field's single-row height stays 38px, so every Title that fits keeps the
+  header's one line.
 - **The Live badge** is a solid green fill (`--live-bg`, one value in both themes, so nothing
   changes between themes) with the same dark text (`--accent-text`) as before, loud on purpose;
   Draft stays the quiet grey badge. It applies in the pack header and the Pack list alike (one

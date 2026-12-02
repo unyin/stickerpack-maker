@@ -18,6 +18,7 @@ import { Tip } from "../../components/Tip";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { Textarea } from "../../components/ui/textarea";
 import { Icon } from "../../react/Icon";
 import { editorCanImport, IMPORT_EXTENSIONS } from "../../shared/import-extensions";
 import { stickerOrigin, type StickerOrigin } from "../../shared/sticker-origin";
@@ -251,7 +252,7 @@ export class PackViewStore {
   // ---- Header ----
 
   /** A keystroke in Title: the field's own validity and the reason in the message line. */
-  typeTitle(input: HTMLInputElement): void {
+  typeTitle(input: HTMLTextAreaElement): void {
     // No `maxlength`: it counts UTF-16 units; the limit counts characters like the core.
     this.command(() => this.checkField(input, titleProblem(input.value)));
   }
@@ -261,7 +262,7 @@ export class PackViewStore {
     this.command(() => this.checkField(input, shortNameProblem(input.value, { allowEmpty: false })));
   }
 
-  private checkField(input: HTMLInputElement, problem: string | null): void {
+  private checkField(input: HTMLInputElement | HTMLTextAreaElement, problem: string | null): void {
     input.setAttribute("aria-invalid", String(problem !== null));
     this.message = problem ?? "";
   }
@@ -273,7 +274,7 @@ export class PackViewStore {
    * answer arrives after the view unmounted writes a detached element instead
    * of throwing.
    */
-  async commitTitle(input: HTMLInputElement): Promise<void> {
+  async commitTitle(input: HTMLTextAreaElement): Promise<void> {
     await this.run(async () => {
       try {
         const why = titleProblem(input.value);
@@ -657,7 +658,7 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
   const rootRef = useRef<HTMLElement>(null);
   const gridRef = useRef<HTMLOListElement>(null);
   const panelRef = useRef<HTMLElement>(null);
-  const titleRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
   const shortRef = useRef<HTMLInputElement>(null);
   // The drag host, rebuilt each render so `enabled()` reads the store's current
   // mode and busy state, and `grid` resolves off the ref: the one mounted `<ol>`.
@@ -687,7 +688,7 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
   useEffect(() => {
     const title = titleRef.current!;
     const short = shortRef.current!;
-    const commitTitle = (e: Event): void => void store.commitTitle(e.currentTarget as HTMLInputElement);
+    const commitTitle = (e: Event): void => void store.commitTitle(e.currentTarget as HTMLTextAreaElement);
     const commitShortName = (e: Event): void => void store.commitShortName(e.currentTarget as HTMLInputElement);
     title.addEventListener("change", commitTitle);
     short.addEventListener("change", commitShortName);
@@ -790,15 +791,24 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
       <div className="pm-header">
         <label className="pm-header-field">
           <span className="field-label">Title</span>
-          <Input
+          {/* A one-row textarea, not an input: an input scrolls its text out of
+              sight once it outgrows the box, and a full-length Title (64 chars,
+              limits.json) is wider than the header's line at the 1100px floor,
+              so the field wraps it onto a second row instead (owner, 2026-12-02,
+              SPM-94). CSS gives it the input's look (pack-manager.css). */}
+          <Textarea
             ref={titleRef}
             className="pm-title-input w-auto"
-            type="text"
+            rows={1}
             aria-label="Title"
             disabled={store.busy}
             onInput={(e) => store.typeTitle(e.currentTarget)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
+              // Enter still ends the edit like an input's: no newline in a Title.
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
             }}
           />
         </label>
