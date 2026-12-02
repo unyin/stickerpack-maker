@@ -296,6 +296,20 @@ pub fn set_short_name(
     }
 }
 
+/// Pack-folder rename and delete go through these two wrappers so tests can
+/// make them fail on every OS (`files::fault`); outside tests they are plain `fs`.
+fn folder_rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    files::fault::check_blocked(from)?;
+    fs::rename(from, to)
+}
+
+fn folder_remove_all(dir: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    files::fault::check_blocked(dir)?;
+    fs::remove_dir_all(dir)
+}
+
 /// Complete a pending folder rename (left by an interrupted or blocked
 /// Short Name edit) and return the settled pack. Idempotent; runs on pack
 /// open/refresh and before any operation touching the pack's files.
@@ -317,7 +331,7 @@ pub fn settle_pack_folder(conn: &Connection, library_dir: &Path, pack_id: i64) -
                 new_dir.display()
             ))
         }
-        (true, false) => fs::rename(library_dir.join(&old), &new_dir).map_err(|e| {
+        (true, false) => folder_rename(&library_dir.join(&old), &new_dir).map_err(|e| {
             format!(
                 "cannot rename pack folder {} to {}: {e}; close any window using it and refresh",
                 library_dir.join(&old).display(),
@@ -491,7 +505,7 @@ pub fn delete_pack(
     let mut leftover = None;
     for folder in folders {
         let dir = library_dir.join(folder);
-        match fs::remove_dir_all(&dir) {
+        match folder_remove_all(&dir) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
@@ -1104,20 +1118,18 @@ mod tests {
         assert!(load_pack(&lib.conn, pack.id).unwrap().folder_rename_from.is_some());
     }
 
-    #[cfg(unix)]
     #[test]
     fn blocked_folder_rename_stays_pending_and_retries_later() {
-        use std::os::unix::fs::PermissionsExt;
         let mut lib = Lib::new();
         let pack = lib.create("Pack", Some("before")).unwrap();
-        // The edit committed; then the folder cannot be renamed — a
-        // read-only Library folder stands in for a folder held open by
-        // Explorer on Windows. (Read-only also blocks DB writes, so the
-        // commit is simulated before the block is applied.)
+        // The edit committed; then the folder cannot be renamed — the fault
+        // hook stands in for a folder held open by Explorer on Windows.
+        // (The commit is simulated before the block is applied.)
         commit_rename_without_moving(&lib, pack.id, "before", "after");
-        fs::set_permissions(lib.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        let _reset = files::fault::Reset;
+        files::fault::block(lib.path());
         let blocked = settle_pack_folder(&lib.conn, lib.path(), pack.id);
-        fs::set_permissions(lib.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        files::fault::reset();
         assert!(blocked.unwrap_err().contains("close any window"));
         let pending = load_pack(&lib.conn, pack.id).unwrap();
         assert_eq!(pending.short_name, "after");
@@ -1417,18 +1429,17 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn delete_pack_reports_a_leftover_folder_after_committing() {
-        use std::os::unix::fs::PermissionsExt;
         let mut lib = Lib::new();
         let pack = lib.create("Stuck", None).unwrap();
         let dir = pack_dir(lib.path(), &pack);
         fs::write(dir.join("001.png"), "A").unwrap();
-        // A read-only folder: its files cannot be unlinked.
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        // The folder cannot be removed (held open by another process).
+        let _reset = files::fault::Reset;
+        files::fault::block(&dir);
         let outcome = lib.delete(pack.id);
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        files::fault::reset();
         let leftover = outcome.unwrap().expect("leftover folder must be reported");
         assert_eq!(leftover.path, dir);
         assert!(!leftover.reason.is_empty());

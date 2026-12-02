@@ -1356,40 +1356,48 @@ mod tests {
         assert_eq!(lib.tags(q.id), some(&["Z"]));
     }
 
-    #[cfg(unix)]
+    /// Whatever copy fails (first, middle or last), Send-to-pack phase 1 rolls
+    /// back every copy: nothing half-copied, originals untouched. The failure
+    /// is injected through `files::fault`, so this runs the same on every OS.
     #[test]
     fn a_failed_copy_rolls_back_every_copy_and_keeps_the_originals() {
-        use std::os::unix::fs::PermissionsExt;
-        let mut lib = Lib::new();
-        let src = lib.pack("src");
-        let dst = lib.pack("dst");
-        let s = lib.seed(src.id, &["A", "B", "C"]);
-        let unreadable = lib.dir_of(src.id).join(&s[1].file_name);
-        fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
-        let result = send_to_pack(&mut lib.conn, lib.dir.path(), &[s[0].id, s[1].id, s[2].id], dst.id, true);
-        fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o644)).unwrap();
-        let failure = result.unwrap_err();
-        assert_eq!(failure.file_errors.len(), 1);
-        assert_eq!(failure.file_errors[0].path, unreadable);
-        assert!(lib.tags(dst.id).is_empty());
-        lib.assert_consistent(dst.id);
-        assert_eq!(lib.tags(src.id), some(&["A", "B", "C"]));
-        lib.assert_consistent(src.id);
+        for failing in 1..=3 {
+            let mut lib = Lib::new();
+            let src = lib.pack("src");
+            let dst = lib.pack("dst");
+            let s = lib.seed(src.id, &["A", "B", "C"]);
+            let failing_source = lib.dir_of(src.id).join(&s[failing - 1].file_name);
+            let target_dir = lib.dir_of(dst.id);
+            let target_before: Vec<_> = fs::read_dir(&target_dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+            let _reset = crate::library::files::fault::Reset;
+            crate::library::files::fault::fail_nth_copy(failing);
+            let failure = send_to_pack(&mut lib.conn, lib.dir.path(), &[s[0].id, s[1].id, s[2].id], dst.id, true)
+                .unwrap_err();
+            crate::library::files::fault::reset();
+            assert_eq!(failure.file_errors.len(), 1, "failing copy {failing}");
+            assert_eq!(failure.file_errors[0].path, failing_source);
+            assert!(lib.tags(dst.id).is_empty());
+            lib.assert_consistent(dst.id);
+            assert_eq!(lib.tags(src.id), some(&["A", "B", "C"]));
+            lib.assert_consistent(src.id);
+            // No staged copy is left behind in the target folder.
+            let target_after: Vec<_> = fs::read_dir(&target_dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+            assert_eq!(target_after, target_before, "failing copy {failing} left files in the target");
+        }
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_delete_phase_failure_reports_the_final_state() {
-        use std::os::unix::fs::PermissionsExt;
         let mut lib = Lib::new();
         let src = lib.pack("src");
         let dst = lib.pack("dst");
         let s = lib.seed(src.id, &["A", "B", "C"]);
         // Copies land in dst; the source folder refuses the delete renames.
         let src_dir = lib.dir_of(src.id);
-        fs::set_permissions(&src_dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let _reset = crate::library::files::fault::Reset;
+        crate::library::files::fault::block(&src_dir);
         let result = send_to_pack(&mut lib.conn, lib.dir.path(), &[s[0].id], dst.id, true);
-        fs::set_permissions(&src_dir, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::library::files::fault::reset();
         let report = result.unwrap();
         assert_eq!(report.copied.len(), 1);
         assert_eq!(lib.tags(dst.id), some(&["A"]));

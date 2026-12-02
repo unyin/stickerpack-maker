@@ -85,6 +85,8 @@ pub fn stage_copy(pack_dir: &Path, source: &Path) -> Result<String, String> {
 /// Copy a file and verify the copy byte-for-byte (sticker files are at
 /// most `limits::STICKER_MAX_KB`, so a full comparison is cheap). Removes the failed copy.
 pub fn copy_verified(source: &Path, dest: &Path) -> Result<(), String> {
+    #[cfg(test)]
+    fault::before_copy(source, dest)?;
     fs::copy(source, dest)
         .map_err(|e| format!("cannot copy {} to {}: {e}", source.display(), dest.display()))?;
     let original = fs::read(source)
@@ -287,6 +289,20 @@ pub(crate) fn apply_plan_with_fault(
     Ok(())
 }
 
+/// The engine's file moves go through these two wrappers so tests can make
+/// them fail on every OS (see `fault`); outside tests they are plain `fs`.
+fn engine_rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    fault::check_blocked(from)?;
+    fs::rename(from, to)
+}
+
+fn engine_remove_file(path: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    fault::check_blocked(path)?;
+    fs::remove_file(path)
+}
+
 /// Phase 1: move every step's source (if present) to its deterministic
 /// temp. Absent sources are skipped; an existing temp is tampering.
 fn vacate(pack_dir: &Path, steps: &[Step]) -> Result<(), String> {
@@ -297,7 +313,7 @@ fn vacate(pack_dir: &Path, steps: &[Step]) -> Result<(), String> {
             if temp.exists() {
                 return Err(tampered(&temp));
             }
-            fs::rename(&from, &temp)
+            engine_rename(&from, &temp)
                 .map_err(|e| format!("cannot rename {} to temp: {e}", from.display()))?;
         }
     }
@@ -321,11 +337,11 @@ fn place(
                     if dest.exists() {
                         return Err(tampered(&dest));
                     }
-                    fs::rename(&temp, &dest)
+                    engine_rename(&temp, &dest)
                         .map_err(|e| format!("cannot rename temp to {}: {e}", dest.display()))?;
                 }
                 None => {
-                    fs::remove_file(&temp)
+                    engine_remove_file(&temp)
                         .map_err(|e| format!("cannot delete {}: {e}", temp.display()))?;
                 }
             }
@@ -349,6 +365,18 @@ pub fn recover(conn: &Connection, pack_dir: &Path, pack_id: i64) -> Result<(), S
 /// `apply_plan` runs it after the caller has staged copies for this very
 /// plan, and those staged temps must survive until the plan adopts them.
 fn roll_forward(conn: &Connection, pack_dir: &Path, pack_id: i64) -> Result<(), String> {
+    roll_forward_with_fault(conn, pack_dir, pack_id, &|_| Ok(()))
+}
+
+/// `roll_forward` with the crash-simulation seam, for tests of an
+/// interrupted recovery: `fault` sees `AfterPhase1` (once the vacate pass
+/// is done) and `Phase2Step(i)` after each placement.
+pub(crate) fn roll_forward_with_fault(
+    conn: &Connection,
+    pack_dir: &Path,
+    pack_id: i64,
+    fault: &dyn Fn(FaultPoint) -> Result<(), String>,
+) -> Result<(), String> {
     if let Some((steps, phase1_done)) = load_journal(conn, pack_id)? {
         // Complete phase 1 for any source still under its old name — only
         // while phase 1 is unconfirmed. Once phase 2 has placed files, an
@@ -357,12 +385,84 @@ fn roll_forward(conn: &Connection, pack_dir: &Path, pack_id: i64) -> Result<(), 
         if !phase1_done {
             vacate(pack_dir, &steps)?;
         }
+        fault(FaultPoint::AfterPhase1)?;
         // Complete phase 2 for any remaining temp (absent = already done, or
         // a Missing source whose slot stays file-less).
-        place(pack_dir, &steps, |_| Ok(()))?;
+        place(pack_dir, &steps, |i| fault(FaultPoint::Phase2Step(i)))?;
         clear_journal(conn, pack_id)?;
     }
     Ok(())
+}
+
+/// Test-only failure injection that works the same on every OS, so the
+/// failure paths do not depend on Unix permission tricks. All state is
+/// thread-local: each test runs on its own thread, so tests never see each
+/// other's faults. Hold a `Reset` (or call `reset()`) to clear them.
+#[cfg(test)]
+pub(crate) mod fault {
+    use std::cell::{Cell, RefCell};
+    use std::path::{Path, PathBuf};
+
+    thread_local! {
+        /// 1-based number of the `copy_verified` call that fails, counted from when it was set.
+        static FAIL_COPY_NUMBER: Cell<Option<usize>> = const { Cell::new(None) };
+        static COPY_CALLS: Cell<usize> = const { Cell::new(0) };
+        /// Engine renames/removes, folder renames and folder deletes at or
+        /// under this path fail, like a folder held open by another process.
+        static BLOCKED: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    }
+
+    /// Make the `n`th `copy_verified` call from now on (1-based) fail.
+    pub(crate) fn fail_nth_copy(n: usize) {
+        COPY_CALLS.set(0);
+        FAIL_COPY_NUMBER.set(Some(n));
+    }
+
+    /// Make every engine file move, pack-folder rename and pack-folder
+    /// delete at or under `path` fail until `reset()`.
+    pub(crate) fn block(path: &Path) {
+        BLOCKED.with(|b| *b.borrow_mut() = Some(path.to_path_buf()));
+    }
+
+    pub(crate) fn reset() {
+        FAIL_COPY_NUMBER.set(None);
+        COPY_CALLS.set(0);
+        BLOCKED.with(|b| *b.borrow_mut() = None);
+    }
+
+    /// Clears the faults when dropped, so a failing assert cannot leave one set.
+    pub(crate) struct Reset;
+
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            reset();
+        }
+    }
+
+    pub(crate) fn before_copy(source: &Path, dest: &Path) -> Result<(), String> {
+        let n = COPY_CALLS.get() + 1;
+        COPY_CALLS.set(n);
+        if FAIL_COPY_NUMBER.get() == Some(n) {
+            return Err(format!(
+                "cannot copy {} to {}: simulated copy failure",
+                source.display(),
+                dest.display()
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_blocked(path: &Path) -> std::io::Result<()> {
+        let blocked = BLOCKED.with(|b| b.borrow().as_ref().is_some_and(|dir| path.starts_with(dir)));
+        if blocked {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "simulated: held open by another process",
+            ))
+        } else {
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]
@@ -605,6 +705,73 @@ mod tests {
             recover(&h.conn, h.path(), 1).unwrap();
             assert_rotation_final(&h);
         }
+    }
+
+    /// A recovery interrupted at each of its own steps must itself be
+    /// recoverable: replaying it lands on the committed state (ADR-0004).
+    /// Interrupting after the vacate pass or before the first placement is
+    /// safe today; the ignored test below is the case that is not.
+    #[test]
+    fn an_interrupted_recovery_that_has_not_placed_anything_replays_cleanly() {
+        for point in [FaultPoint::AfterPhase1, FaultPoint::Phase2Step(0)] {
+            let mut h = four_files();
+            let steps = rotation_plan();
+            let Harness { dir, conn } = &mut h;
+            apply_plan_with_fault(conn, dir.path(), 1, &steps, rotation_mutate, &|p| {
+                if p == FaultPoint::AfterCommit {
+                    Err("simulated crash".to_string())
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+            // Recovery itself dies at `point`; step 0 is only the delete of 004.
+            let err = roll_forward_with_fault(&h.conn, h.path(), 1, &|p| {
+                if p == point {
+                    Err("recovery crash".to_string())
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+            assert_eq!(err, "recovery crash");
+            recover(&h.conn, h.path(), 1).unwrap();
+            assert_rotation_final(&h);
+        }
+    }
+
+    /// SPM-100: `roll_forward` vacates and places without first writing
+    /// `phase = 1`, so a recovery interrupted after placing some files leaves
+    /// phase 0, and the next replay vacates again, re-permuting files that
+    /// already sit under their final names. Today the replay errors as
+    /// "conflicting files" (the temp of a later step is already occupied);
+    /// either way the pack does not reach the committed state.
+    #[test]
+    #[ignore = "SPM-100: roll_forward re-permutes after an interrupted recovery"]
+    fn an_interrupted_recovery_replays_to_the_committed_state() {
+        let mut h = four_files();
+        let steps = rotation_plan();
+        let Harness { dir, conn } = &mut h;
+        apply_plan_with_fault(conn, dir.path(), 1, &steps, rotation_mutate, &|p| {
+            if p == FaultPoint::AfterCommit {
+                Err("simulated crash".to_string())
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap_err();
+        // Recovery dies after placing step 1 (001.png's content now sits at 002.png).
+        roll_forward_with_fault(&h.conn, h.path(), 1, &|p| {
+            if p == FaultPoint::Phase2Step(1) {
+                Err("recovery crash".to_string())
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap_err();
+        let replay = recover(&h.conn, h.path(), 1);
+        assert!(replay.is_ok(), "the replay of an interrupted recovery failed: {replay:?}");
+        assert_rotation_final(&h);
     }
 
     #[test]
