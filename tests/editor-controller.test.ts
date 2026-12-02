@@ -5,13 +5,21 @@
 // view renders from, so its notify counts are what "one synchronous render
 // per command" rests on.
 import { expect, test } from "bun:test";
-import { EditorController, editorController, surfacedTab, TOOL_PANEL } from "../src/editor/app/editor-controller";
+import {
+  EditorController,
+  editorController,
+  surfacedTab,
+  TOOL_PANEL,
+  type EffectControlsPort,
+} from "../src/editor/app/editor-controller";
 import { startCanvas, STICKER } from "../src/editor/model/constraints";
 import { addRasterLayer, centeredPlacement, IDENTITY, newDocument, type RgbaImage } from "../src/editor/model/document";
 import { SessionEmoji } from "../src/editor/model/emoji";
 import { EditorSession } from "../src/editor/model/session";
 import { moveWandGesture, startWandGesture } from "../src/editor/model/wand";
+import { WARP_DEFAULTS } from "../src/editor/model/warp";
 import type { EditorStage } from "../src/editor/view/stage";
+import type { TextEditOverlay } from "../src/editor/view/text-edit";
 
 function image(width = 4, height = 4): RgbaImage {
   return { width, height, pixels: new Uint8ClampedArray(width * height * 4) };
@@ -171,11 +179,34 @@ test("endWand notifies once even when the fill did not change", () => {
   expect(controller.toleranceValue).toBe(gesture.tolerance); // pending for the render pass
 });
 
+/** The EffectControls island's port, holding a warp radius a test can move. */
+function effectsPort(radius: number): { port: EffectControlsPort; settings: { radius: number; strength: number } } {
+  const settings = { radius, strength: 40 };
+  const port: EffectControlsPort = {
+    effect: () => ({ kind: "glow", color: "#ffffff", size: 4, strength: 50 }) as never,
+    warp: () => settings,
+    setWarp: (next) => Object.assign(settings, next),
+  };
+  return { port, settings };
+}
+
 test("effectSettingsChanged notifies once: the slider bumps the version", () => {
   const { controller } = started();
+  controller.attachEffectControls(effectsPort(30).port);
   const notifies = counter(controller);
   controller.effectSettingsChanged();
   expect(notifies()).toBe(1);
+});
+
+// S08: the stage's brush radius reads the controller, never the island.
+test("warpRadius starts at the default and follows the island's radius on a slider change", () => {
+  const { controller } = started();
+  expect(controller.warpRadius).toBe(WARP_DEFAULTS.radius);
+  const { port, settings } = effectsPort(30);
+  controller.attachEffectControls(port);
+  settings.radius = 77; // the slider moved
+  controller.effectSettingsChanged();
+  expect(controller.warpRadius).toBe(77);
 });
 
 test("run() notifies exactly twice: its start and its finally", async () => {
@@ -252,12 +283,113 @@ test("attachStage notifies once outside a command and adds none inside startSess
   controller.attachStage(someStage());
   expect(outside()).toBe(1);
 
+  // Inside a command the registration adds none: only the command's own exit notifies.
   const fresh = new EditorController();
-  fresh.subscribeSessionStart(() => fresh.attachStage(someStage()));
+  fresh.session = new EditorSession(newDocument(image(), "image", startCanvas(STICKER)));
   const inside = counter(fresh);
-  fresh.startSession({ image: image(), name: "image" }, STICKER, null, null);
-  expect(inside()).toBe(1); // startSession's own exit, not the registration's
-  expect(fresh.stage).not.toBeNull();
+  fresh.setTool("rect"); // any command
+  expect(inside()).toBe(1);
+  expect(fresh.stage).toBeNull(); // the stage is the view's: built after the notify, in an effect
+});
+
+// S08: no session-start event any more: the view builds the stage in an effect
+// keyed on the session, so startSession is one command with one notify.
+test("startSession notifies once, builds no stage, and drops any cached view", () => {
+  const controller = new EditorController();
+  controller.viewTransform = { scale: 2, x: 5, y: 6 };
+  const notifies = counter(controller);
+  controller.startSession({ image: image(), name: "image" }, STICKER, null, null);
+  expect(notifies()).toBe(1);
+  expect(controller.session).not.toBeNull();
+  expect(controller.stage).toBeNull();
+  expect(controller.viewTransform).toBeNull(); // a new session fits as ever
+});
+
+test("endSession detaches the stage and drops the cached view, in one notify", () => {
+  const { controller } = started();
+  controller.attachStage(someStage());
+  controller.viewTransform = { scale: 2, x: 5, y: 6 };
+  const notifies = counter(controller);
+  controller.endSession();
+  expect(notifies()).toBe(1); // detachStage nests in the command
+  expect(controller.stage).toBeNull();
+  expect(controller.viewTransform).toBeNull();
+  expect(controller.session).toBeNull();
+});
+
+test("detachStage unhooks the forwarder; a re-attach puts it back behind the stage's own listener (remount)", () => {
+  const controller = new EditorController();
+  const session = new EditorSession(newDocument(image(), "image", startCanvas(STICKER)));
+  controller.session = session;
+  const order: string[] = [];
+  // Mount 1: the stage's own listener, then the forwarder.
+  const unsubscribeFirst = session.subscribe(() => order.push("stage1"));
+  controller.attachStage(someStage());
+  controller.subscribe(() => order.push("forwarder")); // the store listener the forwarder's notify reaches
+  // The tab switch: cleanup saves nothing here, detaches, destroys the stage.
+  unsubscribeFirst();
+  controller.detachStage();
+  expect(controller.stage).toBeNull();
+  order.length = 0; // detachStage's own notify
+  addLayer(session);
+  expect(order).toEqual([]); // no forwarder, no stage listener: nothing runs while unmounted
+  // Mount 2: a new stage subscribes first, the attach re-takes the forwarder after it.
+  session.subscribe(() => order.push("stage2"));
+  controller.attachStage(someStage());
+  order.length = 0;
+  addLayer(session);
+  expect(order).toEqual(["stage2", "forwarder"]); // stage first, controller forwarder second
+});
+
+test("detachStage notifies like attachStage, none extra inside a command", () => {
+  const { controller } = started();
+  controller.attachStage(someStage());
+  const outside = counter(controller);
+  controller.detachStage();
+  expect(outside()).toBe(1);
+});
+
+// S08: the zoom label's channel. The stage reports every pan and zoom frame
+// here; none of them may re-render the Editor.
+test("setZoom reaches its own subscribers and never bumps the version or the store", () => {
+  const { controller } = started();
+  const versionBefore = controller.version;
+  const storeNotifies = counter(controller);
+  const seen: number[] = [];
+  const unsubscribe = controller.subscribeView(() => seen.push(controller.zoom));
+  controller.setZoom(0.5);
+  controller.setZoom(2);
+  expect(seen).toEqual([0.5, 2]);
+  expect(controller.version).toBe(versionBefore);
+  expect(storeNotifies()).toBe(0);
+  unsubscribe();
+  controller.setZoom(1);
+  expect(seen).toEqual([0.5, 2]);
+});
+
+// S08: the overlay CanvasPanel creates per mount registers like the stage does.
+test("the text overlay registers silently and detaches only itself", () => {
+  const { controller } = started();
+  const notifies = counter(controller);
+  const first = { isOpen: false } as unknown as TextEditOverlay;
+  const second = { isOpen: false } as unknown as TextEditOverlay;
+  controller.attachTextOverlay(first);
+  expect(controller.textOverlay).toBe(first);
+  controller.attachTextOverlay(second); // the next mount registers before the old one's cleanup
+  controller.detachTextOverlay(first); // a stale cleanup must not drop the live overlay
+  expect(controller.textOverlay).toBe(second);
+  controller.detachTextOverlay(second);
+  expect(controller.textOverlay).toBeNull();
+  expect(notifies()).toBe(0);
+});
+
+test("the session-end event stays: CanvasPanel closes the overlay from it, before the notify renders", () => {
+  const { controller } = started();
+  const order: string[] = [];
+  controller.subscribeSessionEnd(() => order.push("overlay closed"));
+  controller.subscribe(() => order.push("render"));
+  controller.endSession();
+  expect(order).toEqual(["overlay closed", "render"]);
 });
 
 test("attachStage puts the forwarder after the stage's own session listener", () => {
