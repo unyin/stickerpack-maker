@@ -5,7 +5,7 @@ import { FIX, type Ed } from "./harness/editor";
 
 const TOOL_TAB_OF: Record<string, string> = { Move: "Select", Rectangle: "Select", Lasso: "Select", Wand: "Select", Erase: "Paint", Restore: "Paint", Warp: "Paint", Outline: "Effects", Glow: "Effects" };
 
-e2e("[#10b] an enabled control shows its SPEC §2 tooltip (Name (Shortcut) — description) in the styled Tooltip, not the native title", async (e) => {
+e2e("[#10b] an enabled control shows its SPEC §2 tooltip (Name (Shortcut) — description) in the styled Tooltip, not the native title; a disabled one (Undo) falls back to its contract text", async (e) => {
   await e.openImage(FIX.photo);
   const undo = e.btn("Undo");
   const fit = e.btn("Fit in 512");
@@ -16,6 +16,16 @@ e2e("[#10b] an enabled control shows its SPEC §2 tooltip (Name (Shortcut) — d
     expect(await loc.getAttribute("title"), `${stem}: no native title while enabled`).toBeNull();
   }
   expect(await e.title(undo)).toMatch(/^Undo \(Ctrl\+Z\) — /);
+});
+
+e2e("[#10c] clicking an enabled control closes its tooltip, and the popup never takes the pointer", async (e) => {
+  await e.openImage(FIX.photo);
+  const move = e.tool("Move");
+  await e.hoverTip(move);
+  const tip = e.page.locator("[data-slot=tooltip-content]");
+  expect(await tip.first().evaluate((n) => getComputedStyle(n).pointerEvents), "popup is pointer-transparent").toBe("none");
+  await move.click();
+  await tip.first().waitFor({ state: "hidden", timeout: 5000 });
 });
 
 e2e("[#10] disabled controls carry their reason in the title, never empty (fresh session, sizing, Crop, Cut, text-only targets, Save while busy)", async (e) => {

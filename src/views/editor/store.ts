@@ -33,18 +33,27 @@ export function enteredOf(text: string): number {
 /**
  * A number or colour field's commit is the native `change` event (Enter or
  * leaving the field), which React's `onChange` is not (that fires on every
- * keystroke): the listener is attached to the element itself, and re-attached whenever the element behind the ref changes.
+ * keystroke): the listener is attached to the element itself, and moved to
+ * the new element whenever the one behind the ref changes (a remount).
  */
 export function useNativeChange(ref: RefObject<HTMLInputElement | null>, handler: (input: HTMLInputElement) => void): void {
   const latest = useRef(handler);
   latest.current = handler;
-  // No dependency list: runs after every render and re-attaches only when the
-  // element behind the ref changed (a remount), so the listener follows it.
+  const attached = useRef<{ input: HTMLInputElement; detach: () => void } | null>(null);
+  // No dependency list: the ref is checked after every render, but the
+  // listener is only re-attached when the element differs from the last one.
   useLayoutEffect(() => {
     const input = ref.current;
+    if (attached.current?.input === input) return;
+    attached.current?.detach();
+    attached.current = null;
     if (input === null) return;
     const listener = (): void => latest.current(input);
     input.addEventListener("change", listener);
-    return () => input.removeEventListener("change", listener);
+    attached.current = { input, detach: () => input.removeEventListener("change", listener) };
   });
+  useLayoutEffect(() => () => {
+    attached.current?.detach();
+    attached.current = null;
+  }, []);
 }

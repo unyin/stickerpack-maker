@@ -54,8 +54,8 @@ export function Tip({ text, children }: TipProps) {
       // Open on hover only: a focused text field must not keep a popup up over
       // its neighbours, and the popup itself never takes the pointer.
       disableHoverablePopup
-      onOpenChange={(_open, details) => {
-        if (details.reason === "trigger-focus" || details.reason === "trigger-press") details.cancel();
+      onOpenChange={(open, details) => {
+        if (open && details.reason === "trigger-focus") details.cancel();
       }}
     >
       <TooltipPrimitive.Trigger render={target} data-tooltip={text} />

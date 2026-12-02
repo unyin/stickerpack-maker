@@ -3,6 +3,7 @@
 // panels are stubbed (ImperativeNode only renders their host), so what is
 // asserted is React's own half: the DOM order the stylesheet depends on, and
 // the message row, empty state and workspace rendering from controller state.
+import { stripTooltipIds } from "./strip-tooltip-ids";
 import { beforeEach, expect, mock, test } from "bun:test";
 import "./editor-embed-stubs";
 import * as React from "react";
@@ -70,15 +71,14 @@ beforeEach(() => {
 
 test("renders today's DOM order: toolbar, message, empty state, workspace(tools, canvas, right panel), status strip", () => {
   // Disabled controls carry the inert tooltip trigger's id/marker (stable tree); the order is what is asserted.
-  const strip = (markup: string): string => markup.replace(/ id="base-ui-[^"]*"| data-base-ui-tooltip-trigger=""/g, "");
-  const html = strip(renderToStaticMarkup(<EditorApp />));
+  const html = stripTooltipIds(renderToStaticMarkup(<EditorApp />));
   // The toolbar, tools panel and status strip are React's own markup now (S09); the right panel's markup is RightPanel's (S10).
   const landmarks = [
     '<section class="view editor"><div class="editor-toolbar" hidden="">',
     '<p class="message editor-message" role="alert"></p>',
     '<div class="editor-empty">',
     '<div class="editor-workspace" hidden=""><aside class="editor-tools" aria-label="Tools" hidden="">',
-    `</aside>${""}<div class="editor-canvas"></div>${strip(RIGHT_PANEL)}</div>`,
+    `</aside>${""}<div class="editor-canvas"></div>${stripTooltipIds(RIGHT_PANEL)}</div>`,
     '<div class="editor-status" hidden="">',
   ];
   let at = 0;
