@@ -18,6 +18,9 @@ export const CHROMIUM =
 /** Extra shared-library directory the browser needs (libnspr4/libnss3 extracted without root). */
 export const LIBS = process.env.E2E_LD_LIBRARY_PATH ?? join(HOME, ".cache/spm-e2e-libs/root/usr/lib/x86_64-linux-gnu");
 
+/** The active nav tab: data-active is set only on it (src/shell.tsx). */
+export const ACTIVE_TAB = "button.nav-btn[data-active]";
+
 let server: ChildProcess | null = null;
 let browser: Browser | null = null;
 
@@ -155,10 +158,6 @@ export async function openApp(viewport = { width: 1280, height: 860 }): Promise<
   return { page, errors };
 }
 
-/**
- * The active tab carries data-active (set only on it in src/shell.tsx).
- */
-export const ACTIVE_TAB = "button.nav-btn[data-active]";
 
 export async function closeApp(app: App): Promise<void> {
   await app.page.context().close();

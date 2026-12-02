@@ -111,7 +111,8 @@ function Shell({
    * component installed), the active one in the primary variant and the others
    * ghost with the muted text colour on the label (SPEC §2: muted-foreground on
    * the bar is 5.95:1 light, 7.21:1 dark). `.nav-btn` keeps only the bar's own
-   * layout (padding, radius, icon and gap).
+   * layout (padding, radius, icon and gap). `data-active` marks the active tab
+   * for the e2e harness (tests/e2e/harness ACTIVE_TAB); nothing styles it.
    */
   function tabButton(item: (typeof TABS)[number]) {
     const isPackTab = item.id === "pack-manager";
