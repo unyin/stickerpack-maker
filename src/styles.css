@@ -263,7 +263,10 @@ h1 {
   word-break: break-all;
 }
 
-button {
+/* :not([data-slot]): the app's element selectors must not reach shadcn
+   components, whose own layered utilities would always lose to them (SPEC §2).
+   T2 scoped the button rules; the other surfaces follow as they are adopted. */
+button:not([data-slot]) {
   font: inherit;
 }
 
@@ -336,14 +339,16 @@ button.tone-danger:hover {
   border-color: var(--danger-text);
 }
 
-/* Disabled look for every button. It comes after the button.primary,
-   button.secondary and button.danger rules on purpose: same specificity,
-   so the later rule's cursor wins. The :hover override stops a disabled button reacting.
+/* Disabled look for every button. It keeps its place after the
+   button.primary, button.secondary and button.danger rules so the later
+   rule's cursor wins; :not([data-slot]) (T2) only raises this rule's
+   specificity, which strengthens that win and can never lose it.
+   The :hover override stops a disabled button reacting.
    Order matters: button.secondary:disabled:hover (0,3,1) would beat a tone's
    fill, so a toned button must never be disabled while toned. The view
    guarantees that by clearing the tone class when it disables the button
    (pack-view.ts, the Upload… ready toggle). Keep this rule order. */
-button:disabled {
+button:disabled:not([data-slot]) {
   opacity: 0.6;
   cursor: default;
 }
@@ -376,7 +381,7 @@ button.secondary:disabled:hover {
 
 /* A gap between an icon and its label, on either side. (:only-child cannot
    do this: it ignores the text node.) */
-button:has(> .icon) {
+button:has(> .icon):not([data-slot]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;

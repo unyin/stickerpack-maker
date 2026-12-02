@@ -88,6 +88,9 @@ const fonts = section(
 // project's MIT / Apache-2.0 texts.
 const BORROWED_LICENSE_FILES = {
   "@tauri-apps/plugin-dialog": "@tauri-apps/api",
+  // cmdk's own Command.Dialog pulls Radix's dialog in, and this sibling of
+  // react-remove-scroll ships no text of its own (both MIT, one author).
+  "react-remove-scroll-bar": "react-remove-scroll",
 };
 
 function packageDir(name) {

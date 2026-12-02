@@ -5,6 +5,7 @@
 // controller's view subscription), so pan and zoom frames re-render only it.
 import { memo } from "react";
 import { editorController as controller } from "../../editor/app/editor-controller";
+import { Tip } from "../../components/Tip";
 import { readoutStatus } from "../../editor/model/constraints";
 import { useControllerVersion, useControllerZoom } from "./store";
 
@@ -28,14 +29,11 @@ export const StatusStrip = memo(function StatusStrip() {
       </span>
       <span className="editor-status-right" role="group" aria-label="View status">
         <ZoomLabel />
-        <button
-          className="secondary"
-          disabled={controller.busy}
-          title="Reset view — Zoom and centre the canvas in view (changes the view only)"
-          onClick={() => controller.stage?.fit()}
-        >
-          Reset view
-        </button>
+        <Tip text="Reset view — Zoom and centre the canvas in view (changes the view only)">
+          <button className="secondary" disabled={controller.busy} onClick={() => controller.stage?.fit()}>
+            Reset view
+          </button>
+        </Tip>
         <span className="editor-dirty" hidden={!(session?.isDirty ?? false)}>
           ● Unsaved changes
         </span>

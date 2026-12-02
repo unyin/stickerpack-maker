@@ -6,6 +6,7 @@
 // with no session (today's `layersPanel.hidden = current === null`).
 import type { ReactElement } from "react";
 import { editorController as controller, type RightTab } from "../../editor/app/editor-controller";
+import { Tip } from "../../components/Tip";
 import { ActionsPanel } from "./ActionsPanel";
 import { EmojiPanel } from "./EmojiPanel";
 import { LayersPanel } from "./LayersPanel";
@@ -39,20 +40,20 @@ export function RightPanel() {
     <aside className="editor-layers" aria-label="Layers, actions and emoji" hidden={controller.session === null}>
       <div className="editor-tabrow" role="tablist" aria-label="Layers, actions and emoji">
         {TABS.map(({ name, label, title }) => (
-          <button
-            key={name}
-            className="editor-tool-tab"
-            type="button"
-            role="tab"
-            id={`editor-layer-tab-${name}`}
-            aria-selected={rightTab === name}
-            aria-controls={`editor-layer-panel-${name}`}
-            title={title}
-            hidden={name === "emoji" && emojiHidden}
-            onClick={() => controller.surfaceRightTab(name)}
-          >
-            {label}
-          </button>
+          <Tip key={name} text={title}>
+            <button
+              className="editor-tool-tab"
+              type="button"
+              role="tab"
+              id={`editor-layer-tab-${name}`}
+              aria-selected={rightTab === name}
+              aria-controls={`editor-layer-panel-${name}`}
+              hidden={name === "emoji" && emojiHidden}
+              onClick={() => controller.surfaceRightTab(name)}
+            >
+              {label}
+            </button>
+          </Tip>
         ))}
       </div>
       <div className="editor-tools-body">

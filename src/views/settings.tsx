@@ -19,7 +19,7 @@ import {
   getEmojiStylePreference,
   parseEmojiStyle,
 } from "../emoji-style";
-import { confirmChoice } from "../dialog";
+import { confirmChoice } from "../react/app-dialog";
 import {
   getThemePreference,
   parseThemePreference,
@@ -27,7 +27,6 @@ import {
   THEME_CHOICES,
 } from "../theme";
 import { useMessage } from "../react/use-message";
-import { el } from "../ui";
 
 /**
  * Settings: show the Library path, re-point at another intact Library, or
@@ -79,11 +78,11 @@ function LibraryCard({ state, onChanged }: { state: AppState; onChanged: () => v
       if (!folder) return; // user cancelled
       const confirmed = await confirmChoice(
         "Create fresh Library",
-        [
-          el("p", {}, "Create a fresh Library in:"),
-          el("code", { class: "path" }, folder),
-          el("p", {}, "The folder must be empty. Existing files are never migrated or reconstructed."),
-        ],
+        <>
+          <p>Create a fresh Library in:</p>
+          <code className="path">{folder}</code>
+          <p>The folder must be empty. Existing files are never migrated or reconstructed.</p>
+        </>,
         { actionLabel: "Create Library", keepLabel: "Cancel" },
       );
       if (!confirmed) return;

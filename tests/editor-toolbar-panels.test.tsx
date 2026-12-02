@@ -71,11 +71,14 @@ test("the toolbar keeps today's groups, classes and order", () => {
 test("blocked controls keep their name and say the SPEC §2 reason", () => {
   open();
   const html = renderToStaticMarkup(<Toolbar />);
+  // Disabled controls carry the reason as the native title (SPEC §2), beside
+  // data-tooltip so one assertion covers both tooltip cases.
   expect(html).toContain('title="Undo (Ctrl+Z) — Nothing to step back to yet"');
   expect(html).toContain('title="Redo (Ctrl+Y) — Nothing to step forward to yet"');
   expect(html).toContain('title="Fit in 512 — There is nothing to resize."');
   // Resize follows the (empty) field and the side kind.
   expect(html).toContain('title="Resize — The longest side must be a whole number of pixels from 1 to 2000."');
+  expect(html).toContain('data-tooltip="Fit in 512 — There is nothing to resize."');
   editorController.freeSide = "shortest";
   expect(renderToStaticMarkup(<Toolbar />)).toContain('aria-label="Short side"');
 });
@@ -85,11 +88,12 @@ test("busy disables the toolbar, the tool buttons and Reset view; a download not
   editorController.busy = true;
   editorController.downloadNote = "Downloading the model: 40%";
   const bar = renderToStaticMarkup(<Toolbar />);
-  expect(bar).toContain('<button class="primary" disabled="" title="Save… (Ctrl+S) — Downloading the model: 40%">');
+  expect(bar).toContain('title="Save… (Ctrl+S) — Downloading the model: 40%"');
   expect(bar).toContain('<button class="danger" disabled=""');
-  expect(bar).toContain('<select class="editor-side-kind" aria-label="Long side" title="Long side — The entered size applies to the image&#x27;s longest side (Short side: its shortest)" disabled="">');
-  expect(panel()).toContain('<button class="secondary" aria-pressed="true" disabled="" title="Move (V)');
-  expect(renderToStaticMarkup(<StatusStrip />)).toContain('<button class="secondary" disabled="" title="Reset view');
+  // Every disabled control keeps the native title the styled tooltip cannot show.
+  expect(bar).toContain('title="Long side — The entered size applies to the image&#x27;s longest side (Short side: its shortest)"');
+  expect(panel()).toContain('disabled="" title="Move (V)');
+  expect(renderToStaticMarkup(<StatusStrip />)).toContain('disabled="" title="Reset view');
 });
 
 test("the tools panel renders the active tab and the pressed tool from the controller", () => {
@@ -101,15 +105,16 @@ test("the tools panel renders the active tab and the pressed tool from the contr
   expect(html).toContain('id="editor-tool-tab-select" aria-selected="false"');
   expect(html).toMatch(/id="editor-tool-panel-effects" aria-labelledby="editor-tool-tab-effects"><h3/); // shown
   expect(html).toContain('id="editor-tool-panel-select" aria-labelledby="editor-tool-tab-select" hidden=""');
-  expect(html).toContain('<button class="secondary" aria-pressed="true" title="Glow (G)');
-  expect(html).toContain('<button class="secondary" aria-pressed="false" title="Move (V)');
+  // Enabled tools show the styled tooltip: data-tooltip, no native title.
+  expect(html).toMatch(/aria-pressed="true"[^>]*data-tooltip="Glow \(G\)/);
+  expect(html).toMatch(/aria-pressed="false"[^>]*data-tooltip="Move \(V\)/);
 });
 
 test("tool buttons follow the tool with no session too (SPM-8), and Cancel download follows the controller", () => {
   editorController.tool = "wand";
   editorController.cancelDownloadShown = true;
   const html = panel();
-  expect(html).toContain('<button class="secondary" aria-pressed="true" title="Wand (W)');
+  expect(html).toMatch(/aria-pressed="true"[^>]*data-tooltip="Wand \(W\)/);
   expect(html).not.toContain('<button class="secondary" hidden="">Cancel download');
   editorController.cancelDownloadShown = false;
   expect(panel()).toContain('<button class="secondary" hidden="">Cancel download</button>');

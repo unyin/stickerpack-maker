@@ -62,12 +62,24 @@ dragged straight out of the app or from the explorer.
     frames at about 1.1 to 1.3:1, the backdrop separating them (2026-12-01).
   - **Focus ring as drawn**: full-opacity `ring-ring` (`--accent-ink`), with no alpha
     modifier on any focus or invalid ring or border colour and no focus border override that
-    lowers a variant's rest border; a test scans `src/components/ui` for violations.
+    lowers a variant's rest border; a test scans `src/components` for violations.
   - **App selectors reach shadcn components**: the app's unlayered element selectors (for
     example `button { font: inherit }`, `button:disabled { opacity: .6 }` and
     `button:has(> .icon)` in `styles.css`) beat every layered Tailwind utility, so they also
-    style shadcn components. T2-T4 scope them away from shadcn components (for example
-    `:not([data-slot])`) as each surface is adopted.
+    style shadcn components. T3-T4 scope them away from shadcn components (for example
+    `:not([data-slot])`) as each surface is adopted; SPM-54 (T2) scoped the three button
+    rules.
+  - **The dialog, the pickers and the tooltips are shadcn components** (SPM-54, T2): the
+    app's one dialog is the shadcn Dialog behind `src/react/app-dialog.tsx`, whose
+    `openDialog`/`confirmChoice` take React bodies while `dialogOpen()` stays what the
+    keyboard guards poll; the pickers (the fonts, the target pack of Save and Send to pack)
+    are the Command-based `src/components/picker.tsx`, keeping the old combobox's
+    type-to-search, arrow keys, Enter/click pick, and the blur and Esc revert; and every
+    control's tooltip renders through `src/components/Tip.tsx` (shadcn Tooltip, one
+    `TooltipProvider` per React root, 500ms). A disabled control keeps the native `title`:
+    Chromium suppresses its mouse events, so a styled tooltip could never open there and the
+    blocker reason would vanish with it (CMT-837). The imperative `dialog.ts`, `combobox.ts`
+    and their stylesheets are retired.
   - **Contrast rule**: every text pair, control boundary and focus ring below is at least
     3:1 in both themes. `tests/shadcn-contrast.test.ts` is the source of truth: it asserts
     the pairs and that this table equals the computed ratios; print the table with
@@ -77,6 +89,7 @@ dragged straight out of the app or from the explorer.
     | Pair | Light | Dark |
     | --- | --- | --- |
     | foreground / background | 14.97 | 15.27 |
+    | background / foreground (tooltip) | 14.97 | 15.27 |
     | foreground / card | 15.98 | 13.80 |
     | card-foreground / card | 15.98 | 13.80 |
     | popover-foreground / popover | 15.98 | 13.80 |
@@ -1302,9 +1315,8 @@ task lands, its behaviour moves into the spec body (§2–§6) and its entry lea
 - **shadcn/ui pass** (EPIC-5, SPM-53–56), folding in the former "UI rework on shadcn/ui"
   (owner, 2026-11-27) and "Unified tone styles" (owner decision 2026-11-25) entries: real
   shadcn/ui as set up in §2 (View layer; SPM-53 delivered the setup, the colour variables
-  and their measurement, and the Nova style); shadcn Dialog, Command and Tooltip
-  replace the imperative Dialog, Combobox and tooltips, with the §2 tooltip and dialog
-  contracts as exit criteria; every tinted control moves onto shared tone variants (the
+  and their measurement, and the Nova style; SPM-54 the Dialog, the Command pickers and the
+  Tooltips); every tinted control moves onto shared tone variants (the
   `.tone-success` and `.tone-danger` of §5 are the start; today each consumer re-composes the
   tokens in its own selector: `button.danger`, the `.banner` rule, the warn banners and flags,
   the reorder tiles, the input `.warn` state, the message line), so one edit propagates

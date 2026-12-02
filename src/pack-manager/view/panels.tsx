@@ -3,6 +3,7 @@
 // detail panel, several the aggregate panel, the thumbnail slot its own.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Icon } from "../../react/Icon";
+import { Tip } from "../../components/Tip";
 import { useMounted } from "../../react/use-mounted";
 import type { PackView, StickerView } from "../api";
 import { emojiCount, emojiWarning, EMOJI_MAX } from "../model/emoji";
@@ -57,9 +58,11 @@ function PanelAction({
   variant?: "secondary" | "primary" | "danger";
 }) {
   return (
-    <button className={variant} type="button" disabled={reason !== null} title={reason ?? title} onClick={onClick}>
-      {label}
-    </button>
+    <Tip text={reason ?? title}>
+      <button className={variant} type="button" disabled={reason !== null} onClick={onClick}>
+        {label}
+      </button>
+    </Tip>
   );
 }
 

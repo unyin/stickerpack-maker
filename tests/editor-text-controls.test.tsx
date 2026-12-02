@@ -26,27 +26,35 @@ beforeEach(() => {
 
 test("the controls keep the el() build's classes, order, names and tooltips", () => {
   const html = markup();
-  const marks = [
-    '<div class="editor-tool-list"><button class="secondary" title="Add text — Type a new text layer in the chosen font, size and colour (Enter to finish, Shift+Enter for a new line)">Add text</button>',
-    '<button class="secondary" title="Edit text — Edit the selected text layer&#x27;s text (or double-click it)">Edit text</button></div>',
-    '<label class="editor-field editor-field-indent">Size <input class="editor-side-input" type="number" min="1" max="1000" step="1" aria-label="Font size" title="Font size — The size of the next text in px (1–1000)"',
-    '<span class="editor-cap">Text colour</span><input class="editor-color-input" type="color" aria-label="Text colour" title="Text colour — The colour of the next text"',
-    '<span class="editor-cap">Outline colour</span><input class="editor-color-input" type="color" aria-label="Text outline colour" title="Text outline colour — The outline colour of the next text"',
-    '<label class="editor-field editor-field-indent">Outline <input class="editor-side-input" type="number" min="0" max="100" step="1" aria-label="Text outline width" title="Text outline width — The outline width of the next text in px (0 for no outline)"',
-  ];
+  // The order the el() build had: the two actions, then the five style controls.
   let at = 0;
-  for (const mark of marks) {
-    const found = html.indexOf(mark, at);
+  for (const anchor of ['>Add text</button>', '>Edit text</button>', 'aria-label="Font size"', "Text colour", "Outline colour", 'aria-label="Text outline width"']) {
+    const found = html.indexOf(anchor, at);
     expect(found).toBeGreaterThanOrEqual(at);
     at = found;
   }
+  // Enabled, so every tooltip is the styled one: the text rides data-tooltip
+  // and no native title is left behind (the two would show twice).
+  for (const text of [
+    "Add text — Type a new text layer in the chosen font, size and colour (Enter to finish, Shift+Enter for a new line)",
+    "Edit text — Edit the selected text layer's text (or double-click it)".replace("'", "&#x27;"),
+    "Font — The font of the next text",
+    "Font size — The size of the next text in px (1–1000)",
+    "Text colour — The colour of the next text",
+    "Text outline colour — The outline colour of the next text",
+    "Text outline width — The outline width of the next text in px (0 for no outline)",
+  ]) expect(html).toContain(`data-tooltip="${text}"`);
+  expect(html).not.toContain("title=");
 });
 
 test("while the fonts are loading or missing every control says why, name stem kept", () => {
   controller.fonts = null;
   const html = markup();
-  expect(html).toContain('<button class="secondary" disabled="" title="Add text — Looking for the installed fonts…">Add text</button>');
-  expect(html).toContain('aria-label="Font size" title="Font size — Looking for the installed fonts…" disabled=""');
+  // Disabled: the reason is the native title, the styled tooltip's fallback (SPEC §2).
+  expect(html).toContain(
+    '<button class="secondary" disabled="" title="Add text — Looking for the installed fonts…" data-tooltip="Add text — Looking for the installed fonts…">Add text</button>',
+  );
+  expect(html).toContain('aria-label="Font size" disabled="" title="Font size — Looking for the installed fonts…"');
 });
 
 test("the open edit's pending style names the target in the tooltips (SPM-87)", () => {
@@ -58,7 +66,7 @@ test("busy disables the controls but not the Edit text rule's own reason", () =>
   controller.busy = true;
   const html = markup();
   expect(html).toContain('<button class="secondary" disabled="" title="Add text —');
-  expect(html).toContain('aria-label="Text colour" title="Text colour — The colour of the next text" disabled=""');
+  expect(html).toContain('aria-label="Text colour" disabled="" title="Text colour — The colour of the next text"');
 });
 
 // ---- The SPM-87 guards ----

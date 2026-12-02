@@ -1,6 +1,7 @@
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { TipProvider } from "../components/Tip";
 
 /**
  * The mount registry: one content view at a time, plus the shell root that
@@ -17,6 +18,15 @@ import { createRoot, type Root } from "react-dom/client";
  * continuation. The shell's content leaf has no JSX children by construction;
  * this registry is the only writer of its contents.
  */
+
+/**
+ * Every root the registry creates gets the app's tooltip timing (Tip.tsx):
+ * `createRoot` is called once per view and once for the shell, so the
+ * provider is mounted here rather than in each view.
+ */
+function withTips(element: ReactElement): ReactElement {
+  return createElement(TipProvider, null, element);
+}
 
 /** A view the registry tracks: its container and its React root. */
 interface Entry {
@@ -45,14 +55,14 @@ export function mountView(
 ): void {
   const existing = views.get(id);
   if (existing && existing.container === container) {
-    existing.root.render(element);
+    existing.root.render(withTips(element));
     return;
   }
   unmountViews();
   container.replaceChildren();
   const root = createRoot(container);
   views.set(id, { container, root });
-  flushSync(() => root.render(element));
+  flushSync(() => root.render(withTips(element)));
 }
 
 /**
@@ -75,7 +85,7 @@ export function mountShell(container: HTMLElement, element: ReactElement): void 
   container.replaceChildren();
   const root = createRoot(container);
   shellRoot = root;
-  flushSync(() => root.render(element));
+  flushSync(() => root.render(withTips(element)));
 }
 
 /** Unmount the shell root; its views die first, before the shell that hosts them. */

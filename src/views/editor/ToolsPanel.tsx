@@ -16,6 +16,7 @@
 import { memo, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { cancelBackgroundDownload } from "../../editor/api";
 import { editorController as controller, type ToolsPanelTab } from "../../editor/app/editor-controller";
+import { Tip } from "../../components/Tip";
 import { backgroundTarget } from "../../editor/model/background";
 import { BRUSH_SIZE, brushSizeProblem } from "../../editor/model/brush";
 import { layerIndex, type Doc } from "../../editor/model/document";
@@ -53,15 +54,16 @@ const featherStem = "Feather";
 /** One canvas tool button: pressed from `tool`, disabled while busy (SPM-8: with or without a session). */
 function ToolButton({ tool, name, action, description }: { tool: CanvasTool; name: string; action: ShortcutAction; description: string }) {
   return (
-    <button
-      className="secondary"
-      aria-pressed={controller.tool === tool}
-      disabled={controller.busy}
-      title={toolTitle(name, action, description)}
-      onClick={() => controller.setTool(tool)}
-    >
-      {name}
-    </button>
+    <Tip text={toolTitle(name, action, description)}>
+      <button
+        className="secondary"
+        aria-pressed={controller.tool === tool}
+        disabled={controller.busy}
+        onClick={() => controller.setTool(tool)}
+      >
+        {name}
+      </button>
+    </Tip>
   );
 }
 
@@ -163,19 +165,19 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
     <aside className="editor-tools" aria-label="Tools" hidden={session === null}>
       <div className="editor-tabrow" role="tablist" aria-label="Tool categories">
         {TABS.map((name) => (
-          <button
-            key={name}
-            className="editor-tool-tab"
-            type="button"
-            role="tab"
-            id={`editor-tool-tab-${name}`}
-            aria-selected={leftTab === name}
-            aria-controls={`editor-tool-panel-${name}`}
-            title={TAB_TITLES[name]}
-            onClick={() => controller.surfaceLeftTab(name)}
-          >
-            {TAB_LABELS[name]}
-          </button>
+          <Tip key={name} text={TAB_TITLES[name]}>
+            <button
+              className="editor-tool-tab"
+              type="button"
+              role="tab"
+              id={`editor-tool-tab-${name}`}
+              aria-selected={leftTab === name}
+              aria-controls={`editor-tool-panel-${name}`}
+              onClick={() => controller.surfaceLeftTab(name)}
+            >
+              {TAB_LABELS[name]}
+            </button>
+          </Tip>
         ))}
       </div>
       <div className="editor-tools-body">
@@ -200,54 +202,56 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
           <label className="editor-field editor-field-indent">
             {"Tolerance "}
             {/* Uncontrolled: only the layout effect writes a wand drag's value, under the focus guard. */}
-            <input
-              ref={toleranceInput}
-              className="editor-side-input"
-              type="number"
-              min={String(TOLERANCE.min)}
-              max={String(TOLERANCE.max)}
-              step="1"
-              defaultValue={String(controller.tolerance)}
-              aria-label={toleranceStem}
-              title={`${toleranceStem} — How far each colour channel may drift from the clicked sample, in percent (${TOLERANCE.min}–${TOLERANCE.max})`}
-              disabled={busy}
-            />
+            <Tip
+              text={`${toleranceStem} — How far each colour channel may drift from the clicked sample, in percent (${TOLERANCE.min}–${TOLERANCE.max})`}
+            >
+              <input
+                ref={toleranceInput}
+                className="editor-side-input"
+                type="number"
+                min={String(TOLERANCE.min)}
+                max={String(TOLERANCE.max)}
+                step="1"
+                defaultValue={String(controller.tolerance)}
+                aria-label={toleranceStem}
+                disabled={busy}
+              />
+            </Tip>
             {" %"}
           </label>
           {/* The checkbox's own 4px UA inset is the row convention's source: every
               field row takes the same 4px, so they share one left inset. */}
           <label className="editor-field">
-            <input
-              type="checkbox"
-              aria-label={featherStem}
-              title={`${featherStem} — Soften the selection's edge by half a pixel; uncheck it for hard edges`}
-              checked={controller.feathered}
-              disabled={busy}
-              onChange={(e) => {
-                controller.setFeathered(e.currentTarget.checked);
-                e.currentTarget.blur();
-              }}
-            />
+            <Tip text={`${featherStem} — Soften the selection's edge by half a pixel; uncheck it for hard edges`}>
+              <input
+                type="checkbox"
+                aria-label={featherStem}
+                checked={controller.feathered}
+                disabled={busy}
+                onChange={(e) => {
+                  controller.setFeathered(e.currentTarget.checked);
+                  e.currentTarget.blur();
+                }}
+              />
+            </Tip>
             {" Feather"}
           </label>
           <hr className="editor-panel-sep" />
           <div className="editor-tool-list">
-            <button
-              className="secondary"
-              disabled={busy || cutReason !== null}
-              title={blockedTitle(cutStem, cutReason, cutTitle)}
-              onClick={() => void controller.run(() => controller.cutSelection())}
-            >
-              Cut
-            </button>
-            <button
-              className="secondary"
-              disabled={busy}
-              title={pasteTitle}
-              onClick={() => void controller.run(() => controller.pasteFromButton())}
-            >
-              Paste
-            </button>
+            <Tip text={blockedTitle(cutStem, cutReason, cutTitle)}>
+              <button
+                className="secondary"
+                disabled={busy || cutReason !== null}
+                onClick={() => void controller.run(() => controller.cutSelection())}
+              >
+                Cut
+              </button>
+            </Tip>
+            <Tip text={pasteTitle}>
+              <button className="secondary" disabled={busy} onClick={() => void controller.run(() => controller.pasteFromButton())}>
+                Paste
+              </button>
+            </Tip>
           </div>
         </Section>
 
@@ -276,29 +280,31 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
           </div>
           <label className="editor-field editor-field-indent">
             {"Brush "}
-            <input
-              ref={brushInput}
-              className="editor-side-input"
-              type="number"
-              min={String(BRUSH_SIZE.min)}
-              max={String(BRUSH_SIZE.max)}
-              step="1"
-              defaultValue={String(controller.brushSize)}
-              aria-label={brushStem}
-              title={`${brushStem} — The brush size in canvas px (${BRUSH_SIZE.min}–${BRUSH_SIZE.max})`}
-              disabled={busy}
-            />
+            <Tip text={`${brushStem} — The brush size in canvas px (${BRUSH_SIZE.min}–${BRUSH_SIZE.max})`}>
+              <input
+                ref={brushInput}
+                className="editor-side-input"
+                type="number"
+                min={String(BRUSH_SIZE.min)}
+                max={String(BRUSH_SIZE.max)}
+                step="1"
+                defaultValue={String(controller.brushSize)}
+                aria-label={brushStem}
+                disabled={busy}
+              />
+            </Tip>
             {" px"}
           </label>
           <div className="editor-tool-list">
-            <button
-              className="secondary"
-              disabled={busy || removeReason !== null}
-              title={blockedTitle(removeBackgroundStem, removeReason, removeBackgroundTitle)}
-              onClick={() => void controller.run(() => controller.removeBackground())}
-            >
-              Remove background
-            </button>
+            <Tip text={blockedTitle(removeBackgroundStem, removeReason, removeBackgroundTitle)}>
+              <button
+                className="secondary"
+                disabled={busy || removeReason !== null}
+                onClick={() => void controller.run(() => controller.removeBackground())}
+              >
+                Remove background
+              </button>
+            </Tip>
             {/* Shown only while the model downloads; stays usable while everything else waits. */}
             <button className="secondary" hidden={!controller.cancelDownloadShown} onClick={() => void cancelBackgroundDownload()}>
               Cancel download

@@ -1,0 +1,112 @@
+// The shadcn surfaces T2 hand-wrote (SPM-54): the tooltip wrapper, the Command
+// picker's committed-field behaviour and the shared dialog's button wiring.
+// The repo has no DOM test environment, so these are the rules that hold in
+// static markup and in the modules' pure parts — a press, a hover and a
+// focus are the owner's to see (SPEC §2's exit criteria are the manual test).
+import { expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Tip } from "../src/components/Tip";
+import { Picker } from "../src/components/picker";
+import { dialogButtonVariant, dialogOpen } from "../src/react/app-dialog";
+import { confirmButtons } from "../src/shared/dialog-model";
+
+const FAMILIES = ["Arial", "DejaVu Sans"] as const;
+const matchAll = (items: readonly string[], query: string): readonly string[] =>
+  items.filter((item) => item.toLowerCase().includes(query.toLowerCase()));
+
+/** A font picker as the Editor builds it: one committed choice, type-to-search, the list closed. */
+function picker(props: { value: string | null; disabled?: boolean; tooltip?: string }) {
+  return renderToStaticMarkup(
+    <Picker<string>
+      kind="font"
+      label="Font"
+      placeholder="Choose a font…"
+      emptyText="No font matches."
+      items={FAMILIES}
+      itemKey={(font) => font}
+      itemText={(font) => font}
+      match={matchAll}
+      onPick={() => {}}
+      value={props.value}
+      disabled={props.disabled}
+      tooltip={props.tooltip}
+    />,
+  );
+}
+
+// ---- The tooltip wrapper (SPEC §2's contract, one wrapper) ----
+
+test("an enabled tip carries the text as data-tooltip and sets no native title", () => {
+  const html = renderToStaticMarkup(
+    <Tip text="Save… (Ctrl+S) — Flatten the canvas and save it">
+      <button className="primary">Save…</button>
+    </Tip>,
+  );
+  expect(html).toContain('data-tooltip="Save… (Ctrl+S) — Flatten the canvas and save it"');
+  expect(html).toContain('data-base-ui-tooltip-trigger=""');
+  expect(html).toContain(">Save…</button>");
+  // A styled tooltip beside a native title would show twice.
+  expect(html).not.toContain("title=");
+});
+
+test("a disabled tip keeps the blocker reason as the native title, because a disabled control's tooltip can never open", () => {
+  // The control's own `disabled` is the whole signal: Tip takes no `disabled`
+  // prop, so the tip and the control cannot disagree about it.
+  const html = renderToStaticMarkup(
+    <Tip text="The pack has no stickers yet">
+      <button className="secondary" disabled>
+        Upload…
+      </button>
+    </Tip>,
+  );
+  expect(html).toContain('title="The pack has no stickers yet"');
+  expect(html).toContain('data-tooltip="The pack has no stickers yet"');
+  expect(html).not.toContain("data-base-ui-tooltip-trigger");
+});
+
+test("a tip with no text leaves its control exactly as it was", () => {
+  const html = renderToStaticMarkup(
+    <Tip text={undefined}>
+      <button className="secondary">New pack…</button>
+    </Tip>,
+  );
+  expect(html).toBe('<button class="secondary">New pack…</button>');
+});
+
+// ---- The picker: the closed field is the committed choice ----
+
+test("a picker with a choice shows it and keeps its list closed", () => {
+  const html = picker({ value: "DejaVu Sans" });
+  expect(html).toContain('value="DejaVu Sans"');
+  // The list is drawn but hidden and empty, so nothing hangs open under the field.
+  expect(html).toMatch(/<div hidden="" class="absolute top-full left-0[^"]*"/);
+  expect(html).toContain('data-picker="font"');
+});
+
+test("an empty picker shows its placeholder, and a disabled one the reason", () => {
+  const empty = picker({ value: null });
+  expect(empty).toContain('value=""');
+  expect(empty).toContain('placeholder="Choose a font…"');
+  const disabled = picker({ value: "Arial", disabled: true, tooltip: "Font — Looking for the installed fonts…" });
+  expect(disabled).toContain('disabled=""');
+  expect(disabled).toContain('title="Font — Looking for the installed fonts…"');
+});
+
+// ---- The shared dialog's button wiring ----
+
+test("the app's button variants map onto shadcn's, the plain one last", () => {
+  expect(dialogButtonVariant("primary")).toBe("default");
+  expect(dialogButtonVariant("danger")).toBe("destructive");
+  expect(dialogButtonVariant("secondary")).toBe("outline");
+  expect(dialogButtonVariant(undefined)).toBe("outline");
+  // The confirmation's two buttons: action first, the safe keep last (SPEC §2).
+  expect(confirmButtons({ actionLabel: "Delete", keepLabel: "Cancel", danger: true }).map((b) => b.label)).toEqual([
+    "Delete",
+    "Cancel",
+  ]);
+});
+
+test("no dialog is open until one is opened", () => {
+  // The keyboard guards and the drop handlers poll this; the stack is module state.
+  expect(dialogOpen()).toBe(false);
+});

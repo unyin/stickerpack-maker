@@ -1,21 +1,20 @@
 // The Upload list dialog (SPEC §5, SPM-21; owner decisions 2026-11-25): every
 // sticker in pack order with its Emoji String, to upload them through
 // @Stickers, plus the thumbnail last. It is a dialog over the pack view, not a
-// pack view mode, built on the app's shared dialog (src/dialog.ts), so
-// dialogOpen() is true while it is open and the pack view ignores file drops.
+// pack view mode, built on the app's shared dialog
+// (src/react/app-dialog.tsx), so dialogOpen() is true while it is open and the
+// pack view ignores file drops.
 //
-// The dialog's content is one React body, bridged into the dialog's own
-// `.app-dialog-body` (no wrapper element): notes, the error line and the rows.
-// The orchestrator stays a plain async function: it opens the dialog, bridges
-// the body, and only then focuses, resets the scroll and measures the width —
-// the body exists on the line after `bridgeDialog`, which renders inside
-// `flushSync`.
+// The dialog's content is one React body: the notes, the error line and the
+// rows. The orchestrator stays a plain async function: it opens the dialog and
+// then focuses, resets the scroll and measures the width — `openDialog`
+// renders inside `flushSync`, so the rows exist on the line after it returns.
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../react/Icon";
-import { bridgeDialog } from "../../react/bridge";
+import { Tip } from "../../components/Tip";
 import { useMounted } from "../../react/use-mounted";
 import { errorMessage } from "../../ui";
-import { openDialog } from "../../dialog";
+import { openDialog } from "../../react/app-dialog";
 import {
   dragSticker,
   dragThumbnail,
@@ -53,13 +52,20 @@ const GLYPH_FALLBACK_RATIO = 1.25;
 /** Open the Upload list; resolves when it is closed. */
 export async function openUploadList(view: PackView, previews: Previews, host: UploadListHost): Promise<void> {
   const entries = uploadEntries(view);
-  const handle = openDialog("Upload list", [], [{ label: "Close", value: "close", variant: "secondary" }], "close");
-  handle.dialog.classList.add("ul-dialog");
-  // The body renders inside `flushSync` (bridgeDialog), so its rows exist on
-  // the next line: everything below measures the rendered list, in this
-  // function and not in an effect (unlike the panels' fit).
-  bridgeDialog(handle, <UploadListBody view={view} entries={entries} previews={previews} host={host} />);
+  // The dialog itself chooses no focus target (`initialFocus: () => false`):
+  // the list's first enabled Open in explorer button takes the focus, Close
+  // when none is enabled (SPEC §5), once the rows exist below.
+  const handle = openDialog(
+    "Upload list",
+    <UploadListBody view={view} entries={entries} previews={previews} host={host} />,
+    [{ label: "Close", value: "close", variant: "secondary" }],
+    "close",
+    { className: "ul-dialog", initialFocus: () => false },
+  );
 
+  // `openDialog` renders inside `flushSync`, so the rows exist here: everything
+  // below measures the rendered list, in this function and not in an effect
+  // (unlike the panels' fit).
   const list = handle.dialog.querySelector<HTMLElement>(".ul-list")!;
   const firstOpen = list.querySelector<HTMLElement>(".ul-open:not(:disabled)");
   (firstOpen ?? handle.buttons.get("close"))?.focus({ preventScroll: true });
@@ -247,19 +253,20 @@ function EntryOpen({
 }) {
   const reason = entry.missingReason;
   return (
-    <button
-      className="secondary ul-open"
-      type="button"
-      aria-label={entry.explorerLabel}
-      disabled={reason !== null}
-      title={reason ?? EXPLORER_TITLE}
-      onClick={() => {
-        clearError();
-        reveal(entry.target).catch(showError);
-      }}
-    >
-      <Icon name="external" />
-    </button>
+    <Tip text={reason ?? EXPLORER_TITLE}>
+      <button
+        className="secondary ul-open"
+        type="button"
+        aria-label={entry.explorerLabel}
+        disabled={reason !== null}
+        onClick={() => {
+          clearError();
+          reveal(entry.target).catch(showError);
+        }}
+      >
+        <Icon name="external" />
+      </button>
+    </Tip>
   );
 }
 
@@ -289,13 +296,15 @@ function EntryPreview({
     makeDragHandle(cellRef.current!, () => latestStart.current());
   }, []);
   return (
-    <span ref={cellRef} className={missing ? "ul-prev" : "ul-prev draggable"} title={entry.missingReason ?? DRAG_TITLE}>
-      {missing ? (
-        <div className="pm-missing-art">Missing</div>
-      ) : (
-        <PreviewImage promise={previewUrl(entry.target, previews)} alt={entry.imageAlt} className="pm-tile-img" />
-      )}
-    </span>
+    <Tip text={entry.missingReason ?? DRAG_TITLE}>
+      <span ref={cellRef} className={missing ? "ul-prev" : "ul-prev draggable"}>
+        {missing ? (
+          <div className="pm-missing-art">Missing</div>
+        ) : (
+          <PreviewImage promise={previewUrl(entry.target, previews)} alt={entry.imageAlt} className="pm-tile-img" />
+        )}
+      </span>
+    </Tip>
   );
 }
 
