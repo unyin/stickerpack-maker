@@ -36,11 +36,7 @@ function NativeSelectOption({
   ...props
 }: React.ComponentProps<"option">) {
   return (
-    <option
-      data-slot="native-select-option"
-      className={cn("bg-[Canvas] text-[CanvasText]", className)}
-      {...props}
-    />
+    <option data-slot="native-select-option" className={className} {...props} />
   )
 }
 
@@ -49,11 +45,7 @@ function NativeSelectOptGroup({
   ...props
 }: React.ComponentProps<"optgroup">) {
   return (
-    <optgroup
-      data-slot="native-select-optgroup"
-      className={cn("bg-[Canvas] text-[CanvasText]", className)}
-      {...props}
-    />
+    <optgroup data-slot="native-select-optgroup" className={className} {...props} />
   )
 }
 
