@@ -18,12 +18,50 @@ e2e("[#10b] an enabled control shows its SPEC §2 tooltip (Name (Shortcut) — d
   expect(await e.title(undo)).toMatch(/^Undo \(Ctrl\+Z\) — /);
 });
 
-e2e("[#10c] clicking an enabled control closes its tooltip, and the popup never takes the pointer", async (e) => {
+e2e("[#10c] a tooltip stays open while hovered and its popup takes the pointer: clicking the popup dismisses it without reaching the control beneath, clicking the trigger closes it, and moving off both closes it", async (e) => {
   await e.openImage(FIX.photo);
   const move = e.tool("Move");
+  const rect = e.tool("Rectangle");
+  const lasso = e.tool("Lasso");
+  // The open popup only: a dismissed one lingers a frame carrying data-closed, and .first() can be that one.
+  const tip = e.page.locator("[data-slot=tooltip-content][data-open]");
+  expect(await move.getAttribute("aria-pressed"), "Move is the active tool to begin with").toBe("true");
+  expect(await rect.getAttribute("aria-pressed"), "Rectangle is not the active tool to begin with").toBe("false");
+
+  // Hover a tool that is not active, so its popup hangs over a neighbour that is not active either
+  // (in the Select list Move, Rectangle, Lasso sit top to bottom, and a popup opens above its trigger):
+  // Lasso's covers Rectangle's button. A click that reached the button beneath would press it — that is
+  // what makes the leak observable, a tool press writing nothing to the action trail.
+  await e.hoverTip(lasso);
+  await e.settle(300);
+  expect(await tip.first().evaluate((n) => getComputedStyle(n).pointerEvents), "the popup takes the pointer, so whatever lies under it does not").toBe("auto");
+  const popup = (await tip.first().boundingBox())!;
+  const under = (await rect.boundingBox())!;
+  const over = { left: Math.max(popup.x, under.x), top: Math.max(popup.y, under.y), right: Math.min(popup.x + popup.width, under.x + under.width), bottom: Math.min(popup.y + popup.height, under.y + under.height) };
+  expect(over.bottom - over.top, "the popup covers Rectangle's button vertically").toBeGreaterThan(0);
+  expect(over.right - over.left, "and horizontally, so the click point lands inside the popup").toBeGreaterThan(0);
+  const at = { x: (over.left + over.right) / 2 - popup.x, y: (over.top + over.bottom) / 2 - popup.y };
+
+  // Off both the trigger and the popup: no popup is left hanging over a control.
+  await e.page.mouse.move(0, 0);
+  await tip.first().waitFor({ state: "hidden", timeout: 5000 });
+
+  // Clicking the popup itself dismisses it, and that click is the popup's own: the hit-target check
+  // of this click only passes because the popup takes the pointer, and Rectangle stays unpressed.
+  await e.hoverTip(lasso);
+  await tip.first().click({ position: at });
+  // The pointer rests on the popup still, so no leave is in play here (off both trigger and popup it
+  // closes immediately): the popup going away now is the click's own close, the one assert that fails
+  // if Tip's onClick lets the popup live. Lasso's popup is named so a neighbour's cannot answer.
+  await tip.filter({ hasText: "Lasso (" }).waitFor({ state: "hidden", timeout: 1500 });
+  // The covered button sits under the pointer now; parking it keeps a neighbour's tip from opening.
+  await e.page.mouse.move(0, 0);
+  await tip.first().waitFor({ state: "hidden", timeout: 5000 });
+  expect(await rect.getAttribute("aria-pressed"), "the click on the popup never reached Rectangle").toBe("false");
+  expect(await move.getAttribute("aria-pressed"), "the active tool is still Move").toBe("true");
+
+  // Clicking the trigger control still closes its own tooltip.
   await e.hoverTip(move);
-  const tip = e.page.locator("[data-slot=tooltip-content]");
-  expect(await tip.first().evaluate((n) => getComputedStyle(n).pointerEvents), "popup is pointer-transparent").toBe("none");
   await move.click();
   await tip.first().waitFor({ state: "hidden", timeout: 5000 });
 });

@@ -18,7 +18,7 @@
 // own disabled expression could desync it, and a styled tip on a disabled
 // control is the one combination that cannot work. `data-tooltip` rides both
 // cases, so the markup tests can find the tip either way.
-import { cloneElement, type ReactElement, type ReactNode } from "react";
+import { cloneElement, useRef, type ReactElement, type ReactNode } from "react";
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { Tooltip, TooltipContent, TooltipProvider } from "./ui/tooltip";
 
@@ -41,6 +41,10 @@ interface TipTarget {
 
 /** The app's tooltip around one control. */
 export function Tip({ text, children }: TipProps) {
+  // Base UI's imperative handle on this one tooltip, so the popup's click can
+  // close it without making `open` ours to drive: hover, the 500 ms delay and
+  // the grouping of neighbours stay Base UI's.
+  const actions = useRef<TooltipPrimitive.Root.Actions | null>(null);
   if (text === undefined || text === "") return children;
   // One tree for both cases, so a disabled toggle never remounts the control
   // (an input would lose its listeners and its typed text): the Tooltip root
@@ -51,15 +55,24 @@ export function Tip({ text, children }: TipProps) {
   return (
     <Tooltip
       disabled={disabled}
+      actionsRef={actions}
       // Open on hover only: a focused text field must not keep a popup up over
-      // its neighbours, and the popup itself never takes the pointer.
-      disableHoverablePopup
+      // its neighbours, and a focused control has a visible focus ring instead.
+      // The popup stays hoverable (Base UI's default) because it now takes the
+      // pointer — click-to-dismiss (owner ruling 2026-12-02, CMT-858) needs a
+      // popup that can be reached and clicked, which an inert one never is.
+      // Hovering the popup holds it open (Base UI's safe polygon), and leaving
+      // both the trigger and the popup closes it, so no popup is left covering
+      // a control.
       onOpenChange={(open, details) => {
         if (open && details.reason === "trigger-focus") details.cancel();
       }}
     >
       <TooltipPrimitive.Trigger render={target} data-tooltip={text} />
-      <TooltipContent className="pointer-events-none">{text}</TooltipContent>
+      {/* A click closes through Base UI's own close action. The popup is a
+          portal element, so the pointer is the popup's: the control beneath
+          never receives that click, and no event gymnastics are needed. */}
+      <TooltipContent onClick={() => actions.current?.close()}>{text}</TooltipContent>
     </Tooltip>
   );
 }

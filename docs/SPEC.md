@@ -132,7 +132,10 @@ dragged straight out of the app or from the explorer.
   - Every control's tooltip reads **Name (Shortcut) — one-line description**; when the control
     is disabled, the blocker reason replaces the description entirely, so the tooltip still
     says what is missing (owner decision 2026-11-25). Tooltips open on hover only (not on
-    focus), close on click, and never intercept clicks: the popup is pointer-transparent.
+    focus) and stay open while hovered, so they can be clicked: the popup takes the pointer
+    (owner, 2026-12-02). Clicking the popup dismisses it and that click never reaches the
+    control beneath; clicking the trigger closes its tooltip, and moving the pointer off both
+    the trigger and the popup closes it.
   - Every message that stays until dismissed has an **X** close button on its left as well as
     **Dismiss** on its right; both do the same (owner decision 2026-11-22). The red message
     line (errors and blocked-action reasons, in the Editor and the Pack Manager) is not such a
