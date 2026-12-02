@@ -197,7 +197,7 @@ export class Ed {
   async sessionDoc(): Promise<{ width: number; height: number; layers: any[] }> {
     return this.page.evaluate(() => {
       const d = (globalThis as any).__spmController.session.doc;
-      return { width: d.width, height: d.height, layers: d.layers.map((l: any) => ({ id: l.id, kind: l.kind, name: l.name, transform: l.transform, w: l.image?.width ?? l.render.image.width, h: l.image?.height ?? l.render.image.height, text: l.text, fontSize: l.fontSize, color: l.color, outline: l.outline })) };
+      return { width: d.width, height: d.height, layers: d.layers.map((l: any) => ({ id: l.id, kind: l.kind, name: l.name, transform: l.transform, w: l.image?.width ?? l.render.image.width, h: l.image?.height ?? l.render.image.height, text: l.text, fontSize: l.fontSize, fontFamily: l.fontFamily, color: l.color, outline: l.outline })) };
     });
   }
 
