@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { errorMessage } from "../ui";
 
 /**
- * React twin of `withMessage` (ui.ts): the message text lives in state, the
+ * The message-row hook: the message text lives in state, the
  * caller renders it in a `<p className="message" role="alert">` that is always
  * present. `run` clears the text, awaits the action and routes a thrown error
  * into the text; it never throws. `set` writes a non-error message.

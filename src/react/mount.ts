@@ -13,15 +13,16 @@ import { createRoot, type Root } from "react-dom/client";
  * None of these functions is ever called from inside a React render or commit:
  * `root.unmount()` there warns and cannot flush, and `flushSync` there warns
  * and cannot flush either. Callers are DOM/React event handlers, the navigator
- * (el() handlers and `await` continuations) and main.ts's `boot()`
+ * (event handlers and `await` continuations) and main.ts's `boot()`
  * continuation. The shell's content leaf has no JSX children by construction;
  * this registry is the only writer of its contents.
  */
 
-/** A view the registry tracks: a React root, or el() DOM that dies with `replaceChildren`. */
-type Entry =
-  | { kind: "react"; container: HTMLElement; root: Root }
-  | { kind: "dom"; container: HTMLElement };
+/** A view the registry tracks: its container and its React root. */
+interface Entry {
+  container: HTMLElement;
+  root: Root;
+}
 
 /** Views currently mounted, by view id. Invariant: React roots never outlive their view. */
 const views = new Map<string, Entry>();
@@ -43,31 +44,23 @@ export function mountView(
   element: ReactElement,
 ): void {
   const existing = views.get(id);
-  if (existing && existing.kind === "react" && existing.container === container) {
+  if (existing && existing.container === container) {
     existing.root.render(element);
     return;
   }
   unmountViews();
   container.replaceChildren();
   const root = createRoot(container);
-  views.set(id, { kind: "react", container, root });
+  views.set(id, { container, root });
   flushSync(() => root.render(element));
 }
 
-/** Mount an el()-built view: unmount every tracked view, then replace the container's children with `node`. */
-export function mountDomView(container: HTMLElement, id: string, node: Node): void {
-  unmountViews();
-  container.replaceChildren(node);
-  views.set(id, { kind: "dom", container });
-}
-
 /**
- * Unmount every tracked React root and drop every entry (DOM entries are just
- * dropped). Never touches the shell root.
+ * Unmount every tracked React root and drop every entry. Never touches the shell root.
  */
 export function unmountViews(): void {
   for (const entry of views.values()) {
-    if (entry.kind === "react") entry.root.unmount();
+    entry.root.unmount();
   }
   views.clear();
 }

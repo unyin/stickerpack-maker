@@ -4,6 +4,7 @@
 // (S11, SPM-51): the controls themselves are TextControls.tsx, which registers
 // its nodes here while it is mounted. Every write is a controller command; the
 // overlay is the mounted Editor's (CanvasPanel registers it on the controller).
+import type { MouseEvent, RefObject } from "react";
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { textBlocker, textOverlayPlacement, type ViewTransform } from "../../editor/view/geometry";
 
@@ -168,3 +169,16 @@ export function bindTextEditGuards(nodes: TextEditNodes): () => void {
     controller.detachStyleCluster(nodes.cluster);
   };
 }
+
+/**
+ * The Size and Outline label rows' click rule: while a text edit is open their
+ * caption, " px" and padding are blank space like the rest of the Text tab
+ * (SPM-87, owner check 2026-12-01): bindTextEditGuards' press handler keeps the
+ * text box focused, and this drops the label's own activation so the click
+ * cannot pull focus into the field either. A click on the field itself goes
+ * through as always. Lives here, not in TextControls.tsx, so that module
+ * exports components only and Fast Refresh can hot-swap it.
+ */
+export const keepEditOnLabelClick = (field: RefObject<HTMLInputElement | null>) => (e: MouseEvent): void => {
+  if (controller.textOverlay?.isOpen && e.target !== field.current) e.preventDefault();
+};

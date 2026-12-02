@@ -34,20 +34,3 @@ export function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err);
 }
-
-/**
- * Run a view action with its message element: clear the message first,
- * route any error into it. For actions needing extra recovery on failure,
- * catch inside the action instead.
- */
-export async function withMessage(
-  message: HTMLElement,
-  action: () => Promise<void>,
-): Promise<void> {
-  message.textContent = "";
-  try {
-    await action();
-  } catch (err) {
-    message.textContent = errorMessage(err);
-  }
-}

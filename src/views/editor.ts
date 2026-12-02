@@ -9,22 +9,15 @@
 // thumbnail slot opens; SPM-22 the magic-wand selection; SPM-23 the selection
 // composing across the three selection tools.
 //
-// SPM-47 splits this view in two: every piece of state and every command now
-// lives in the EditorController singleton (src/editor/app/), and this file
-// keeps the el() DOM build and the handlers that own DOM (the text
-// controls).
+// SPM-47 moved every piece of state and every command into the EditorController
+// singleton (src/editor/app/); S08-S11 (SPM-48..51) made the view React
+// (src/views/editor/: EditorApp, Toolbar, ToolsPanel, RightPanel, TextControls,
+// StatusStrip). S12 (SPM-52) deleted the last hand-built view (the confirm* dialog
+// bodies still build their markup with the el helper).
 //
-// S08 (SPM-48) mounts the Editor as a React root (src/views/editor/): the
-// canvas half, the message row, the empty state, the keyboard ladder and the
-// drag-drop registration are React's now. This file is the lazy builder of the
-// one not-yet-ported el() piece (EffectControls), which ToolsPanel embeds.
-//
-// S09 (SPM-49) ports the toolbar, the tools panel and the status strip to JSX
-// (src/views/editor/Toolbar.tsx, ToolsPanel.tsx, StatusStrip.tsx); S11 (SPM-51)
-// the Text section (TextControls.tsx, text-overlay.ts) and the saved-note links;
-// S10 (SPM-50) the right panel (RightPanel.tsx).
-// What stays here: the effect settings island, the hook layer the shell and the
-// Pack Manager call, and the dialogs the commands ask through the controller.
+// What stays here: the lazy builder of the effect settings island
+// (EffectControls), the hook layer the shell and the Pack Manager call, and the
+// dialogs the commands ask through the controller.
 import "../editor/editor.css";
 import { IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
 import { editorController, type EditorNav } from "../editor/app/editor-controller";
@@ -55,18 +48,18 @@ editorController.attachDialogs({
 });
 
 /**
- * The still-el() piece of the Editor, built once and cached: EffectControls (an
- * island the React ToolsPanel embeds the blocks of).
+ * The Editor-level island, built once and cached: EffectControls (the React
+ * ToolsPanel embeds its blocks). The font picker and eyedroppers are embedded
+ * by TextControls, not held here.
  */
-export interface EditorParts {
+interface EditorParts {
   /** The effect tools' settings island: one instance per app run, so a remount keeps the typed values. */
   readonly effectControls: EffectControls;
 }
 
 /**
- * The lazy builder of the Editor's el() pieces (only the Text section and
- * EffectControls survive); built once and reused so the
- * panels (and the settings they hold) survive tab switches. No mount side
+ * The lazy builder of the Editor-level island (EffectControls); built
+ * once and reused so the settings it holds survive tab switches. No mount side
  * effect, and the hook layer below works before it ever runs: the Editor
  * itself mounts as `EditorApp`, which calls this. Opening a file calls it too,
  * while the Pack Manager is showing, so the commands have the effect settings
@@ -82,7 +75,7 @@ function buildEditor(): EditorParts {
   // lives there, so the view only renders what it says and calls its methods.
   const controller = editorController;
 
-  // Cut selection tools and paste (SPM-9).
+  // The effect tools' settings island (SPM-8).
   const effectControls = new EffectControls({
     change: () => controller.effectSettingsChanged(),
     pick: (apply) => controller.stage?.beginColorPick(apply),
