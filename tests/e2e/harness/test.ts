@@ -11,6 +11,8 @@ export interface Opts {
   /** Test body ran, errors are reported but not failed on (known-noisy page). */
   allowPageErrors?: boolean;
   timeout?: number;
+  /** Query string for the app's URL, e.g. "?library=unconfigured" (the first-run boot). */
+  query?: string;
 }
 
 /** Defines one e2e test: `name` should start with the checklist item number(s), e.g. "[#7] Esc cascade ...". */
@@ -18,7 +20,7 @@ export function e2e(name: string, body: (e: Ed) => Promise<void>, o: Opts = {}):
   test(
     name,
     async () => {
-      const app: App = await openApp(o.viewport);
+      const app: App = await openApp(o.viewport, o.query);
       const e = new Ed(app);
       try {
         await body(e);
