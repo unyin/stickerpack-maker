@@ -1,10 +1,17 @@
 // The Editor's top row (S09, SPM-49): Undo, Redo | the sizing tools | the
 // free-resize sentence | Guide, Crop to {size} | spacer | Save…, Close. A
-// port of the el() build it replaces, line by line: every class, title
+// port of the el() build it replaces, line by line: every title
 // (blocked-title reasons included) and disabled rule is today's. It renders
 // from the controller's mutable snapshot and calls its commands; it holds no
-// state of its own besides the free-resize field's typed text.
+// state of its own besides the free-resize field's typed text. SPM-56 put its
+// controls on shadcn components in the T1 style (SPEC §2): the buttons carry
+// the outline/primary/destructive variants in the row's `compact` size, and the
+// row's own layout — the groups, the 8px rules and the flexible spacer — stays
+// in editor.css.
 import { memo, useRef, useState } from "react";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { NativeSelect } from "../../components/ui/native-select";
 import { IMPORT_MAX_SIDE } from "../../editor/api";
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { Tip } from "../../components/Tip";
@@ -108,8 +115,9 @@ export const Toolbar = memo(function Toolbar() {
     <div className="editor-toolbar" hidden={session === null}>
       <span className="editor-tool-group" role="group" aria-label="Session">
         <Tip text={blockedTitle(undoStem, session?.canUndoAny ? null : "Nothing to step back to yet", undoTitle)}>
-          <button
-            className="secondary"
+          <Button
+            variant="outline"
+            size="compact"
             disabled={busy || !(session?.canUndoAny ?? false)}
             onClick={() => {
               controller.clearNote();
@@ -117,11 +125,12 @@ export const Toolbar = memo(function Toolbar() {
             }}
           >
             Undo
-          </button>
+          </Button>
         </Tip>
         <Tip text={blockedTitle(redoStem, session?.canRedoAny ? null : "Nothing to step forward to yet", redoTitle)}>
-          <button
-            className="secondary"
+          <Button
+            variant="outline"
+            size="compact"
             disabled={busy || !(session?.canRedoAny ?? false)}
             onClick={() => {
               controller.clearNote();
@@ -129,38 +138,41 @@ export const Toolbar = memo(function Toolbar() {
             }}
           >
             Redo
-          </button>
+          </Button>
         </Tip>
       </span>
       <Rule />
       <span className="editor-tool-group" role="group" aria-label="Size">
         {/* The sizing handlers read controller.constraints at click time, as the old el() handlers did; deliberate, not a stale-render duplicate. */}
         <Tip text={fit.title}>
-          <button
-            className="secondary"
+          <Button
+            variant="outline"
+            size="compact"
             disabled={fit.disabled}
             onClick={() =>
               controller.resizeWholeImage(`Fit in ${controller.constraints.side}`, (d, c) => fitToBox(d, c, controller.constraints.side))
             }
           >
             {fitName}
-          </button>
+          </Button>
         </Tip>
         {/* Sizing tool 4 (SPEC §6): Cover is to Fit what CSS cover is to contain. */}
         <Tip text={fill.title}>
-          <button
-            className="secondary"
+          <Button
+            variant="outline"
+            size="compact"
             disabled={fill.disabled}
             onClick={() =>
               controller.resizeWholeImage(`Cover ${controller.constraints.side}`, (d, c) => fillToBox(d, c, controller.constraints.side))
             }
           >
             {fillName}
-          </button>
+          </Button>
         </Tip>
         <Tip text={longest.title}>
-          <button
-            className="secondary"
+          <Button
+            variant="outline"
+            size="compact"
             disabled={longest.disabled}
             onClick={() =>
               controller.resizeWholeImage(`Long side ${controller.constraints.side}`, (d, c) =>
@@ -169,7 +181,7 @@ export const Toolbar = memo(function Toolbar() {
             }
           >
             {longestName}
-          </button>
+          </Button>
         </Tip>
       </span>
       <Rule />
@@ -177,8 +189,7 @@ export const Toolbar = memo(function Toolbar() {
         {/* The free-resize side-kind choice (CMT-152): "[Long/Short] side [N] px Resize" (SPEC §6). */}
         <span className="editor-side">
           <Tip text={`${sideKindStem} — The entered size applies to the image's longest side (Short side: its shortest)`}>
-            <select
-              className="editor-side-kind"
+            <NativeSelect
               aria-label={sideKindStem}
               disabled={busy}
               value={freeSide}
@@ -186,11 +197,11 @@ export const Toolbar = memo(function Toolbar() {
             >
               <option value="longest">Long</option>
               <option value="shortest">Short</option>
-            </select>
+            </NativeSelect>
           </Tip>
           {" side"}
           <Tip text={`${sideName} — The entered size in pixels (1–${IMPORT_MAX_SIDE})`}>
-            <input
+            <Input
               ref={sideInput}
               className="editor-side-input"
               type="number"
@@ -214,27 +225,33 @@ export const Toolbar = memo(function Toolbar() {
           {" px"}
         </span>
         <Tip text={resize.title}>
-          <button className="secondary" disabled={resize.disabled} onClick={() => controller.freeResize(enteredNow())}>
+          <Button
+            variant="outline"
+            size="compact"
+            disabled={resize.disabled}
+            onClick={() => controller.freeResize(enteredNow())}
+          >
             Resize
-          </button>
+          </Button>
         </Tip>
       </span>
       <Rule />
       <span className="editor-tool-group" role="group" aria-label="Crop">
         <Tip text="Guide — Show or hide the crop guide">
-          <button className="secondary" aria-pressed={controller.showBox} onClick={() => controller.toggleBox()}>
+          <Button variant="outline" size="compact" aria-pressed={controller.showBox} onClick={() => controller.toggleBox()}>
             Guide
-          </button>
+          </Button>
         </Tip>
         {/* Labelled with the actual box size: it is capped at the canvas. */}
         <Tip text={blockedTitle(cropName, cropReason, cropBoxTitle)}>
-          <button
-            className="secondary"
+          <Button
+            variant="outline"
+            size="compact"
             disabled={busy || cropReason !== null}
             onClick={() => void controller.run(() => controller.cropToBox())}
           >
             {cropName}
-          </button>
+          </Button>
         </Tip>
       </span>
       <span className="editor-spacer" />
@@ -243,23 +260,25 @@ export const Toolbar = memo(function Toolbar() {
         {/* While the model downloads (the one long busy wait), the disabled Save says the
             download's progress instead of its idle title (SPEC §2); the note comes first. */}
         <Tip text={blockedTitle(saveStem, controller.downloadNote ?? saveReason, saveTitle())}>
-          <button
-            className="primary"
+          <Button
+            variant="default"
+            size="compact"
             disabled={busy || saveReason !== null}
             onClick={() => void controller.run(() => controller.saveSession())}
           >
             Save…
-          </button>
+          </Button>
         </Tip>
         {/* Close ends the session, so it carries the app's danger treatment (SPEC §6). */}
         <Tip text="Close — End the editing session; asks first while there are unsaved changes">
-          <button
-            className="danger"
+          <Button
+            variant="destructive"
+            size="compact"
             disabled={busy}
             onClick={() => void controller.run(async () => void (await controller.closeSession()))}
           >
             Close
-          </button>
+          </Button>
         </Tip>
       </span>
     </div>

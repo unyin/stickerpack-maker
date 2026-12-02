@@ -3,8 +3,11 @@
 // same ids, classes and aria wiring, so editor.css applies unchanged. The shown
 // tab is `controller.rightTab` (controller state, so it survives a remount); a
 // tab click is the controller's `surfaceRightTab`. The whole aside is hidden
-// with no session (today's `layersPanel.hidden = current === null`).
+// with no session (today's `layersPanel.hidden = current === null`). SPM-56:
+// the three leaves are the Button `leaf` variant, the same component the tools
+// panel's tabs use; the 240px column and the leaves' shape stay in editor.css.
 import type { ReactElement } from "react";
+import { Button } from "../../components/ui/button";
 import { editorController as controller, type RightTab } from "../../editor/app/editor-controller";
 import { Tip } from "../../components/Tip";
 import { ActionsPanel } from "./ActionsPanel";
@@ -41,7 +44,9 @@ export function RightPanel() {
       <div className="editor-tabrow" role="tablist" aria-label="Layers, actions and emoji">
         {TABS.map(({ name, label, title }) => (
           <Tip key={name} text={title}>
-            <button
+            <Button
+              variant="leaf"
+              size="xs"
               className="editor-tool-tab"
               type="button"
               role="tab"
@@ -52,7 +57,7 @@ export function RightPanel() {
               onClick={() => controller.surfaceRightTab(name)}
             >
               {label}
-            </button>
+            </Button>
           </Tip>
         ))}
       </div>

@@ -13,7 +13,7 @@
    (the shared dialog). */
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "tw-animate-css";
-/* The adopted sources (SPM-54/55), one line per file that carries shadcn
+/* The adopted sources (SPM-54/55/56), one line per file that carries shadcn
    markup. The two trees (./components, ./react) are adopted wholesale: every
    file there is hand-owned shadcn markup (the CLI components, the Picker and
    Tip, the shared dialog). The app surfaces are a hand-maintained list, not a
@@ -30,6 +30,14 @@
 @source "./pack-manager/view/panels.tsx";
 @source "./pack-manager/view/upload-list.tsx";
 @source "./pack-manager/view/emoji-field.tsx";
+@source "./views/editor/Toolbar.tsx";
+@source "./views/editor/ToolsPanel.tsx";
+@source "./views/editor/EffectControls.tsx";
+@source "./views/editor/TextControls.tsx";
+@source "./views/editor/RightPanel.tsx";
+@source "./views/editor/LayersPanel.tsx";
+@source "./views/editor/EmojiPanel.tsx";
+@source "./views/editor/StatusStrip.tsx";
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
@@ -120,8 +128,10 @@
 
 .tone-danger,
 /* Legacy participants, until their own component migrations: the imperative
-   dialog's and the Editor toolbar's danger buttons (button.danger) and every
-   red message line (.message). One definition paints them too. They keep their
+   dialog's danger buttons (button.danger — the Editor's Close moved to the
+   Button destructive variant in SPM-56) and the red message lines of the Pack
+   Manager, Settings and the first-run screen (.message — the Editor's own line
+   names its tone directly now). One definition paints them too. They keep their
    pre-shadcn hover (no border change), which is why the hover rule below names
    button.tone-surface only. */
 button.danger,

@@ -12,7 +12,11 @@
 // and while a text edit is open restyle that edit live without ending it
 // (SPM-87). The edit-keeping guards for presses and blurs live in
 // ./text-overlay (bindTextEditGuards), bound here while this is mounted.
+// SPM-56: the two actions are shadcn Buttons, the two number fields Inputs and
+// the swatches the native colour input the Editor's pickers use (SPEC §2).
 import { memo, useLayoutEffect, useRef, type RefObject } from "react";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { Tip } from "../../components/Tip";
 import { TEXT_FONT_SIZE, TEXT_OUTLINE_WIDTH } from "../../editor/model/constraints";
@@ -237,14 +241,15 @@ export const TextControls = memo(function TextControls({ section }: { section: R
     <>
       <div className="editor-tool-list">
         <Tip text={blockedTitle(addTextStem, textReason, addTextTitle)}>
-          <button ref={textButton} className="secondary" disabled={disabled} onClick={() => editText(null)}>
+          <Button ref={textButton} variant="outline" size="sm" disabled={disabled} onClick={() => editText(null)}>
             Add text
-          </button>
+          </Button>
         </Tip>
         <Tip text={blockedTitle(editTextStem, editReason, editTextTitle)}>
-          <button
+          <Button
             ref={editTextButton}
-            className="secondary"
+            variant="outline"
+            size="sm"
             disabled={busy || editReason !== null}
             onClick={() => {
               const id = controller.session?.selection[0];
@@ -252,7 +257,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
             }}
           >
             Edit text
-          </button>
+          </Button>
         </Tip>
       </div>
       <FontPicker
@@ -276,7 +281,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
             `${fontSizeStem} — The size of ${target} in px (${TEXT_FONT_SIZE.min}–${TEXT_FONT_SIZE.max})`,
           )}
         >
-          <input
+          <Input
             ref={fontSizeInput}
             className="editor-side-input"
             type="number"
@@ -327,7 +332,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
             `${textOutlineWidthStem} — The outline width of ${target} in px (0 for no outline)`,
           )}
         >
-          <input
+          <Input
             ref={outlineWidthInput}
             className="editor-side-input"
             type="number"

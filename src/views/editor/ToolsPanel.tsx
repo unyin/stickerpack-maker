@@ -1,9 +1,8 @@
 // The Editor's left tools panel (S09, SPM-49): the four category tabs and the
-// Select, Paint and Effects sections, ported line by line from the el() build
-// they replace. The Text section is TextControls.tsx (S11, SPM-51).
-// EffectControls' blocks embed at their slots (that island is never ported);
-// the effect-sync lines of the old refresh() run here, after
-// every render, as the panel's one post-render effect.
+// Select, Paint and Effects sections. The Text section is TextControls.tsx
+// (S11, SPM-51). The effect tools' settings are React too now (SPM-56,
+// ./EffectControls), so the panel's only ImperativeNode hosts are the colour
+// rows' eyedroppers.
 //
 // The panel is a tab set (SPEC §6 Layout, SPM-15 D2): browser-style leaves on
 // its own top edge, the active one merging into the body. One category is
@@ -13,21 +12,28 @@
 // 2026-11-25; editor.css carries the same note). The active tab is controller
 // state (SPM-47): a tab click, setTool or opening text editing writes it, and
 // this panel only renders it, so a remount lands on the same tab.
+//
+// SPM-56 moved the panel's controls onto shadcn components in the T1 style
+// (SPEC §2): the leaves are the Button `leaf` variant, the tool and action
+// buttons the outline one, the fields Input, the Feather checkbox Checkbox.
+// The panel's own layout — the 192px column, the tab leaves' shape, the
+// section boxes and the full-width button lists — stays in editor.css.
 import { memo, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Input } from "../../components/ui/input";
 import { cancelBackgroundDownload } from "../../editor/api";
 import { editorController as controller, type ToolsPanelTab } from "../../editor/app/editor-controller";
 import { Tip } from "../../components/Tip";
 import { backgroundTarget } from "../../editor/model/background";
 import { BRUSH_SIZE, brushSizeProblem } from "../../editor/model/brush";
-import { layerIndex, type Doc } from "../../editor/model/document";
-import { effectTarget, warpTarget } from "../../editor/model/effects";
-import type { ShortcutAction } from "../../editor/model/shortcuts";
 import { TOLERANCE, toleranceProblem } from "../../editor/model/wand";
+import type { ShortcutAction } from "../../editor/model/shortcuts";
 import type { CanvasTool } from "../../editor/model/tools";
 import type { EffectControls } from "../../editor/view/effect-controls";
 import { cutBlocker } from "../../editor/view/geometry";
-import { ImperativeNode } from "../../react/ImperativeNode";
 import { blockedTitle, toolTitle } from "./titles";
+import { EffectActions, EffectSettings, WarpSettings, effectTargetView } from "./EffectControls";
 import { TextControls } from "./TextControls";
 import { enteredOf, useControllerVersion, useNativeChange } from "./store";
 
@@ -55,14 +61,15 @@ const featherStem = "Feather";
 function ToolButton({ tool, name, action, description }: { tool: CanvasTool; name: string; action: ShortcutAction; description: string }) {
   return (
     <Tip text={toolTitle(name, action, description)}>
-      <button
-        className="secondary"
+      <Button
+        variant="outline"
+        size="sm"
         aria-pressed={controller.tool === tool}
         disabled={controller.busy}
         onClick={() => controller.setTool(tool)}
       >
         {name}
-      </button>
+      </Button>
     </Tip>
   );
 }
@@ -84,17 +91,12 @@ function Section({ name, title, children, ref }: { name: ToolsPanelTab; title: s
   );
 }
 
-/** A target layer's name, saying when it is the base image by default. */
-function layerLabel(doc: Doc, id: string, selection: readonly string[]): string {
-  const name = doc.layers[layerIndex(doc, id)].name;
-  return selection.length === 0 ? `${name} (base image)` : name;
-}
-
 export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectControls: EffectControls }) {
   useControllerVersion();
   const textSection = useRef<HTMLElement>(null);
   const toleranceInput = useRef<HTMLInputElement>(null);
   const brushInput = useRef<HTMLInputElement>(null);
+  const featherBox = useRef<HTMLElement>(null);
   useNativeChange(toleranceInput, (input) => {
     const value = enteredOf(input.value); // empty is refused, not 0 (0 is a valid tolerance and must be typed)
     const problem = toleranceProblem(value);
@@ -126,38 +128,21 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
   // Background removal (SPM-7); the brushes say why on a press instead.
   const bgTarget = session && doc ? backgroundTarget(doc, session.selection) : null;
   const removeReason = bgTarget && "reason" in bgTarget ? bgTarget.reason : null;
+  // One target view for the whole panel: every effect block below reads this
+  // render's instead of recomputing the same pure view of the controller.
+  const effectView = effectTargetView();
 
-  // The old refresh()'s effect section, as this panel's post-render sync: the
-  // same inputs in the same order, after every render.
+  // The old refresh()'s post-render sync, what is left of it: a wand drag's
+  // tolerance (applied under the same focus guard as before — typed text wins
+  // while the field has focus — then dropped, a silent consume of a pending
+  // value rather than a command) and the live effect preview.
   useLayoutEffect(() => {
-    const current = controller.session;
-    // No session leaves the effect blocks' DOM in place: hide them.
-    if (!current) {
-      effectControls.hide();
-      return;
-    }
-    // A wand drag's tolerance: applied under the same focus guard as before
-    // (typed text wins while the field has focus), then dropped. The clear is a
-    // silent consume of a pending value, not a command.
+    if (!controller.session) return;
     if (controller.toleranceValue !== null) {
       const input = toleranceInput.current;
       if (input && document.activeElement !== input) input.value = String(controller.toleranceValue);
       controller.toleranceValue = null;
     }
-    // Effect tools (SPM-8): the bar, the brush ring and the live preview follow the current state.
-    const currentDoc = current.doc;
-    const tool = controller.tool;
-    const effectOn = tool === "warp" ? warpTarget(currentDoc, current.selection) : effectTarget(currentDoc, current.selection);
-    const effectLayer = "id" in effectOn ? currentDoc.layers[layerIndex(currentDoc, effectOn.id)] : null;
-    effectControls.update({
-      tool,
-      busy: controller.busy,
-      targetName: "id" in effectOn ? layerLabel(currentDoc, effectOn.id, current.selection) : null,
-      blocker: "blocker" in effectOn ? effectOn.blocker : null,
-      // The bar's Apply says what it does on a text layer (SPM-18): Outline
-      // restyles it, Glow converts it.
-      textTarget: effectLayer?.kind === "text",
-    });
     controller.preview.request(controller.previewRequest());
   });
 
@@ -166,7 +151,9 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
       <div className="editor-tabrow" role="tablist" aria-label="Tool categories">
         {TABS.map((name) => (
           <Tip key={name} text={TAB_TITLES[name]}>
-            <button
+            <Button
+              variant="leaf"
+              size="xs"
               className="editor-tool-tab"
               type="button"
               role="tab"
@@ -176,7 +163,7 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
               onClick={() => controller.surfaceLeftTab(name)}
             >
               {TAB_LABELS[name]}
-            </button>
+            </Button>
           </Tip>
         ))}
       </div>
@@ -205,7 +192,7 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
             <Tip
               text={`${toleranceStem} — How far each colour channel may drift from the clicked sample, in percent (${TOLERANCE.min}–${TOLERANCE.max})`}
             >
-              <input
+              <Input
                 ref={toleranceInput}
                 className="editor-side-input"
                 type="number"
@@ -219,18 +206,20 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
             </Tip>
             {" %"}
           </label>
-          {/* The checkbox's own 4px UA inset is the row convention's source: every
-              field row takes the same 4px, so they share one left inset. */}
-          <label className="editor-field">
+          {/* The row takes the panel's one 4px inset, like the field rows above
+              it. A press on the label's text toggles the box through the
+              component's own hidden input, exactly as the native checkbox did. */}
+          <label className="editor-field editor-field-indent">
             <Tip text={`${featherStem} — Soften the selection's edge by half a pixel; uncheck it for hard edges`}>
-              <input
-                type="checkbox"
+              <Checkbox
+                ref={featherBox}
                 aria-label={featherStem}
                 checked={controller.feathered}
                 disabled={busy}
-                onChange={(e) => {
-                  controller.setFeathered(e.currentTarget.checked);
-                  e.currentTarget.blur();
+                onCheckedChange={(checked) => {
+                  controller.setFeathered(checked);
+                  // The box gives up focus, so the Editor's shortcuts work at once (as the fields do).
+                  featherBox.current?.blur();
                 }}
               />
             </Tip>
@@ -239,18 +228,24 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
           <hr className="editor-panel-sep" />
           <div className="editor-tool-list">
             <Tip text={blockedTitle(cutStem, cutReason, cutTitle)}>
-              <button
-                className="secondary"
+              <Button
+                variant="outline"
+                size="sm"
                 disabled={busy || cutReason !== null}
                 onClick={() => void controller.run(() => controller.cutSelection())}
               >
                 Cut
-              </button>
+              </Button>
             </Tip>
             <Tip text={pasteTitle}>
-              <button className="secondary" disabled={busy} onClick={() => void controller.run(() => controller.pasteFromButton())}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void controller.run(() => controller.pasteFromButton())}
+              >
                 Paste
-              </button>
+              </Button>
             </Tip>
           </div>
         </Section>
@@ -281,7 +276,7 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
           <label className="editor-field editor-field-indent">
             {"Brush "}
             <Tip text={`${brushStem} — The brush size in canvas px (${BRUSH_SIZE.min}–${BRUSH_SIZE.max})`}>
-              <input
+              <Input
                 ref={brushInput}
                 className="editor-side-input"
                 type="number"
@@ -297,20 +292,28 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
           </label>
           <div className="editor-tool-list">
             <Tip text={blockedTitle(removeBackgroundStem, removeReason, removeBackgroundTitle)}>
-              <button
-                className="secondary"
+              <Button
+                variant="outline"
+                size="sm"
                 disabled={busy || removeReason !== null}
                 onClick={() => void controller.run(() => controller.removeBackground())}
               >
                 Remove background
-              </button>
+              </Button>
             </Tip>
             {/* Shown only while the model downloads; stays usable while everything else waits. */}
-            <button className="secondary" hidden={!controller.cancelDownloadShown} onClick={() => void cancelBackgroundDownload()}>
-              Cancel download
-            </button>
+            <Tip text="Cancel download — Stop the one-time model download; Remove background then offers to download it again">
+              <Button
+                variant="outline"
+                size="sm"
+                hidden={!controller.cancelDownloadShown}
+                onClick={() => void cancelBackgroundDownload()}
+              >
+                Cancel download
+              </Button>
+            </Tip>
           </div>
-          <ImperativeNode node={effectControls.warpBlock} />
+          <WarpSettings controls={effectControls} view={effectView} />
         </Section>
 
         {/* Effects: the two effect tools, each one's settings beneath, then the
@@ -330,9 +333,9 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
               description="Give the selected layer (or the base image) a fuzzy glow: preview, then Apply"
             />
           </div>
-          <ImperativeNode node={effectControls.outlineBlock} />
-          <ImperativeNode node={effectControls.glowBlock} />
-          <ImperativeNode node={effectControls.actions} />
+          <EffectSettings controls={effectControls} kind="outline" view={effectView} />
+          <EffectSettings controls={effectControls} kind="glow" view={effectView} />
+          <EffectActions controls={effectControls} view={effectView} />
         </Section>
 
         {/* Text: the two text actions and the six style controls (TextControls). */}

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import "./editor-embed-stubs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { editorController as controller } from "../src/editor/app/editor-controller";
+import { cls, tagOf } from "./shadcn-markup";
 import type { EditorStage } from "../src/editor/view/stage";
 import type { TextEditOverlay } from "../src/editor/view/text-edit";
 import { stripTooltipIds } from "./strip-tooltip-ids";
@@ -25,7 +26,7 @@ beforeEach(() => {
   controller.editStyle = null;
 });
 
-test("the controls keep the el() build's classes, order, names and tooltips", () => {
+test("the controls keep the section's order, names and tooltips, on shadcn components (SPM-56)", () => {
   const html = markup();
   // The order the el() build had: the two actions, then the five style controls.
   let at = 0;
@@ -46,6 +47,25 @@ test("the controls keep the el() build's classes, order, names and tooltips", ()
     "Text outline width — The outline width of the next text in px (0 for no outline)",
   ]) expect(html).toContain(`data-tooltip="${text}"`);
   expect(html).not.toContain("title=");
+  // The actions are outline Buttons; the two number fields are Inputs that keep
+  // the panel's own class and their own range; the swatches stay the app's
+  // native colour input (SPEC §2).
+  expect(html).toContain('<div class="editor-tool-list">');
+  expect(cls(tagOf(html, 'data-tooltip="Add text —'))).toContain("border-input");
+  const size = tagOf(html, 'aria-label="Font size"');
+  expect(size).toStartWith("<input");
+  expect(size).toContain('type="number"');
+  expect(size).toContain('min="1" max="1000"');
+  expect(cls(size)).toContain("editor-side-input");
+  const colour = tagOf(html, 'aria-label="Text colour"');
+  expect(colour).toStartWith('<input class="editor-color-input"');
+  expect(colour).toContain('type="color"');
+  expect(html).toContain('<span class="editor-cap">Text colour</span>');
+  expect(html).toContain('<span class="editor-cap">Outline colour</span>');
+  // The two number rows keep the panel's field-row wrappers (the 4px column).
+  expect(html).toContain('<label class="editor-field editor-field-indent">Size ');
+  expect(html).toContain('<label class="editor-field editor-field-indent">Outline ');
+  expect(tagOf(html, 'aria-label="Text outline width"')).toContain('min="0" max="100"');
 });
 
 test("while the fonts are loading or missing every control says why, name stem kept", () => {
@@ -53,10 +73,13 @@ test("while the fonts are loading or missing every control says why, name stem k
   // The inert trigger's id/marker ride the disabled controls too (stable tree); the contract is the rest.
   const html = stripTooltipIds(markup());
   // Disabled: the reason is the native title, the styled tooltip's fallback (SPEC §2).
-  expect(html).toContain(
-    '<button class="secondary" disabled="" title="Add text — Looking for the installed fonts…" data-tooltip="Add text — Looking for the installed fonts…">Add text</button>',
-  );
-  expect(html).toContain('aria-label="Font size" disabled="" title="Font size — Looking for the installed fonts…"');
+  const addAction = tagOf(html, 'title="Add text — Looking for the installed fonts…"');
+  expect(addAction).toContain('disabled=""');
+  expect(addAction).toContain('data-tooltip="Add text — Looking for the installed fonts…"');
+  const size = tagOf(html, 'title="Font size — Looking for the installed fonts…"');
+  expect(size).toContain('disabled=""');
+  expect(size).toContain('aria-label="Font size"');
+  expect(cls(size)).toContain("editor-side-input");
 });
 
 test("the open edit's pending style names the target in the tooltips (SPM-87)", () => {
@@ -67,8 +90,9 @@ test("the open edit's pending style names the target in the tooltips (SPM-87)", 
 test("busy disables the controls but not the Edit text rule's own reason", () => {
   controller.busy = true;
   const html = markup();
-  expect(html).toContain('<button class="secondary" disabled="" title="Add text —');
-  expect(html).toContain('aria-label="Text colour" disabled="" title="Text colour — The colour of the next text"');
+  // Disabled: the reason rides the native title fallback with the data-tooltip marker (SPEC §2).
+  expect(tagOf(html, 'title="Add text —')).toContain('disabled=""');
+  expect(tagOf(html, 'title="Text colour — The colour of the next text"')).toContain('disabled=""');
 });
 
 // ---- The SPM-87 guards ----

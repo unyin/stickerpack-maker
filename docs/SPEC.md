@@ -37,23 +37,40 @@ dragged straight out of the app or from the explorer.
     stay unlayered, so they always win and no existing element changes. Utilities are
     generated only from an explicit `@source` list (`src/components/ui`, `src/lib`, then one
     line per adopted surface file: SPM-55 lists `shell.tsx`, `views/settings.tsx` and the
-    Pack Manager's `pack-list`, `pack-view`, `panels`, `upload-list` and `emoji-field`),
-    hand-maintained file by file because directory entries would scan surfaces that are not
-    migrated yet. The shell, Settings and the Pack Manager are on shadcn components now
-    (Button, Badge, Input, Textarea, NativeSelect); their own layout stays in the app
-    stylesheets, and the tabs stay custom Buttons (no Tabs component is installed). Three
-    kinds of exception remain app-styled: (a) the in-message link buttons (`button.pm-link`,
-    one shared rule with the Editor's `editor-link`); (b) the pack-row opener
-    (`pm-pack-open`) and the notice's X (`pm-banner-close`), composite layout elements whose
-    exact boxes are invariants of the pack row and of the reserved notification area; and
-    (c) everything inside the imperative dialog bodies, until SPM-54 replaces them —
-    including the `.pm-missing-art` placeholders there, which is why that colour rule keeps
-    its `:not(.tone-surface)` seam. A small
+    Pack Manager's `pack-list`, `pack-view`, `panels`, `upload-list` and `emoji-field`, and
+    SPM-56 the Editor's `views/editor/Toolbar`, `ToolsPanel`, `EffectControls`,
+    `TextControls`, `RightPanel`, `LayersPanel`, `EmojiPanel` and `StatusStrip`),
+    hand-maintained file by file because directory entries would scan surfaces
+    that are not migrated yet. The shell, Settings, the Pack Manager and the Editor's
+    controls are on shadcn components now (Button, Badge, Input, Textarea, NativeSelect,
+    Checkbox); their own layout stays in the app stylesheets, and the tabs stay custom
+    Buttons (no Tabs component is installed). Four kinds of exception remain app-styled:
+    (a) the in-message link buttons (`button.pm-link`, one shared rule with the Editor's
+    `editor-link`); (b) the pack-row opener (`pm-pack-open`) and the notice's X
+    (`pm-banner-close`), composite layout elements whose exact boxes are invariants of the
+    pack row and of the reserved notification area; (c) everything inside the imperative
+    dialog bodies, until SPM-54 replaces them — including the `.pm-missing-art` placeholders
+    there, which is why that colour rule keeps its `:not(.tone-surface)` seam; and (d) the
+    Editor's canvas (Konva, ADR-0005), its colour swatches (the native `input type=color`)
+    and its effect sliders (a native `input type=range` for the track, the Shared Input for
+    the value field with a 24px override, whose wheel, drag and revert rules are SPEC §6's
+    own), the font picker and the eyedropper buttons (imperative islands, note below), and
+    the empty state's **Open image**. A small
     Preflight reset in `@layer base` is scoped to `[data-slot]` elements (shadcn's components)
     and their descendants. The CLI must not rewrite this file.
   - **Dark**: `@custom-variant dark` keys on `data-theme="dark"` (what `src/theme.ts` sets),
     not on a `.dark` class or the OS setting.
-  - **Nova style**: 32px default controls, radius 0.625rem (owner, 2026-12-01).
+  - **Nova style**: 32px default controls, radius 0.625rem (owner, 2026-12-01). Where a
+    surface's own limits need a smaller control it takes a VARIANT of the same component,
+    never a fork (SPM-56): the Editor's top row is the Button `compact` size — 32px tall with
+    4px side padding, the row's measured spacing, which keeps its ten buttons on one line at
+    the 1100px floor — the panels' list buttons and the status strip `sm` (28px), the
+    right panel's action cells and both panels' tab leaves `xs` (24px), and the effect
+    sliders' value fields 24px so a row stays the height of its slider. The tab leaves and
+    the colour swatches keep the app's own shape and control (`height: auto` on the leaf, the
+    native colour input). Measured at a 1100px window (SPM-56): the row's natural width is
+    1060px with no overflow and 51.9px of slack in its flexible spacer (37px tall buttons and
+    67.9px of slack before).
   - **App colours in shadcn's variables**, on `:root`, as `var()` onto the app's tokens, so
     the dark theme follows without a second set. `--background` is `--bg`; `--card` and
     `--popover` are `--panel`; `--foreground` is `--text`; `--primary` is `--accent` with
@@ -72,15 +89,19 @@ dragged straight out of the app or from the explorer.
     `.tone-warning-outline` overrides just the boundary (a Missing sticker over the Reorder
     fill). A colour edit to a token in `src/styles.css` therefore reaches every tinted
     control in the app: the copy flash, Upload…, the shell banner, the warn banners, flags,
-    the sticker count, the warn Emoji String boxes, the Reorder tiles and the message line,
-    plus `button.danger` and `.message`, which the danger tone paints as legacy participants
-    until their own components land.
+    the sticker count, the warn Emoji String boxes, the Reorder tiles and the message lines,
+    plus `button.danger` and `.message`, which the danger tone still paints as legacy
+    participants (the imperative dialog's buttons; the Pack Manager's, Settings' and the
+    first-run screen's message lines). Since SPM-56 the Editor takes the variants directly:
+    **Close** is the Button `destructive` variant, its message line carries
+    `tone-danger tone-text`, and so do the status strip's off readout and a blocked effect
+    target.
   - **Measured boundaries** (the faithful mapping fails 3:1, owner decisions 2026-12-01):
     `--input` is `#7d8f9f` light and `#5d7184` dark; the default button's border is
     `--accent-ink`, the destructive button's `--danger-border`, the outline button's
     `--input`. Inactive tab text is `text-muted-foreground` (muted-foreground / card in the
-    table below). When the later tasks add them (T2, T4): a checked checkbox's border is
-    `--accent-ink` (from the prototype sheet, not the owner's listed fixes). `--border` keeps
+    table below). A checked checkbox's border is `--accent-ink` (from the prototype sheet,
+    not the owner's listed fixes; the Checkbox landed with SPM-56's Feather toggle). `--border` keeps
     the app's value for decorative separators and panel dividers, as today (about 1.1 to
     1.5:1); the owner accepted dialog frames at about 1.1 to 1.3:1, the backdrop separating
     them (2026-12-01).
@@ -96,9 +117,15 @@ dragged straight out of the app or from the explorer.
     every layered Tailwind utility, so they used to style shadcn components too. They carry
     `:not([data-slot])` now (`button:not([data-slot]) { font: inherit }`,
     `button:not([data-slot]):disabled`, `button:not([data-slot]):has(> .icon)`), which
-    SPM-54 scoped for the three button rules and SPM-55 kept for its adopted surfaces; each
-    later task scopes its own surfaces' selectors the same way. The first-run markup carries
-    no `data-slot`, so it styles exactly as before.
+    SPM-54 scoped for the three button rules and SPM-55 kept for its adopted surfaces.
+    SPM-56 left `src/styles.css` alone and added no scoping, because a surface may also carry
+    its OWN metrics on top of a size variant from its own stylesheet — as `.nav-btn` already
+    does for the shell's tabs: the Editor's `.view.editor .editor-tool-list button`,
+    `.view.editor .editor-layer-actions button` and `.editor-effect-actions button` keep the
+    panel lists' measured padding, type size and width over the Button `sm`/`xs` sizes. They
+    are deliberate surface layout, not a component fork: the height, radius, fill, boundary
+    and label colour stay the component's.
+    The first-run markup carries no `data-slot`, so it styles exactly as before.
   - **The dialog, the pickers and the tooltips are shadcn components** (SPM-54, T2): the
     app's one dialog is the shadcn Dialog behind `src/react/app-dialog.tsx`, whose
     `openDialog`/`confirmChoice` take React bodies while `dialogOpen()` stays what the
@@ -688,6 +715,14 @@ pass.
 - **Window**: the app opens at **1350×1000** by default (was 1200×800; owner decision
   2026-11-25 — it fits a 1080p work area), and its minimum width becomes **1100px** (was 900;
   owner decision 2026-11-25 — the agreed minimum for the one-row toolbar).
+- **The controls are shadcn components** (SPM-56; SPEC §2 "View layer" has the sizes): the
+  top row's ten buttons (nine text actions and Close; the primary, outline and destructive
+  Button variants), both panels' tab leaves (the `leaf` variant) and their buttons, the number
+  fields, the Feather checkbox, the Emoji box and the status strip's Reset view. The shared
+  tone variants paint Close, the red message line, the off readout and a blocked effect
+  target. The layout above is unchanged — one row from the 1100px floor, the 8px rules,
+  192px and 240px — and the canvas, the colour swatches, the effect sliders, the font picker
+  and the eyedroppers keep their current controls (§2's exceptions).
 - **Implementation notes** for this pass: **Close** gains the app's danger colour treatment
   (owner decision 2026-11-25), with a boundary that passes the project's 3:1 UI rule in BOTH
   themes — the `--danger-border` token measured 2.70:1 on `--bg` in dark, the same class of fix
@@ -1364,7 +1399,8 @@ task lands, its behaviour moves into the spec body (§2–§6) and its entry lea
   shadcn/ui as set up in §2 (View layer; SPM-53 delivered the setup, the colour variables
   and their measurement, and the Nova style; SPM-54 the Dialog, the Command pickers and the
   Tooltips; SPM-55 the shell, Settings and Pack Manager controls and the shared tone
-  variants).
+  variants; SPM-56 the Editor's controls). The follow-ups the owner's 2026-12-02 rulings
+  sent to SPM-93 stay open there.
   ADR-0010; tickets `.scratch/v2-path/issues/05-shadcn-fit.md`, `.scratch/v2-path/issues/08-look-and-feel.md`.
 - **Pack Manager interactions** (EPIC-6; ticket `.scratch/v2-path/issues/01-pack-manager-interactions.md`):
   - Double-click a sticker tile to go straight to Edit, skipping the Edit / Replace… / Cancel
