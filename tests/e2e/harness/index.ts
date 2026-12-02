@@ -151,9 +151,14 @@ export async function openApp(viewport = { width: 1280, height: 860 }): Promise<
   await page.goto(BASE_URL);
   await page.waitForFunction(() => (window as any).__e2e !== undefined);
   await page.evaluate(() => (window as any).__e2e.ready);
-  await page.waitForSelector("button.nav-btn[data-view=editor].active");
+  await page.waitForSelector(`${ACTIVE_TAB}[data-view=editor]`);
   return { page, errors };
 }
+
+/**
+ * The active tab carries data-active (set only on it in src/shell.tsx).
+ */
+export const ACTIVE_TAB = "button.nav-btn[data-active]";
 
 export async function closeApp(app: App): Promise<void> {
   await app.page.context().close();

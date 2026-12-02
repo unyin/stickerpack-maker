@@ -122,6 +122,7 @@ function Shell({
         variant={active ? "default" : "ghost"}
         className={active ? "nav-btn" : "nav-btn text-muted-foreground"}
         data-view={item.id}
+        data-active={active || undefined}
         title={isPackTab ? tab.tooltip || undefined : undefined}
         onClick={() => {
           const action = tabClickAction(item.id, screen, pm);

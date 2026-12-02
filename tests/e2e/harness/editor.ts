@@ -4,6 +4,7 @@
 // zoom/pan (mouse positions) and pixel read-back.
 import type { Locator, Page } from "playwright-core";
 import type { App } from "./index";
+import { ACTIVE_TAB } from "./index";
 
 export const FIX = {
   photo: "C:\\fixtures\\photo.png", // 300x200
@@ -47,11 +48,11 @@ export class Ed {
   // ---- shell ----
   async tab(name: Tab): Promise<void> {
     await this.page.click(`button.nav-btn:has-text("${name}")`);
-    await this.page.waitForSelector(`button.nav-btn.active:has-text("${name}")`);
+    await this.page.waitForSelector(`${ACTIVE_TAB}:has-text("${name}")`);
     await this.settle();
   }
   async activeTab(): Promise<string> {
-    return (await this.page.locator("button.nav-btn.active").first().innerText()).trim();
+    return (await this.page.locator(ACTIVE_TAB).first().innerText()).trim();
   }
   /**
    * Waits until nothing is in flight: the fake backend's IPC call log has stopped growing for several polls and two
