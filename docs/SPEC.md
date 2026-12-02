@@ -28,6 +28,74 @@ dragged straight out of the app or from the explorer.
   Office all read; the read command (`get_image`) reads a clipboard image back for the Paste
   button. The webview's paste event stays for Ctrl+V, because it also takes image files copied
   in Explorer.
+- **View layer: React with shadcn/ui on Base UI** (ADR-0010; SPM-53; style owner-picked
+  2026-12-01). The code sits in `src/components/ui` (shadcn CLI, `components.json`, style
+  `base-nova`) with `cn()` in `src/lib/utils.ts` and the `@` alias for `src`.
+  - **Tailwind v4 without Preflight**, in one hand-owned entry, `src/shadcn.css`, imported
+    by `src/main.ts`: the layer order `theme, base, components, utilities`, the theme and
+    utilities imports and `tw-animate-css`, never `preflight.css`. The five app stylesheets
+    stay unlayered, so they always win and no existing element changes. Utilities are
+    generated only from `@source` directories (`src/components/ui`, `src/lib`; widened as
+    components are adopted), never by scanning the app source. A small Preflight reset in
+    `@layer base` is scoped to `[data-slot]` elements (shadcn's components) and their
+    descendants. The CLI must not rewrite this file.
+  - **Dark**: `@custom-variant dark` keys on `data-theme="dark"` (what `src/theme.ts` sets),
+    not on a `.dark` class or the OS setting.
+  - **Nova style**: 32px default controls, radius 0.625rem (owner, 2026-12-01).
+  - **App colours in shadcn's variables**, on `:root`, as `var()` onto the app's tokens, so
+    the dark theme follows without a second set. `--background` is `--bg`; `--card` and
+    `--popover` are `--panel`; `--foreground` is `--text`; `--primary` is `--accent` with
+    `--accent-text` on it; `--secondary` is `--panel`; `--muted-foreground` is `--muted`;
+    `--destructive` is `--danger-text`; `--ring` is `--accent-ink`. The app already owns
+    `--muted`, `--border` and `--accent` with other meanings, so shadcn's three are
+    `--muted-sx`, `--border-sx` and `--accent-sx`, re-exposed as Tailwind's `muted`,
+    `border` and `accent`. shadcn has no success or warning, so `--success` (`--success-text`)
+    and `--warning` (`--warn-text`) are added, with `success-bg`, `success-border`,
+    `warning-bg` and `warning-border` utilities for the later tone variants.
+  - **Measured boundaries** (the faithful mapping fails 3:1, owner decisions 2026-12-01):
+    `--input` is `#7d8f9f` light and `#5d7184` dark; the default button's border is
+    `--accent-ink`, the destructive button's `--danger-border`, the outline button's
+    `--input`; a checked checkbox's border is `--accent-ink`; inactive tab text is
+    `text-muted-foreground`. `--border` keeps the app's value and stays for decorative
+    separators and frames (about 1.1 to 1.5:1; a dialog's frame is separated by its backdrop),
+    as today.
+  - **Contrast rule**: every text pair, control boundary and focus ring below is at least
+    3:1 in both themes, asserted by `tests/shadcn-contrast.test.ts` (which also prints this
+    table with `SHADCN_CONTRAST_TABLE=1`); `--border` is reported but exempt.
+
+    | Pair | Light | Dark |
+    | --- | --- | --- |
+    | foreground / background | 14.97 | 15.27 |
+    | foreground / card | 15.98 | 13.80 |
+    | card-foreground / card | 15.98 | 13.80 |
+    | popover-foreground / popover | 15.98 | 13.80 |
+    | primary-foreground / primary | 6.27 | 6.27 |
+    | secondary-foreground / secondary | 15.98 | 13.80 |
+    | muted-foreground / muted | 5.57 | 7.98 |
+    | muted-foreground / background | 5.57 | 7.98 |
+    | accent-foreground / accent | 14.97 | 15.27 |
+    | destructive (text) / background | 7.97 | 10.59 |
+    | destructive (text) / card | 8.51 | 9.57 |
+    | success (text) / success-bg | 4.74 | 7.20 |
+    | success (text) / background | 5.01 | 10.44 |
+    | success (text) / card | 5.35 | 9.43 |
+    | warning (text) / warn-bg | 7.49 | 10.03 |
+    | warning (text) / background | 7.55 | 12.63 |
+    | warning (text) / card | 8.06 | 11.41 |
+    | input (boundary) / background | 3.12 | 3.58 |
+    | input (boundary) / card | 3.33 | 3.23 |
+    | primary border (accent-ink) / background | 5.16 | 7.01 |
+    | primary border (accent-ink) / card | 5.51 | 6.33 |
+    | destructive border / background | 4.03 | 4.24 |
+    | destructive border / card | 4.30 | 3.83 |
+    | success border / background | 3.28 | 5.27 |
+    | success border / card | 3.50 | 4.76 |
+    | warning border / background | 3.57 | 4.49 |
+    | warning border / card | 3.82 | 4.05 |
+    | ring / background | 5.16 | 7.01 |
+    | ring / card | 5.51 | 6.33 |
+    | border (decorative, exempt) / background | 1.24 | 1.53 |
+    | border (decorative, exempt) / card | 1.32 | 1.38 |
 - Difficult implementation choices get ADRs and detailed task breakdowns.
 - **UI conventions** (owner decisions 2026-11-21, 2026-11-22, 2026-11-25):
   - Every two-option confirmation in the app (deletes, Draft/Live, invalid import, creating
@@ -1222,14 +1290,14 @@ task lands, its behaviour moves into the spec body (§2–§6) and its entry lea
   `.scratch/v2-path/reactJS-implementation/plan.md`; ADR-0010; ticket `.scratch/v2-path/issues/08-look-and-feel.md`.
 - **shadcn/ui pass** (EPIC-5, SPM-53–56), folding in the former "UI rework on shadcn/ui"
   (owner, 2026-11-27) and "Unified tone styles" (owner decision 2026-11-25) entries: real
-  shadcn/ui on Base UI and Tailwind v4 without Preflight; the app's own colour values in
-  shadcn's variables, every pair measured against 3:1; shadcn Dialog, Command and Tooltip
+  shadcn/ui as set up in §2 (View layer; SPM-53 delivered the setup, the colour variables
+  and their measurement, and the Nova style); shadcn Dialog, Command and Tooltip
   replace the imperative Dialog, Combobox and tooltips, with the §2 tooltip and dialog
   contracts as exit criteria; every tinted control moves onto shared tone variants (the
   `.tone-success` and `.tone-danger` of §5 are the start; today each consumer re-composes the
   tokens in its own selector: `button.danger`, the `.banner` rule, the warn banners and flags,
   the reorder tiles, the input `.warn` state, the message line), so one edit propagates
-  app-wide. The style (control heights, radius) is the owner's pick from a rendered sheet.
+  app-wide.
   ADR-0010; tickets `.scratch/v2-path/issues/05-shadcn-fit.md`, `.scratch/v2-path/issues/08-look-and-feel.md`.
 - **Pack Manager interactions** (EPIC-6; ticket `.scratch/v2-path/issues/01-pack-manager-interactions.md`):
   - Double-click a sticker tile to go straight to Edit, skipping the Edit / Replace… / Cancel

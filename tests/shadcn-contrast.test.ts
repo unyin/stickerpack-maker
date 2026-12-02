@@ -1,0 +1,134 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+
+// SPM-53: the app's colours mapped into shadcn's variables (src/shadcn.css)
+// are measured, light and dark. Every pair below must reach 3:1 (WCAG 1.4.11
+// for control boundaries and focus rings; the text pairs clear it too).
+// --border is the exception: it draws decorative separators and frames only
+// (the backdrop separates dialogs), exactly as before shadcn; it is reported
+// in the table but not asserted.
+
+type Vars = Map<string, string>;
+
+function declarations(css: string, selector: RegExp): Vars {
+  const vars: Vars = new Map();
+  const noComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const m of noComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!selector.test(m[1]!.trim())) continue;
+    for (const d of m[2]!.matchAll(/(--[\w-]+)\s*:\s*([^;]+);?/g)) {
+      vars.set(d[1]!, d[2]!.trim());
+    }
+  }
+  return vars;
+}
+
+const appCss = readFileSync("src/styles.css", "utf8");
+const shadcnCss = readFileSync("src/shadcn.css", "utf8");
+const LIGHT = /^:root$/;
+const DARK = /^:root\[data-theme="dark"\]$/;
+
+function theme(dark: boolean): Vars {
+  const all: Vars = new Map();
+  for (const css of [appCss, shadcnCss]) {
+    for (const [k, v] of declarations(css, LIGHT)) all.set(k, v);
+  }
+  if (dark) {
+    for (const css of [appCss, shadcnCss]) {
+      for (const [k, v] of declarations(css, DARK)) all.set(k, v);
+    }
+  }
+  return all;
+}
+
+function resolve(vars: Vars, name: string, depth = 0): string {
+  if (depth > 8) throw new Error(`var() cycle at ${name}`);
+  const raw = vars.get(name);
+  if (raw === undefined) throw new Error(`undefined token ${name}`);
+  const ref = /^var\((--[\w-]+)\)$/.exec(raw);
+  return ref ? resolve(vars, ref[1]!, depth + 1) : raw;
+}
+
+function rgb(hex: string): [number, number, number] {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) throw new Error(`not a 6-digit hex colour: ${hex}`);
+  const n = parseInt(m[1]!, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = rgb(hex).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
+// [label, foreground token, background token, asserted]
+const PAIRS: ReadonlyArray<readonly [string, string, string, boolean]> = [
+  ["foreground / background", "--foreground", "--background", true],
+  ["foreground / card", "--foreground", "--card", true],
+  ["card-foreground / card", "--card-foreground", "--card", true],
+  ["popover-foreground / popover", "--popover-foreground", "--popover", true],
+  ["primary-foreground / primary", "--primary-foreground", "--primary", true],
+  ["secondary-foreground / secondary", "--secondary-foreground", "--secondary", true],
+  ["muted-foreground / muted", "--muted-foreground", "--muted-sx", true],
+  ["muted-foreground / background", "--muted-foreground", "--background", true],
+  ["accent-foreground / accent", "--accent-foreground", "--accent-sx", true],
+  ["destructive (text) / background", "--destructive", "--background", true],
+  ["destructive (text) / card", "--destructive", "--card", true],
+  ["success (text) / success-bg", "--success", "--success-bg", true],
+  ["success (text) / background", "--success", "--background", true],
+  ["success (text) / card", "--success", "--card", true],
+  ["warning (text) / warn-bg", "--warning", "--warn-bg", true],
+  ["warning (text) / background", "--warning", "--background", true],
+  ["warning (text) / card", "--warning", "--card", true],
+  ["input (boundary) / background", "--input", "--background", true],
+  ["input (boundary) / card", "--input", "--card", true],
+  ["primary border (accent-ink) / background", "--accent-ink", "--background", true],
+  ["primary border (accent-ink) / card", "--accent-ink", "--card", true],
+  ["destructive border / background", "--danger-border", "--background", true],
+  ["destructive border / card", "--danger-border", "--card", true],
+  ["success border / background", "--success-border", "--background", true],
+  ["success border / card", "--success-border", "--card", true],
+  ["warning border / background", "--warn-border", "--background", true],
+  ["warning border / card", "--warn-border", "--card", true],
+  ["ring / background", "--ring", "--background", true],
+  ["ring / card", "--ring", "--card", true],
+  ["border (decorative, exempt) / background", "--border-sx", "--background", false],
+  ["border (decorative, exempt) / card", "--border-sx", "--card", false],
+];
+
+const light = theme(false);
+const dark = theme(true);
+
+function table(): string[] {
+  const rows = ["| Pair | Light | Dark |", "| --- | --- | --- |"];
+  for (const [label, fg, bg] of PAIRS) {
+    const l = contrast(resolve(light, fg), resolve(light, bg));
+    const d = contrast(resolve(dark, fg), resolve(dark, bg));
+    rows.push(`| ${label} | ${l.toFixed(2)} | ${d.toFixed(2)} |`);
+  }
+  return rows;
+}
+
+describe("shadcn variables carry the app colours at >= 3:1", () => {
+  for (const [label, fg, bg, asserted] of PAIRS) {
+    if (!asserted) continue;
+    for (const [name, vars] of [["light", light], ["dark", dark]] as const) {
+      test(`${label} (${name})`, () => {
+        expect(contrast(resolve(vars, fg), resolve(vars, bg))).toBeGreaterThanOrEqual(3);
+      });
+    }
+  }
+
+  test("the table", () => {
+    const rows = table();
+    if (process.env.SHADCN_CONTRAST_TABLE) console.log(rows.join("\n"));
+    expect(rows.length).toBe(PAIRS.length + 2);
+  });
+});
