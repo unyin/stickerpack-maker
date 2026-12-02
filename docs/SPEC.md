@@ -879,7 +879,13 @@ pass.
     increases, nothing else scrolls), and the value shown beside each slider is an
     editable field — a typed whole number commits on Enter or blur, clamped into the
     range; invalid or empty reverts, and Esc reverts and blurs. The Warp panel's sliders
-    work the same way.
+    work the same way. Every Editor number field that refuses an entry does the same
+    (SPM-91, owner decision 2026-12-02): at Enter or blur the field goes back to the
+    value it last held — the current one, nothing changed — instead of keeping the
+    refused text, and the refusal message shows as before. This covers the Text tab's
+    Size and Outline width, Brush, Tolerance and the effect sliders' number boxes; the
+    free-resize side-length field is the one exception, its typed text never being
+    rewritten (§Crop and sizing). Nothing reverts while typing.
   - Every colour picker in the Editor (outline, glow and text) has an eyedropper beside
     it (owner decision 2026-11-23; canvas-only per CMT-296: the browser EyeDropper API
     ships in WebView2 but its sampler does not work in the embedded runtime): clicking it
@@ -887,7 +893,10 @@ pass.
     pointer, showing the zoomed pixels and the #rrggbb under it — and a click samples the
     composited pixel as shown (every layer and a visible effect preview included; the
     guides, rings and the loupe excluded) and applies it exactly as typing it into the
-    picker would, so the tool and its preview stay, recoloured. Wheel zoom and middle-drag
+    picker would, so the tool and its preview stay, recoloured. A pick made while a text
+    edit is open (the Text tab's two eyedroppers) keeps that edit open: the colour
+    restyles it live and focus returns to the text box with the caret where it was
+    (SPM-90, SPM-87). Wheel zoom and middle-drag
     pan keep working during the pick; a fully transparent spot refuses, saying so in the
     message line, and the pick stays for another try; Esc, switching tools or ending the
     session cancels the pick.
@@ -898,10 +907,11 @@ pass.
     selected there is no target yet, so choosing one makes it the target; owner decision
     2026-11-22),
     undo/redo, any other edit, and closing the Editor all discard it, and it never enters
-    the undo history. An **Esc** that clears a layer selection is a discard too, whatever
-    layer was selected — the base image included — while Esc with nothing selected
-    changes nothing, and re-picking the already-target layer is not a discard (owner
-    decision 2026-11-23). Every discard also returns to the Move tool (owner decision
+    the undo history. An **Esc** with an Outline or Glow preview active is a discard of the
+    effect ONLY (SPM-92, owner decision 2026-12-02, replacing the 2026-11-23 rule that a
+    deselecting Esc was the discard): back to Move, and the layer selection stays; the
+    next Esc, with no effect left, clears the selection as usual. Re-picking the
+    already-target layer is not a discard (owner decision 2026-11-23). Every discard also returns to the Move tool (owner decision
     2026-11-22). An unapplied preview alone does not make the document dirty, so closing
     warns only about applied, unsaved changes. Settings keep their latest values until the
     app closes (never saved; each app start uses the defaults).
@@ -964,7 +974,9 @@ pass.
     edit is open (owner check 2026-12-01). A press on one of the five controls (or their
     eyedroppers) still parks and refocuses as above; a press on the Add
     text or Edit text buttons, on the canvas, on another category, on a layer row or on the
-    right panel commits as it always did, and Esc still cancels.
+    right panel commits as it always did, and Esc still cancels. A right-click on the
+    canvas ends the edit like any press elsewhere (owner decision 2026-12-02: accepted);
+    a right-click on the text box itself keeps it open.
   - The font list is the system's installed families, shown in a font picker where each
     name is drawn in its own typeface and typing filters the list (names starting with
     the typed text first); arrow keys move, Enter or a click picks, Esc or leaving the

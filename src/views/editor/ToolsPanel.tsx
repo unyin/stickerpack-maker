@@ -94,7 +94,8 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
   const toleranceInput = useRef<HTMLInputElement>(null);
   const brushInput = useRef<HTMLInputElement>(null);
   useNativeChange(toleranceInput, (input) => {
-    const value = Number(input.value);
+    // Empty is a refused entry, not 0 (the sliders' rule, SPEC §6): 0 is a valid tolerance and must be typed.
+    const value = input.value.trim() === "" ? NaN : Number(input.value);
     const problem = toleranceProblem(value);
     if (problem) {
       controller.say(problem);

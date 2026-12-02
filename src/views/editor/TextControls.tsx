@@ -153,7 +153,8 @@ export const TextControls = memo(function TextControls({ section }: { section: R
     const size = Number(input.value);
     const problem = fontSizeProblem(size);
     if (problem) {
-      controller.say(problem); // the say() command's own render pass shows the current size again
+      controller.say(problem);
+      input.value = String(shownTextStyle().fontSize); // refused: back to the value it held (SPM-91); the focus guard would keep the typed text
       return;
     }
     controller.restyle({ fontSize: size });
@@ -174,7 +175,8 @@ export const TextControls = memo(function TextControls({ section }: { section: R
     const width = raw === "" ? NaN : Number(raw);
     const problem = outlineWidthProblem(width);
     if (problem) {
-      controller.say(problem); // the say() command's own render pass shows the current width again
+      controller.say(problem);
+      input.value = String(shownTextStyle().outline?.width ?? 0); // refused: back to the value it held (SPM-91)
       return;
     }
     // The colour the picker shows rides along, so width first, colour

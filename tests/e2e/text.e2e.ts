@@ -1,6 +1,6 @@
 // Checklist "Text tab, no edit open" (27-29) and "Text edits" (30-36, the SPM-87 rules).
 import { expect } from "bun:test";
-import { e2e, e2eKnownBug } from "./harness/test";
+import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
 
 const overlay = (e: Ed) => e.page.locator("textarea.editor-text-edit");
@@ -105,6 +105,19 @@ e2e("[#29] the Size and Outline width fields commit on Enter or leaving the fiel
     await e.page.keyboard.type(key === "fontSize" ? "5000" : "500");
     await field.press("Enter");
     expect(await read()).toBe(17);
+    expect(await field.inputValue(), `${label}: a refused entry reverts to the current value (SPM-91)`).toBe("17");
+    // refused on blur reverts too; empty counts as refused
+    await field.fill(key === "fontSize" ? "0" : "-3");
+    await e.page.locator(".editor-tool-section:not([hidden]) .editor-tool-section-title").click();
+    await e.settle(100);
+    expect(await field.inputValue(), `${label}: refused on blur reverts`).toBe("17");
+    await field.click();
+    await field.fill("");
+    await field.press("Enter");
+    expect(await field.inputValue(), `${label}: empty reverts`).toBe("17");
+    expect(await read()).toBe(17);
+    await field.fill(key === "fontSize" ? "5000" : "500");
+    await field.press("Enter");
     expect(await e.say(), `${label}: the exact refusal`).toBe(
       key === "fontSize"
         ? "The font size must be a whole number of pixels from 1 to 1000."

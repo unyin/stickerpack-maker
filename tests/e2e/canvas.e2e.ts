@@ -1,7 +1,7 @@
 // Checklist "Canvas, shortcuts, drag and drop" (items 1-4, 6, 7, 9).
 // Item numbers refer to tests/e2e/CHECKLIST.md.
 import { expect } from "bun:test";
-import { e2e, e2eKnownBug } from "./harness/test";
+import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
 
 const MID_STROKE =
@@ -197,23 +197,7 @@ e2e("[#4] mid-drag Erase / Warp / Wand across an app-tab round trip: session, un
   expect(await e.tool("Wand").getAttribute("aria-pressed")).toBe("true");
 });
 
-// OBSERVED: a stroke begun before the tab switch is dropped by the rebuilt stage:
-// after the round trip strokeInProgress() is false and the release commits nothing
-// (no Erase / Warp row, no message). S08's exit criterion says "no stroke cancelled by cleanup".
-e2eKnownBug("[#4b] a mid-drag Erase and Warp stroke survives the app-tab round trip and commits on release", "stroke is silently dropped by the stage rebuild", /(Erase|Warp) committed/, async (e) => {
-  await e.openImage(FIX.photo);
-  await e.toolTab("Paint");
-  for (const tool of ["Erase", "Warp"]) {
-    await e.tool(tool).click();
-    const n = (await e.actions()).length;
-    await midGestureRoundTrip(e, [230, 230], [250, 245]);
-    const more = await e.toClient(270, 262);
-    await e.page.mouse.move(more.x, more.y, { steps: 4 });
-    await e.page.mouse.up();
-    await e.settle(300);
-    expect((await e.actions()).length, `${tool} committed`).toBe(n + 1);
-  }
-});
+// #4b: a stroke held across an app-tab switch is dropped; owner 2026-12-02: accepted behaviour (no test).
 
 e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S otherwise opens Save; Ctrl+V pastes an image; Ctrl+X cuts", async (e) => {
   await e.openImage(FIX.photo);
