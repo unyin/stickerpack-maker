@@ -110,10 +110,14 @@ pub fn default_library_path(app: tauri::AppHandle) -> Result<String, String> {
         .path()
         .document_dir()
         .map_err(|e| format!("cannot resolve Documents folder: {e}"))?;
-    Ok(documents
-        .join("Stickerpack Library")
-        .to_string_lossy()
-        .into_owned())
+    Ok(default_library_folder_in(&documents))
+}
+
+const DEFAULT_LIBRARY_FOLDER: &str = "Stickerpack Library";
+
+/// The suggested Library folder inside the OS Documents folder.
+fn default_library_folder_in(documents: &Path) -> String {
+    documents.join(DEFAULT_LIBRARY_FOLDER).to_string_lossy().into_owned()
 }
 
 /// First run / settings: create a fresh Library in a new or empty folder,
@@ -701,6 +705,35 @@ pub fn editor_remove_background(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_library_folder_is_stickerpack_library_inside_documents() {
+        let documents = Path::new("Documents");
+        let folder = default_library_folder_in(documents);
+        assert_eq!(PathBuf::from(&folder), documents.join("Stickerpack Library"));
+    }
+
+    /// The Documents folder the app builds its default from (`dirs`, which
+    /// Tauri's resolver uses) is the one the OS reports: CI-only, since it
+    /// needs a real Windows or macOS user profile.
+    #[cfg(windows)]
+    #[test]
+    fn documents_folder_matches_what_windows_reports() {
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", "[Environment]::GetFolderPath('MyDocuments')"])
+            .output()
+            .expect("powershell must run on a Windows machine");
+        assert!(out.status.success());
+        let reported = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+        assert_eq!(dirs::document_dir().expect("Documents folder"), reported);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn documents_folder_is_home_documents_on_macos() {
+        let home = PathBuf::from(std::env::var("HOME").expect("HOME"));
+        assert_eq!(dirs::document_dir().expect("Documents folder"), home.join("Documents"));
+    }
 
     #[test]
     fn notices_path_finds_the_file_in_the_resource_dir_and_explains_when_missing() {

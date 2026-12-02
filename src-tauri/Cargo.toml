@@ -77,6 +77,9 @@ drag = "2.1.1"
 
 [dev-dependencies]
 tempfile = "3"
+# Only the Documents-folder tests (commands.rs) use it: the crate Tauri's path
+# resolver uses for document_dir, already in the tree via Tauri.
+dirs = "7"
 
 [profile.release]
 strip = true

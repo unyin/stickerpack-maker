@@ -682,7 +682,7 @@ pub fn send_to_pack(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::files::{is_temp, sticker_file_name};
+    use crate::library::files::{fault, is_temp, sticker_file_name};
     use crate::library::packs::{create_pack, pack_dir};
     use crate::library::schema::{load_pack, load_sticker, load_stickers, Pack};
     use rusqlite::params;
@@ -799,6 +799,50 @@ mod tests {
         assert_eq!(emoji_count("👨‍👩‍👧"), 1, "ZWJ family");
         assert_eq!(emoji_count("🇺🇦"), 1, "flag");
         assert_eq!(emoji_count(" 😀 "), 1, "whitespace is not an emoji");
+    }
+
+    /// The shared fixture (src/shared/emoji-count-cases.json) is also run
+    /// against the webview's counter (tests/emoji-count.test.ts). A case may
+    /// pin a known `rustCount` that differs from the expected `count`.
+    struct Case {
+        name: String,
+        text: String,
+        count: usize,
+        rust_count: Option<usize>,
+    }
+
+    fn emoji_cases() -> Vec<Case> {
+        let doc: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/shared/emoji-count-cases.json")).unwrap();
+        doc["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                let name = c["name"].as_str().unwrap().to_string();
+                let text = c["text"].as_str().unwrap().repeat(c["repeat"].as_u64().unwrap_or(1) as usize);
+                let count = c["count"].as_u64().unwrap() as usize;
+                Case { name, text, count, rust_count: c["rustCount"].as_u64().map(|n| n as usize) }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn emoji_count_matches_the_shared_cases() {
+        let cases = emoji_cases();
+        assert!(cases.len() > 40);
+        for Case { name, text, count, rust_count } in cases {
+            assert_eq!(emoji_count(&text), rust_count.unwrap_or(count), "case {name:?}");
+        }
+    }
+
+    #[test]
+    fn pinned_rust_differences_still_differ_from_the_expected_count() {
+        for Case { name, count, rust_count, .. } in emoji_cases() {
+            if let Some(pinned) = rust_count {
+                assert_ne!(pinned, count, "case {name:?} no longer differs; drop its rustCount");
+            }
+        }
     }
 
     #[test]
@@ -1356,40 +1400,48 @@ mod tests {
         assert_eq!(lib.tags(q.id), some(&["Z"]));
     }
 
-    #[cfg(unix)]
+    /// Whatever copy fails (first, middle or last), Send-to-pack phase 1 rolls
+    /// back every copy: nothing half-copied, originals untouched. The failure
+    /// is injected through `files::fault`, so this runs the same on every OS.
     #[test]
     fn a_failed_copy_rolls_back_every_copy_and_keeps_the_originals() {
-        use std::os::unix::fs::PermissionsExt;
-        let mut lib = Lib::new();
-        let src = lib.pack("src");
-        let dst = lib.pack("dst");
-        let s = lib.seed(src.id, &["A", "B", "C"]);
-        let unreadable = lib.dir_of(src.id).join(&s[1].file_name);
-        fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
-        let result = send_to_pack(&mut lib.conn, lib.dir.path(), &[s[0].id, s[1].id, s[2].id], dst.id, true);
-        fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o644)).unwrap();
-        let failure = result.unwrap_err();
-        assert_eq!(failure.file_errors.len(), 1);
-        assert_eq!(failure.file_errors[0].path, unreadable);
-        assert!(lib.tags(dst.id).is_empty());
-        lib.assert_consistent(dst.id);
-        assert_eq!(lib.tags(src.id), some(&["A", "B", "C"]));
-        lib.assert_consistent(src.id);
+        for failing in 1..=3 {
+            let mut lib = Lib::new();
+            let src = lib.pack("src");
+            let dst = lib.pack("dst");
+            let s = lib.seed(src.id, &["A", "B", "C"]);
+            let failing_source = lib.dir_of(src.id).join(&s[failing - 1].file_name);
+            let target_dir = lib.dir_of(dst.id);
+            let target_before: Vec<_> = fs::read_dir(&target_dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+            let _reset = fault::Reset;
+            fault::fail_nth_copy(failing);
+            let failure = send_to_pack(&mut lib.conn, lib.dir.path(), &[s[0].id, s[1].id, s[2].id], dst.id, true)
+                .unwrap_err();
+            assert_eq!(failure.file_errors.len(), 1, "failing copy {failing}");
+            assert_eq!(failure.file_errors[0].path, failing_source);
+            assert!(lib.tags(dst.id).is_empty());
+            lib.assert_consistent(dst.id);
+            assert_eq!(lib.tags(src.id), some(&["A", "B", "C"]));
+            lib.assert_consistent(src.id);
+            // No staged copy is left behind in the target folder.
+            let target_after: Vec<_> = fs::read_dir(&target_dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+            assert_eq!(target_after, target_before, "failing copy {failing} left files in the target");
+        }
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_delete_phase_failure_reports_the_final_state() {
-        use std::os::unix::fs::PermissionsExt;
         let mut lib = Lib::new();
         let src = lib.pack("src");
         let dst = lib.pack("dst");
         let s = lib.seed(src.id, &["A", "B", "C"]);
         // Copies land in dst; the source folder refuses the delete renames.
         let src_dir = lib.dir_of(src.id);
-        fs::set_permissions(&src_dir, fs::Permissions::from_mode(0o555)).unwrap();
-        let result = send_to_pack(&mut lib.conn, lib.dir.path(), &[s[0].id], dst.id, true);
-        fs::set_permissions(&src_dir, fs::Permissions::from_mode(0o755)).unwrap();
+        let result = {
+            let _reset = fault::Reset;
+            fault::block(&src_dir);
+            send_to_pack(&mut lib.conn, lib.dir.path(), &[s[0].id], dst.id, true)
+        };
         let report = result.unwrap();
         assert_eq!(report.copied.len(), 1);
         assert_eq!(lib.tags(dst.id), some(&["A"]));
