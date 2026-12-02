@@ -37,7 +37,7 @@ Chromium run can answer).
 2. [#2] Zoom/pan persists across an app-tab switch and back; a newly opened image still fits.
 3. [#3] After opening an image and after an app-tab round trip, the crop box shows and Fit / Cover / Long side / Resize show their real state (never "There is nothing to resize.").
 4. [#4] Mid-drag Warp / Wand / Erase, switch app tab away and back: session intact, undo trail intact, pan/zoom restored. (Owner 2026-12-02: a stroke held across an app-tab switch is dropped; accepted.)
-6. [#6] Ctrl+S mid-stroke is refused with the reason; Ctrl+V / Ctrl+X paste/cut as before (synthetic paste event only; the real clipboard is `O-02`).
+6. [#6] Ctrl+S mid-stroke is refused with the reason; Ctrl+V pastes an image as a new layer (synthetic paste event only; the real clipboard is `O-02`); Ctrl+X cuts the selection into a new "Cutout" layer, with nothing written to the system clipboard.
 7. [#7] Esc cascade in order: effect (the layer selection stays, SPM-92), then text, then selection.
 8. [#8a]–[#8d] Drag an image from Explorer onto the empty Editor and onto an open session: drop outline; refused while a dialog is open; after several app-tab switches it opens once, not several times. (Simulated Tauri drag-drop event; the real Explorer drag is `O-03`.)
 9. [#9] Type in a text box while panning; switch app tab mid-typing: the text commits.
@@ -198,7 +198,7 @@ No headless Chromium run can answer these: they are WebView2/Windows facts, nati
 Rust backend writing to a real disk. Each line says what to check.
 
 - [O-01] (item 5) Alt press/release doesn't flip zoom or open the system menu; AltGr still types its characters. (The in-page half is `[#5 bonus]`.)
-- [O-02] (item 6) Ctrl+V with an image copied in Explorer puts that image on the canvas; Ctrl+X cuts and the system clipboard holds the result; a text-only clipboard is refused with the reason.
+- [O-02] (item 6) Ctrl+V with an image file copied in Explorer puts that image on the canvas as a new layer; with only text on the clipboard, Ctrl+V is refused and the message line says why ("The clipboard holds no image to paste."). (Ctrl+X is not part of this item: Cut never writes the system clipboard, it lifts the selected pixels into a new "Cutout" layer, SPEC §6, and item 6 covers it in the app.)
 - [O-03] (item 8) Drag an image file from Windows Explorer onto the window (empty Editor and an open session): the drop outline follows the pointer, and the drop opens it once. Drag a file onto the window while a dialog is open: nothing happens.
 - [O-04] (items 27 / 30) The colour swatch opens the Windows colour dialog; a picked colour reaches the text and the next text.
 - [O-05] (items 37 / 38 / 41) Save writes a real file: PNG and WEBP encodings, the 512 KB and 512 px sticker rules, the 128 KB and 100 px thumbnail rules, the "too large" give-up flow on a real encoder, and the next dialog's remembered format.
