@@ -98,17 +98,19 @@
   --destructive: var(--danger-text);
   /* Decorative separators and frames only (exempt from 3:1, as today). */
   --border-sx: var(--border);
-  /* Control boundaries (inputs, outline buttons): the app's --border is
-     1.3:1, so controls get a measured 3:1 value (tests/shadcn-contrast).
-     Light: 3.12:1 on --bg, 3.33:1 on --panel; dark: 3.58:1 / 3.23:1. */
-  --input: #7d8f9f;
+  /* Control boundaries (outline buttons, inputs, selects, textareas,
+     checkboxes) use the app's --border again and are exempt from 3:1: the
+     owner revised the measured-boundary rule on 2026-12-02 (SPM-99), the
+     measured value reading too strong around enabled, unhighlighted controls.
+     Text, focus rings and the state cues (pressed/checked borders on
+     --accent-ink, tone edges, the primary button's --accent-ink boundary)
+     still meet 3:1. The faint fills derived from this token (the dark
+     Checkbox's, the Input Group's) follow the new value. */
+  --input: var(--border);
   --ring: var(--accent-ink);
   /* shadcn has no success/warning; these are the app's tones. */
   --success: var(--success-text);
   --warning: var(--warn-text);
-}
-:root[data-theme="dark"] {
-  --input: #5d7184;
 }
 
 /* The shared tone variants (T3, folding in the former "Unified tone styles"):
