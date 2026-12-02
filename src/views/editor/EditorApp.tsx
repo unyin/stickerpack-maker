@@ -1,10 +1,11 @@
 // The Editor as a React root (S08, SPM-48): the view the mount registry mounts
 // for the Editor tab. It renders, in today's DOM order, the toolbar, the
 // message row, the empty state, the workspace (tools panel, canvas, layers
-// panel) and the status strip. The canvas half is React's (CanvasPanel); the
-// toolbar, the two side panels and the status strip are still the el()-built
-// nodes of src/views/editor.ts, embedded through ImperativeNode and kept up to
-// date by the interim driver below until S09-S11 port them.
+// panel) and the status strip. The canvas half is React's (CanvasPanel), and
+// since S09 so are the toolbar, the tools panel and the status strip; the
+// right panel and the Text section are still the el()-built nodes of
+// src/views/editor.ts, embedded through ImperativeNode and kept up to date by
+// the interim driver below until S10-S11 port them.
 //
 // The document-level keyboard ladder and the drag-drop registration live here
 // as mount effects: they exist exactly while the Editor is mounted, so the old
@@ -22,6 +23,9 @@ import { cutBlocker, escapeTarget, isCutShortcut } from "../../editor/view/geome
 import { ImperativeNode } from "../../react/ImperativeNode";
 import { isSaveShortcut, renderEditor } from "../editor";
 import { CanvasPanel } from "./CanvasPanel";
+import { StatusStrip } from "./StatusStrip";
+import { Toolbar } from "./Toolbar";
+import { ToolsPanel } from "./ToolsPanel";
 
 /** The controller's store, bound: useSyncExternalStore needs a stable subscribe. */
 const subscribe = (listener: () => void): (() => void) => controller.subscribe(listener);
@@ -54,9 +58,9 @@ export function EditorApp() {
   const said = controller.message;
 
   // The interim refresh driver: ImperativeNode never re-diffs its embedded
-  // nodes, so the surviving sections of the old refresh() (toolbar, tools
-  // panel, right panel, status strip, the tab rendering) re-run here on every
-  // version. It calls no command. Each port session (S09-S11) removes its own
+  // nodes, so the surviving sections of the old refresh() (the right panel and
+  // the Text section) re-run here on every
+  // version. It calls no command. Each port session (S10-S11) removes its own
   // section; S12 deletes the rest.
   useLayoutEffect(() => {
     parts.refresh();
@@ -223,7 +227,7 @@ export function EditorApp() {
 
   return (
     <section className="view editor">
-      <ImperativeNode node={parts.toolbar} />
+      <Toolbar />
       {/* The reserved message row sits directly under the top row (SPEC §6). */}
       <p className={said.tone === "note" ? "message editor-message is-note" : "message editor-message"} role="alert">
         {said.text}
@@ -243,11 +247,11 @@ export function EditorApp() {
         </button>
       </div>
       <div className="editor-workspace" hidden={session === null}>
-        <ImperativeNode node={parts.toolsPanel} />
+        <ToolsPanel effectControls={parts.effectControls} textSection={parts.textSection} />
         <CanvasPanel session={session} version={version} dropTarget={dropTarget === "canvas"} />
         <ImperativeNode node={parts.layersPanel} />
       </div>
-      <ImperativeNode node={parts.statusStrip} />
+      <StatusStrip />
     </section>
   );
 }

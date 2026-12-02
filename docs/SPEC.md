@@ -680,8 +680,9 @@ pass.
   only when an editing session opens.
 - **Switching to another tab and back keeps the view and the session** (SPM-48): zoom and pan
   come back where the user left them (the canvas is rebuilt on return and the saved view put
-  back), the undo trail is intact, and text being typed commits as the tab is left. A newly
-  opened image still fits.
+  back), the undo trail is intact, and text being typed commits as the tab is left. The
+  tools panel comes back on the same category tab, and a half-typed free-resize side length
+  is still in its field. A newly opened image still fits.
 - **Live readout** of the canvas size against the active constraint set (owner decision
   2026-11-20): Sticker mode means longest side 512; Thumbnail mode means exactly 100×100.
   It shows the canvas size and either that it meets the set or how many pixels each side is

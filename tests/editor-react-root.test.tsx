@@ -24,9 +24,15 @@ mock.module("@tauri-apps/api/webview", () => ({
     },
   }),
 }));
-// The lazy el() build needs a document; the root only needs its four nodes.
+// The lazy el() build needs a document; the root only needs its parts as opaque nodes.
+const node = {};
 mock.module("../src/views/editor", () => ({
-  renderEditor: () => ({ toolbar: {}, toolsPanel: {}, layersPanel: {}, statusStrip: {}, refresh: () => {} }),
+  renderEditor: () => ({
+    textSection: node,
+    effectControls: { warpBlock: node, outlineBlock: node, glowBlock: node, actions: node },
+    layersPanel: node,
+    refresh: () => {},
+  }),
   isSaveShortcut: () => false,
   editText: () => {},
   placeTextOverlay: () => {},
@@ -44,21 +50,22 @@ beforeEach(() => {
 
 test("renders today's DOM order: toolbar, message, empty state, workspace(tools, canvas, layers), status strip", () => {
   const html = renderToStaticMarkup(<EditorApp />);
-  expect(html).toBe(
-    '<section class="view editor">' +
-      HOST + // toolbar
-      '<p class="message editor-message" role="alert"></p>' +
-      '<div class="editor-empty"><p>Open an image to start editing.</p>' +
-      `<p class="muted">JPG, JPEG, JFIF, PNG or WEBP. Images larger than ${IMPORT_MAX_SIDE}×${IMPORT_MAX_SIDE} can be scaled to fit.</p>` +
-      '<button class="primary">Open image</button></div>' +
-      '<div class="editor-workspace" hidden="">' +
-      HOST + // tools panel
-      '<div class="editor-canvas"></div>' +
-      HOST + // layers panel
-      "</div>" +
-      HOST + // status strip
-      "</section>",
-  );
+  // The toolbar, tools panel and status strip are React's own markup now (S09); the layers panel is still an embed host.
+  const landmarks = [
+    '<section class="view editor"><div class="editor-toolbar" hidden="">',
+    '<p class="message editor-message" role="alert"></p>',
+    '<div class="editor-empty">',
+    '<div class="editor-workspace" hidden=""><aside class="editor-tools" aria-label="Tools" hidden="">',
+    `</aside>${""}<div class="editor-canvas"></div>${HOST}</div>`,
+    '<div class="editor-status" hidden="">',
+  ];
+  let at = 0;
+  for (const mark of landmarks) {
+    const found = html.indexOf(mark, at);
+    expect(found).toBeGreaterThanOrEqual(at);
+    at = found + mark.length;
+  }
+  expect(html.endsWith("</div></section>")).toBe(true);
 });
 
 test("visibility derives from session presence: a session hides the empty state and shows the workspace", () => {
@@ -87,7 +94,7 @@ test("the message row renders the controller's text, tone and links (each node e
 // The stub replaces React's private hook dispatcher (internals `.H`) and was
 // written against react 19.3.1. A new hook used by EditorApp must be added to
 // the stub below; an unknown hook throws, naming it.
-const EFFECT_COUNT = 3; // EditorApp's effects today: the interim refresh driver, the document listeners, the drag-drop registration
+const EFFECT_COUNT = 3; // EditorApp's OWN effects: the interim refresh driver, the document listeners, the drag-drop registration. The dispatcher stand-in runs only EditorApp's function, so the React children (Toolbar, ToolsPanel, CanvasPanel, StatusStrip) are never rendered and their effects are not counted
 type Effect = () => void | (() => void);
 function mountEditor(): { unmount: () => void; effectCount: number } {
   const internals = (React as unknown as { __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown } })
