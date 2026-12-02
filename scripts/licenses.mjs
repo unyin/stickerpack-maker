@@ -105,6 +105,10 @@ function licenseFiles(name) {
   throw new Error(`no licence file found for npm package ${name}; add it to BORROWED_LICENSE_FILES`);
 }
 
+// devDependencies whose output ends up in dist/ (Tailwind's generated CSS and
+// tw-animate-css's keyframes), so their licence notices ship too.
+const SHIPPED_DEV_PACKAGES = ["tailwindcss", "tw-animate-css"];
+
 /** Runtime dependency closure of package.json `dependencies`, sorted by name. */
 function runtimePackages() {
   const seen = new Map();
@@ -115,7 +119,7 @@ function runtimePackages() {
     for (const dep of Object.keys(pkg.dependencies ?? {})) visit(dep);
   };
   const own = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  for (const name of Object.keys(own.dependencies ?? {})) visit(name);
+  for (const name of [...Object.keys(own.dependencies ?? {}), ...SHIPPED_DEV_PACKAGES]) visit(name);
   return [...seen.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 

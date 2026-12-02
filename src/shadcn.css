@@ -1,0 +1,119 @@
+/* The shadcn/ui view layer (SPEC section 2): Tailwind v4 WITHOUT Preflight,
+   utilities only for the shadcn component sources, the app's own colours
+   mapped into shadcn's variables. Hand-owned: the shadcn CLI must not rewrite
+   it (components.json points here only so `add` knows where the tokens live).
+   The five app stylesheets stay unlayered, so they always win over every
+   layered rule below. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+/* source(none): no automatic scanning, so ordinary words in the existing app
+   source (hidden, flex, border, truncate...) never emit utilities. Widen the
+   @source list below only as components are adopted. */
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "tw-animate-css";
+@source "./components/ui";
+@source "./lib";
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+/* shadcn's standard token wiring. */
+@theme inline {
+  --font-sans: var(--font-ui);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted-sx);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent-sx);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border-sx);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  /* App tones beyond shadcn's set. */
+  --color-accent-ink: var(--accent-ink);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-border: var(--danger-border);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-success-border: var(--success-border);
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warn-bg);
+  --color-warning-border: var(--warn-border);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* App colours in shadcn's variables. Everything is a var() onto the app's
+   tokens, so the dark theme follows without overrides except where noted.
+   The app already owns --muted, --border and --accent with other meanings, so
+   shadcn's three are *-sx here and re-exposed above as --color-muted,
+   --color-border and --color-accent. */
+:root {
+  --radius: 0.625rem;
+  --background: var(--bg);
+  --foreground: var(--text);
+  --card: var(--panel);
+  --card-foreground: var(--text);
+  --popover: var(--panel);
+  --popover-foreground: var(--text);
+  --primary: var(--accent);
+  --primary-foreground: var(--accent-text);
+  --secondary: var(--panel);
+  --secondary-foreground: var(--text);
+  --muted-sx: var(--bg);
+  --muted-foreground: var(--muted);
+  --accent-sx: var(--bg);
+  --accent-foreground: var(--text);
+  --destructive: var(--danger-text);
+  /* Decorative separators and frames only (exempt from 3:1, as today). */
+  --border-sx: var(--border);
+  /* Control boundaries (inputs, outline buttons): the app's --border is
+     1.3:1, so controls get a measured 3:1 value (tests/shadcn-contrast).
+     Light: 3.12:1 on --bg, 3.33:1 on --panel; dark: 3.58:1 / 3.23:1. */
+  --input: #7d8f9f;
+  --ring: var(--accent-ink);
+  /* shadcn has no success/warning; these are the app's tones. */
+  --success: var(--success-text);
+  --warning: var(--warn-text);
+}
+:root[data-theme="dark"] {
+  --input: #5d7184;
+}
+
+/* Preflight essentials, scoped to shadcn components so the existing app
+   elements are never touched. Layer base: component classes win over it. */
+@layer base {
+  :where([data-slot], [data-slot] *, [data-slot] ::before, [data-slot] ::after) {
+    box-sizing: border-box;
+    border-color: var(--border);
+  }
+  :where(button, input, select, textarea):where([data-slot]) {
+    margin: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0 solid;
+    border-radius: 0;
+    appearance: none;
+  }
+  :where(button):where([data-slot]) {
+    cursor: pointer;
+  }
+  :where([data-slot] svg) {
+    display: block;
+  }
+}

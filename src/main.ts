@@ -1,5 +1,6 @@
 import "./styles.css";
 import "./dialog.css";
+import "./shadcn.css";
 import { createElement } from "react";
 import { getAppState } from "./api";
 import { applyEmojiStyle } from "./emoji-style";
