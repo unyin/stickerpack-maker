@@ -206,7 +206,7 @@ export class Pm {
     await this.idle();
   }
   get titleInput(): Locator {
-    return this.page.locator('input[aria-label="Title"]');
+    return this.page.locator('[aria-label="Title"]');
   }
   get shortNameInput(): Locator {
     return this.page.locator('input[aria-label="Short Name"]');

@@ -82,12 +82,12 @@ e2e(
     const after = await boxOf(e, paste);
     expect(after.bottom, "Paste is fully in view after scrolling").toBeLessThanOrEqual(scrolled.bottom);
 
-    // The click itself proves the mode does not swallow it: the headless harness
-    // has no clipboard permission, so the clipboard read fails deterministically
-    // and the button reports it in the message row.
+    // The click itself proves the mode does not swallow it: the harness grants
+    // clipboard-read (SPM-96) and the clipboard holds no image, so the real
+    // handler deterministically reports that in the message row.
     await paste.click();
     await e.settle(200);
-    expect(await e.say()).toBe("The clipboard can't be read here: press Ctrl+V to paste an image.");
+    expect(await e.say()).toBe("No image data on the clipboard. Copied an image file? Press Ctrl+V.");
 
     // The size raise may not cost the top row its one line (SPEC §2, SPM-56):
     // the row is one control height tall (36px), its natural width still fits
