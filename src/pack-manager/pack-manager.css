@@ -27,10 +27,6 @@
   background: var(--bg);
 }
 
-.pm-input.warn {
-  border-color: var(--warn-border);
-}
-
 .pm-mono {
   font-family: Consolas, monospace;
   font-size: 13px;
@@ -58,6 +54,8 @@
   white-space: nowrap;
 }
 
+/* Still used by the dialogs' pack picker (view/dialogs.tsx) until SPM-54
+   replaces it; the Pack list and the pack header use shadcn Badge now. */
 .pm-badge-draft {
   color: var(--muted);
   background: var(--bg);
@@ -69,13 +67,14 @@
   border-color: var(--live-bg);
 }
 
+/* A tile's one warning flag. Layout only: the shared warning tone
+   (tone-warning tone-surface) paints it (SPM-55). */
 .pm-flag {
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 6px;
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  border: 1px solid var(--warn-border);
+  border-width: 1px;
+  border-style: solid;
   white-space: nowrap;
 }
 
@@ -210,20 +209,6 @@ body.pm-row-dragging * {
   border-radius: 6px;
   padding: 2px;
   box-sizing: border-box;
-}
-
-/* The pack's issues (warn tone) and "Ready to upload" (the soft success tone,
-   not the solid Live fill). */
-.pm-badge-issue {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  border-color: var(--warn-border);
-}
-
-.pm-badge-ready {
-  background: var(--success-bg);
-  color: var(--success-text);
-  border-color: var(--success-border);
 }
 
 /* Drag to reorder: the dragged row fades, a faded copy follows the cursor,
@@ -382,6 +367,13 @@ body.pm-row-dragging * {
   white-space: nowrap;
 }
 
+/* The header's fields keep their pre-shadcn height: an 18px Title in the
+   default 32px control would sit cramped, and 38px is the status row's own
+   height beside them (`.pm-header-status`), so the header keeps one line. */
+.pm-header-field input {
+  height: 38px;
+}
+
 .pm-title-input {
   font-size: 18px;
   font-weight: 600;
@@ -431,19 +423,6 @@ body.pm-row-dragging * {
   flex-wrap: wrap;
 }
 
-.pm-toggle[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--accent-text);
-  border-color: var(--accent);
-}
-
-/* Without this, button.secondary:hover (more specific) swaps in --bg and the
-   text vanishes in the dark theme. */
-.pm-toggle[aria-pressed="true"]:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-}
-
 /* The toolbar's sticker count: a FIXED width, so nothing after it ever moves
    (owner, 2026-11-22), including when it takes its warn state (owner
    decisions 2026-11-25: over 120 stickers and/or any Missing; the warning left
@@ -468,7 +447,8 @@ body.pm-row-dragging * {
   gap: var(--count-gap);
   width: calc(13ch + var(--count-gap) + var(--count-glyph) + 2 * (var(--count-pad) + var(--count-border)));
   padding: 3px var(--count-pad);
-  border: var(--count-border) solid transparent;
+  border-width: var(--count-border);
+  border-style: solid;
   border-radius: 8px;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
@@ -486,14 +466,20 @@ body.pm-row-dragging * {
   visibility: hidden;
 }
 
-.pm-sticker-count.warn {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  border-color: var(--warn-border);
+/* The warn state is the shared warning tone (tone-warning tone-surface in
+   pack-view.tsx); its fill, text and boundary come from the --warn-* tokens.
+   The transparent frame of the clean state cannot live in this rule: a later
+   unlayered colour here would beat the tone. The warning glyph hangs off the
+   same tone class, so colour is never the only signal. */
+.pm-sticker-count:not(.tone-surface) {
+  border-color: transparent;
+}
+
+.pm-sticker-count.tone-surface {
   cursor: help;
 }
 
-.pm-sticker-count.warn .icon {
+.pm-sticker-count.tone-surface .icon {
   visibility: visible;
 }
 
@@ -600,10 +586,10 @@ body.pm-row-dragging * {
   padding-left: 18px;
 }
 
+/* Layout only: the shared warning tone (tone-warning tone-surface) paints it. */
 .pm-banner-warn {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  border: var(--notice-border) solid var(--warn-border);
+  border-width: var(--notice-border);
+  border-style: solid;
 }
 
 /* A dismissible banner: X | main | Dismiss. The flex is on .pm-banner-main,
@@ -699,37 +685,55 @@ body.pm-row-dragging * {
   align-items: center;
   gap: 4px;
   padding: 8px;
-  background: var(--panel);
-  border: 2px solid var(--border);
+  border-width: 2px;
+  border-style: solid;
   border-radius: 10px;
   cursor: default;
 }
 
+/* A tile's fill is either the resting one or the shared tone (Reorder mode,
+   tone-success tone-surface), never both: this rule steps aside while the
+   tile is toned, because a colour declared here would beat the tone's. */
+.pm-tile:not(.tone-surface) {
+  background: var(--panel);
+}
+
+/* The resting boundary. A Missing sticker's warning one is the shared tone
+   too (tone-warning tone-outline at rest, tone-warning-outline over the
+   Reorder fill: pack-view.tsx), so this steps aside for it as well. */
+.pm-tile:not(.tone-surface, .tone-outline) {
+  border-color: var(--border);
+}
+
+/* Selection keeps its ring in every state; the accent boundary only applies
+   while no tone owns the edge. Every Reorder tile is toned (tone-surface), and
+   there the tone's boundary is the settled one, as main's own cascade had it:
+   a Missing sticker keeps its warning edge (tone-warning-outline), the others
+   the Reorder edge, and either out-specifies the accent. At rest a Missing
+   sticker's tone is an outline alone, which this beats, so a selected Missing
+   sticker still reads as selected. */
 .pm-tile.selected {
-  border-color: var(--accent-ink);
   box-shadow: 0 0 0 1px var(--accent-ink);
 }
 
-.pm-tile.missing {
-  border-style: dashed;
-  border-color: var(--warn-border);
-}
-
-.pm-tile.missing.selected {
+.pm-tile.selected:not(.tone-surface) {
   border-color: var(--accent-ink);
 }
 
-/* Reorder mode is obvious at a glance: every sticker tile turns green. */
+/* Dashed frame only: no colour declaration here, the tone keeps drawing the
+   warning boundary over the Reorder fill. */
+.pm-tile.missing {
+  border-style: dashed;
+}
+
+/* Reorder mode is obvious at a glance: every sticker tile turns green, in the
+   shared success tone (tone-success tone-surface, packed in pack-view.tsx). A
+   Missing sticker keeps the warning boundary over that fill
+   (tone-warning-outline), selected or not: the tone owns the edge here, not
+   .pm-tile.selected's accent (see above). */
 .pm-pack.reorder .pm-tile[data-id] {
   cursor: grab;
   touch-action: none;
-  background: var(--reorder-bg);
-  border-color: var(--reorder-border);
-}
-
-/* The rule above out-specifies .pm-tile.missing; keep the warning border. */
-.pm-pack.reorder .pm-tile.missing[data-id] {
-  border-color: var(--warn-border);
 }
 
 /* The faded sticker that follows the cursor (reorder-drag.ts). */
@@ -796,12 +800,23 @@ body.pm-row-dragging * {
   justify-content: center;
   text-align: center;
   font-size: 13px;
-  color: var(--muted);
-  border: 1px dashed var(--border);
+  border-width: 1px;
+  border-style: dashed;
   border-radius: 8px;
 }
 
-.pm-missing-art {
+/* The placeholder's own colours: .pm-thumb-empty is never toned, and the
+   remaining .pm-missing-art that is still app-styled sits in the imperative
+   dialogs' bodies (view/dialogs.tsx), until SPM-54 replaces them. Everything
+   else packs the shared warning tone (tone-warning tone-surface). Scoped with
+   :not() because a colour declared in this file would beat the tone's. */
+.pm-missing-art:not(.tone-surface),
+.pm-thumb-empty {
+  color: var(--muted);
+  border-color: var(--border);
+}
+
+.pm-missing-art:not(.tone-surface) {
   color: var(--warn-text);
   background: var(--warn-bg);
   border-color: var(--warn-border);
@@ -812,8 +827,12 @@ body.pm-row-dragging * {
   height: 240px;
 }
 
-/* The thumbnail slot: unnumbered, visually distinct from stickers. */
-.pm-thumb-slot {
+/* The thumbnail slot: unnumbered, visually distinct from stickers. Its fill is
+   the page's, not a tile's, so it is scoped to the same specificity as the
+   tile's resting fill above and wins on source order; without the seam that
+   rule would paint the slot --panel. The slot is never toned, so the :not()
+   costs nothing here and keeps the arithmetic readable. */
+.pm-thumb-slot:not(.tone-surface) {
   background: var(--bg);
   border-style: dashed;
 }
@@ -954,10 +973,10 @@ body.pm-row-dragging * {
   white-space: nowrap;
 }
 
+/* Layout only: the shared warning tone (tone-warning tone-text) paints it. */
 .pm-warning-text {
   margin: 0;
   font-size: 13px;
-  color: var(--warn-text);
 }
 
 .pm-panel-actions {
@@ -1127,12 +1146,12 @@ body.pm-row-dragging * {
   font-size: 13px;
 }
 
+/* Layout only: the shared warning tone (tone-warning tone-surface) paints it. */
 .ul-note.warn {
   padding: 6px 10px;
   border-radius: 8px;
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  border: 1px solid var(--warn-border);
+  border-width: 1px;
+  border-style: solid;
 }
 
 .ul-error:empty {
@@ -1171,8 +1190,16 @@ body.pm-row-dragging * {
   min-width: 0;
   padding: 6px 10px;
   background: var(--panel);
-  border: 2px solid var(--border);
+  border-width: 2px;
+  border-style: solid;
   border-radius: 10px;
+}
+
+/* The resting boundary; a Missing entry hands it to the shared warning tone
+   (tone-warning tone-outline in upload-list.tsx). Scoped with :not() because a
+   colour declared in this file would beat the tone's. */
+.ul-entry:not(.tone-outline) {
+  border-color: var(--border);
 }
 
 .ul-entry > * {
@@ -1181,16 +1208,11 @@ body.pm-row-dragging * {
 
 .ul-entry.missing {
   border-style: dashed;
-  border-color: var(--warn-border);
 }
 
 .ul-entry.thumb {
   background: var(--bg);
   border-style: dashed;
-}
-
-.ul-entry.thumb.missing {
-  border-color: var(--warn-border);
 }
 
 .ul-entry .pm-pos {
@@ -1218,8 +1240,7 @@ body.pm-row-dragging * {
   display: flex;
 }
 
-/* The shared 38px icon buttons. The disabled-hover rule in styles.css pads
-   0 20px, which would squeeze the icon out of a 38px box. */
+/* The shared 38px icon buttons (shadcn Buttons: Open in explorer, copy). */
 .ul-entry .ul-open,
 .ul-entry .pm-copy {
   width: 38px;
@@ -1229,10 +1250,6 @@ body.pm-row-dragging * {
   align-items: center;
   justify-content: center;
   flex: none;
-}
-
-.ul-entry .ul-open.secondary:disabled:hover {
-  padding: 0;
 }
 
 /* The fixed two-row emoji box: fluid width, never resizes, scrolls inside

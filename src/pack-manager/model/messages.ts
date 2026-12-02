@@ -32,6 +32,11 @@ export function statusLabel(status: PackStatus): string {
   return status === "live" ? "Live" : "Draft";
 }
 
+/** The status Badge's variant (Pack list and pack view), from the same status. */
+export function statusVariant(status: PackStatus): "live" | "draft" {
+  return status === "live" ? "live" : "draft";
+}
+
 export function stickerCountText(n: number): string {
   return n === 1 ? "1 sticker" : `${n} stickers`;
 }

@@ -35,10 +35,22 @@ dragged straight out of the app or from the explorer.
     by `src/main.ts`: the layer order `theme, base, components, utilities`, the theme and
     utilities imports and `tw-animate-css`, never `preflight.css`. The five app stylesheets
     stay unlayered, so they always win and no existing element changes. Utilities are
-    generated only from `@source` directories (`src/components/ui`, `src/lib`; widened as
-    components are adopted), never by scanning the app source. A small Preflight reset in
-    `@layer base` is scoped to `[data-slot]` elements (shadcn's components) and their
-    descendants. The CLI must not rewrite this file.
+    generated only from an explicit `@source` list (`src/components/ui`, `src/lib`, then one
+    line per adopted surface file: SPM-55 lists `shell.tsx`, `views/settings.tsx` and the
+    Pack Manager's `pack-list`, `pack-view`, `panels`, `upload-list` and `emoji-field`),
+    hand-maintained file by file because directory entries would scan surfaces that are not
+    migrated yet. The shell, Settings and the Pack Manager are on shadcn components now
+    (Button, Badge, Input, Textarea, NativeSelect); their own layout stays in the app
+    stylesheets, and the tabs stay custom Buttons (no Tabs component is installed). Three
+    kinds of exception remain app-styled: (a) the in-message link buttons (`button.pm-link`,
+    one shared rule with the Editor's `editor-link`); (b) the pack-row opener
+    (`pm-pack-open`) and the notice's X (`pm-banner-close`), composite layout elements whose
+    exact boxes are invariants of the pack row and of the reserved notification area; and
+    (c) everything inside the imperative dialog bodies, until SPM-54 replaces them —
+    including the `.pm-missing-art` placeholders there, which is why that colour rule keeps
+    its `:not(.tone-surface)` seam. A small
+    Preflight reset in `@layer base` is scoped to `[data-slot]` elements (shadcn's components)
+    and their descendants. The CLI must not rewrite this file.
   - **Dark**: `@custom-variant dark` keys on `data-theme="dark"` (what `src/theme.ts` sets),
     not on a `.dark` class or the OS setting.
   - **Nova style**: 32px default controls, radius 0.625rem (owner, 2026-12-01).
@@ -50,24 +62,42 @@ dragged straight out of the app or from the explorer.
     `--muted`, `--border` and `--accent` with other meanings, so shadcn's three are
     `--muted-sx`, `--border-sx` and `--accent-sx`, re-exposed as Tailwind's `muted`,
     `border` and `accent`. shadcn has no success or warning, so `--success` (`--success-text`)
-    and `--warning` (`--warn-text`) are added, with `success-bg`, `success-border`,
-    `warning-bg` and `warning-border` utilities for the later tone variants.
+    and `--warning` (`--warn-text`) are added.
+  - **The shared tone variants** (SPM-55, folding in the former "Unified tone styles"): the
+    three tinted palettes live as unlayered rules in `src/shadcn.css`, not as Tailwind
+    utilities. `.tone-success`, `.tone-danger` and `.tone-warning` each define ONE palette as
+    custom properties (`--tone-fill`, `--tone-ink`, `--tone-edge`) read from the app's
+    `--success-*` / `--danger-*` / `--warn-*` tokens; `.tone-surface` paints fill, boundary
+    and text, `.tone-outline` the boundary only, `.tone-text` the text only, and
+    `.tone-warning-outline` overrides just the boundary (a Missing sticker over the Reorder
+    fill). A colour edit to a token in `src/styles.css` therefore reaches every tinted
+    control in the app: the copy flash, Upload…, the shell banner, the warn banners, flags,
+    the sticker count, the warn Emoji String boxes, the Reorder tiles and the message line,
+    plus `button.danger` and `.message`, which the danger tone paints as legacy participants
+    until their own components land.
   - **Measured boundaries** (the faithful mapping fails 3:1, owner decisions 2026-12-01):
     `--input` is `#7d8f9f` light and `#5d7184` dark; the default button's border is
     `--accent-ink`, the destructive button's `--danger-border`, the outline button's
-    `--input`. When later tasks add them (T2-T4): a checked checkbox's border is
-    `--accent-ink` (from the prototype sheet, not the owner's listed fixes) and inactive
-    tab text is `text-muted-foreground`. `--border` keeps the app's value for decorative
-    separators and panel dividers, as today (about 1.1 to 1.5:1); the owner accepted dialog
-    frames at about 1.1 to 1.3:1, the backdrop separating them (2026-12-01).
+    `--input`. Inactive tab text is `text-muted-foreground` (muted-foreground / card in the
+    table below). When the later tasks add them (T2, T4): a checked checkbox's border is
+    `--accent-ink` (from the prototype sheet, not the owner's listed fixes). `--border` keeps
+    the app's value for decorative separators and panel dividers, as today (about 1.1 to
+    1.5:1); the owner accepted dialog frames at about 1.1 to 1.3:1, the backdrop separating
+    them (2026-12-01).
+  - **The Live badge's fill is the one measured exception**: `--live-bg` carries
+    `--accent-text` at 6.05:1, but the fill itself sits at only 2.50:1 against the page and
+    2.67:1 against the top bar in the light theme, on purpose (owner, 2026-11-25: not
+    heavier). It is a state badge whose label names the state, so nothing else rests on the
+    fill.
   - **Focus ring as drawn**: full-opacity `ring-ring` (`--accent-ink`), with no alpha
     modifier on any focus or invalid ring or border colour and no focus border override that
     lowers a variant's rest border; a test scans `src/components/ui` for violations.
-  - **App selectors reach shadcn components**: the app's unlayered element selectors (for
-    example `button { font: inherit }`, `button:disabled { opacity: .6 }` and
-    `button:has(> .icon)` in `styles.css`) beat every layered Tailwind utility, so they also
-    style shadcn components. T2-T4 scope them away from shadcn components (for example
-    `:not([data-slot])`) as each surface is adopted.
+  - **App selectors stay off shadcn components**: the app's unlayered element selectors beat
+    every layered Tailwind utility, so they used to style shadcn components too. They carry
+    `:not([data-slot])` now (`button:not([data-slot]) { font: inherit }`,
+    `button:not([data-slot]):disabled`, `button:not([data-slot]):has(> .icon)`), which SPM-55
+    did for the adopted surfaces; T2 and T4 keep their own surfaces' selectors the same way.
+    The first-run and dialog markup carries no `data-slot`, so it styles exactly as before.
   - **Contrast rule**: every text pair, control boundary and focus ring below is at least
     3:1 in both themes. `tests/shadcn-contrast.test.ts` is the source of truth: it asserts
     the pairs and that this table equals the computed ratios; print the table with
@@ -81,15 +111,20 @@ dragged straight out of the app or from the explorer.
     | card-foreground / card | 15.98 | 13.80 |
     | popover-foreground / popover | 15.98 | 13.80 |
     | primary-foreground / primary | 6.27 | 6.27 |
+    | primary-foreground / primary hover | 5.21 | 5.21 |
+    | primary-foreground / live | 6.05 | 6.05 |
     | secondary-foreground / secondary | 15.98 | 13.80 |
     | muted-foreground / muted | 5.57 | 7.98 |
     | muted-foreground / background | 5.57 | 7.98 |
+    | muted-foreground / card | 5.95 | 7.21 |
     | accent-foreground / accent | 14.97 | 15.27 |
     | destructive (text) / background | 7.97 | 10.59 |
     | destructive (text) / card | 8.51 | 9.57 |
+    | destructive (text) / danger-bg | 7.65 | 8.84 |
     | success (text) / success-bg | 4.74 | 7.20 |
     | success (text) / background | 5.01 | 10.44 |
     | success (text) / card | 5.35 | 9.43 |
+    | muted-foreground / success-bg | 5.28 | 5.50 |
     | warning (text) / warn-bg | 7.49 | 10.03 |
     | warning (text) / background | 7.55 | 12.63 |
     | warning (text) / card | 8.06 | 11.41 |
@@ -103,6 +138,7 @@ dragged straight out of the app or from the explorer.
     | success border / card | 3.50 | 4.76 |
     | warning border / background | 3.57 | 4.49 |
     | warning border / card | 3.82 | 4.05 |
+    | warning border / success-bg | 3.39 | 3.10 |
     | ring (focus, full opacity) / background | 5.16 | 7.01 |
     | ring (focus, full opacity) / card | 5.51 | 6.33 |
     | border (decorative, exempt) / background | 1.24 | 1.53 |
@@ -501,14 +537,21 @@ every sticker in order with its emoji, to copy from. All of it is owner decision
   rejected file with its reason and, where the Editor can import it, **Open in editor**. The list
   belongs to the notice: Dismiss or the next action's notice replaces it. There is no separate
   "Not added:" banner (owner decisions 2026-11-25).
-- **Tones.** One shared style per tint, so a colour edit propagates: `.tone-success` (a soft
-  `--success-bg` fill, `--success-border`, `--success-text`) and `.tone-danger` (the `--danger-*`
-  trio). In this change they style the copy button's success flash (green) and failure flash
-  (soft red, with a fill now), toggled for the flash as before, and the ready **Upload…**. Text
-  on the fills is at least 4.5:1 and the borders at least 3:1 on the page and panel, in both
-  themes. On hover a toned button keeps its fill (`button.secondary:hover` would wipe the tint)
-  and darkens its border to the text colour. The other tinted controls move onto these later (§9 v2 plan,
-  shadcn/ui pass: the shared tone variants) (owner decisions 2026-11-25).
+- **Tones.** One shared style per tint, so a colour edit propagates. Since SPM-55 they are the
+  shared tone variants of §2 (`src/shadcn.css`): `.tone-success`, `.tone-danger` and
+  `.tone-warning` each define one palette from the `--success-*` / `--danger-*` / `--warn-*`
+  tokens, and `.tone-surface`, `.tone-outline`, `.tone-text` and `.tone-warning-outline` choose
+  which parts to paint. Every tinted control uses them: the copy button's success flash (green)
+  and failure flash, toggled for the flash as before, the ready **Upload…**, the Pack list's
+  status badges, the flags, the warn banners and the pack-size note, the sticker count's warn
+  state (with its glyph), the warn Emoji String boxes, the Missing-art placeholders (the ones
+  inside the imperative dialog bodies keep the app's own colours until SPM-54, through the
+  `.pm-missing-art:not(.tone-surface)` seam), the delete-pack confirmation's warning line, the
+  Upload list's Missing entry borders, the Reorder tiles (a Missing sticker keeps the warning
+  boundary over the green) and the red message line. Text on the fills is at least 4.5:1 and the
+  borders at least 3:1 on the page and panel, in both themes (§2's table). On hover a toned
+  button keeps its fill and darkens its border to the text colour. (Owner decisions 2026-11-25;
+  SPM-55.)
 - **Bulk import**: drag-drop multiple images onto a pack, or pick them with Add images. Same
   validity rule as drop-in — valid files added as-is in natural filename order ("sticker2"
   before "sticker10"), because Windows hands dropped files over in its own drag order, not
@@ -1304,11 +1347,7 @@ task lands, its behaviour moves into the spec body (§2–§6) and its entry lea
   shadcn/ui as set up in §2 (View layer; SPM-53 delivered the setup, the colour variables
   and their measurement, and the Nova style); shadcn Dialog, Command and Tooltip
   replace the imperative Dialog, Combobox and tooltips, with the §2 tooltip and dialog
-  contracts as exit criteria; every tinted control moves onto shared tone variants (the
-  `.tone-success` and `.tone-danger` of §5 are the start; today each consumer re-composes the
-  tokens in its own selector: `button.danger`, the `.banner` rule, the warn banners and flags,
-  the reorder tiles, the input `.warn` state, the message line), so one edit propagates
-  app-wide.
+  contracts as exit criteria.
   ADR-0010; tickets `.scratch/v2-path/issues/05-shadcn-fit.md`, `.scratch/v2-path/issues/08-look-and-feel.md`.
 - **Pack Manager interactions** (EPIC-6; ticket `.scratch/v2-path/issues/01-pack-manager-interactions.md`):
   - Double-click a sticker tile to go straight to Edit, skipping the Edit / Replace… / Cancel

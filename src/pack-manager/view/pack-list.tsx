@@ -11,14 +11,17 @@
 // its own, so the list keeps everything while its host section is moved in and
 // out of `.pm`.
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
 import { Icon } from "../../react/Icon";
 import { errorMessage } from "../../ui";
 import { revealPack, type PackListEntry } from "../api";
-import { noPackMatchText, packCountText, thumbnailFormat } from "../model/messages";
+import { noPackMatchText, packCountText, statusLabel, statusVariant, thumbnailFormat } from "../model/messages";
 import { statusBadgeOf } from "../model/pack-issues";
 import { reorderAllowed, searchView } from "../model/pack-search";
 import { rowClickOpens, rowThumbnail } from "../model/pack-row";
-import { createPackDialog, StatusBadge } from "./dialogs";
+import { createPackDialog } from "./dialogs";
 import { rowClickSuppressed, startRowDrag, type RowDragHost } from "./pack-list-drag";
 import type { PackListStore } from "./pack-list-store";
 import { PreviewImage } from "./previews";
@@ -77,18 +80,18 @@ export function PackList({ store, onOpen }: { store: PackListStore; onOpen: (pac
           </span>
         </div>
         <div className="pm-list-actions">
-          <input
+          <Input
             ref={searchRef}
             type="search"
-            className="pm-input pm-search"
+            className="pm-search"
             placeholder="Search packs"
             aria-label="Search packs by Title or Short Name"
             value={store.search}
             onChange={(e) => store.setSearch(e.target.value)}
           />
-          <button className="primary" type="button" onClick={() => void newPack()}>
+          <Button type="button" onClick={() => void newPack()}>
             New pack…
-          </button>
+          </Button>
         </div>
       </div>
       <p className="muted">Organise stickers into packs. Files are named in pack order, ready to drag into @Stickers.</p>
@@ -185,7 +188,7 @@ function PackRow({
         {choice.kind === "first" && (
           <PreviewImage promise={cache.sticker(choice.stickerId, pack.firstSticker?.format ?? "png")} alt="" className="pm-row-img" />
         )}
-        {choice.kind === "missing" && <div className="pm-missing-art">Missing</div>}
+        {choice.kind === "missing" && <div className="pm-missing-art tone-warning tone-surface">Missing</div>}
         {choice.kind === "none" && <div className="pm-thumb-empty">None</div>}
       </div>
       <button
@@ -200,20 +203,20 @@ function PackRow({
       {/* The status badge: the pack's issues or Ready to upload; a failed check reads as its own issue. */}
       <span className="pm-status-cell">
         {pack.checkError !== null ? (
-          <span className="pm-badge pm-badge-issue" title={pack.checkError}>
+          <Badge variant="warning" title={pack.checkError}>
             Check failed
-          </span>
+          </Badge>
         ) : (
           badge !== null && (
-            <span className={`pm-badge pm-badge-${badge.tone}`} title={badge.title}>
+            <Badge variant={badge.tone === "ready" ? "success" : "warning"} title={badge.title}>
               {badge.label}
-            </span>
+            </Badge>
           )
         )}
       </span>
-      <StatusBadge status={pack.status} />
-      <button
-        className="secondary"
+      <Badge variant={statusVariant(pack.status)}>{statusLabel(pack.status)}</Badge>
+      <Button
+        variant="outline"
         type="button"
         title={folderLabel}
         aria-label={folderLabel}
@@ -224,10 +227,10 @@ function PackRow({
       >
         {"Open in explorer"}
         <Icon name="external" />
-      </button>
-      <button className="secondary" type="button" title="Delete this pack" onClick={() => void store.deletePack(pack)}>
+      </Button>
+      <Button variant="outline" type="button" title="Delete this pack" onClick={() => void store.deletePack(pack)}>
         Delete
-      </button>
+      </Button>
     </li>
   );
 }

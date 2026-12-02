@@ -11,6 +11,8 @@
 // the body exists on the line after `bridgeDialog`, which renders inside
 // `flushSync`.
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../../components/ui/button";
+import { Textarea } from "../../components/ui/textarea";
 import { Icon } from "../../react/Icon";
 import { bridgeDialog } from "../../react/bridge";
 import { useMounted } from "../../react/use-mounted";
@@ -109,7 +111,7 @@ function UploadListBody({
     <>
       {draft !== null && <p className="ul-note muted">{draft}</p>}
       {size !== null && (
-        <p className="ul-note warn" role="status">
+        <p className="ul-note warn tone-warning tone-surface" role="status">
           {size}
         </p>
       )}
@@ -189,9 +191,9 @@ function StickerRow({
         <CopyButton getText={() => inputRef.current!.value} label={`Copy the Emoji String of #${sticker.position} to the clipboard`} />
       </span>
       <div className="ul-emoji-wrap">
-        <textarea
+        <Textarea
           ref={inputRef}
-          className="pm-input pm-emoji-input"
+          className="pm-emoji-input"
           rows={2}
           spellCheck={false}
           aria-label={`Emoji String for #${sticker.position}`}
@@ -247,8 +249,9 @@ function EntryOpen({
 }) {
   const reason = entry.missingReason;
   return (
-    <button
-      className="secondary ul-open"
+    <Button
+      variant="outline"
+      className="ul-open"
       type="button"
       aria-label={entry.explorerLabel}
       disabled={reason !== null}
@@ -259,7 +262,7 @@ function EntryOpen({
       }}
     >
       <Icon name="external" />
-    </button>
+    </Button>
   );
 }
 
@@ -291,7 +294,7 @@ function EntryPreview({
   return (
     <span ref={cellRef} className={missing ? "ul-prev" : "ul-prev draggable"} title={entry.missingReason ?? DRAG_TITLE}>
       {missing ? (
-        <div className="pm-missing-art">Missing</div>
+        <div className="pm-missing-art tone-warning tone-surface">Missing</div>
       ) : (
         <PreviewImage promise={previewUrl(entry.target, previews)} alt={entry.imageAlt} className="pm-tile-img" />
       )}
@@ -299,9 +302,11 @@ function EntryPreview({
   );
 }
 
-/** The CSS classes of an entry's row. */
+/** The CSS classes of an entry's row. A Missing entry's dashed warning boundary
+ *  is the shared warning tone; the row's resting border is the app's own
+ *  (.ul-entry:not(.tone-outline) in pack-manager.css). */
 function entryClass(missingReason: string | null, ...extra: string[]): string {
-  return ["ul-entry", ...extra, missingReason ? "missing" : ""].filter(Boolean).join(" ");
+  return ["ul-entry", ...extra, missingReason ? "missing tone-warning tone-outline" : ""].filter(Boolean).join(" ");
 }
 
 /** The one place an entry's file target meets the app's reveal and drag commands. */

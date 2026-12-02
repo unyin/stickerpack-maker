@@ -11,8 +11,19 @@
    @source list below only as components are adopted. */
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "tw-animate-css";
+/* The adopted surfaces, one line per file that carries shadcn markup (SPM-55).
+   A hand-maintained list, not a directory: scanning a directory would pick up
+   files whose own layouts are not migrated yet and emit utilities from words
+   in them. Add a line when a surface adopts a component. */
 @source "./components/ui";
 @source "./lib";
+@source "./shell.tsx";
+@source "./views/settings.tsx";
+@source "./pack-manager/view/pack-list.tsx";
+@source "./pack-manager/view/pack-view.tsx";
+@source "./pack-manager/view/panels.tsx";
+@source "./pack-manager/view/upload-list.tsx";
+@source "./pack-manager/view/emoji-field.tsx";
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
@@ -39,14 +50,7 @@
   --color-ring: var(--ring);
   /* App tones beyond shadcn's set. */
   --color-accent-ink: var(--accent-ink);
-  --color-danger-bg: var(--danger-bg);
-  --color-danger-border: var(--danger-border);
-  --color-success: var(--success);
-  --color-success-bg: var(--success-bg);
-  --color-success-border: var(--success-border);
-  --color-warning: var(--warning);
-  --color-warning-bg: var(--warn-bg);
-  --color-warning-border: var(--warn-border);
+  --color-live: var(--live-bg);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -93,6 +97,75 @@
   --input: #5d7184;
 }
 
+/* The shared tone variants (T3, folding in the former "Unified tone styles"):
+   ONE palette per tint, defined once, selecting which parts to paint.
+   A palette class sets three custom properties; a paint class reads them.
+   So a colour edit to --success-*, --danger-* or --warn-* in styles.css
+   reaches every tinted control in the app.
+
+   The rules are unlayered on purpose: they out-rank every Tailwind utility
+   (layered), so a variant that names a tone paints it whatever else the
+   component's utility classes say. */
+.tone-success {
+  --tone-fill: var(--success-bg);
+  --tone-ink: var(--success);
+  --tone-edge: var(--success-border);
+}
+
+.tone-danger,
+/* Legacy participants, until their own component migrations: the imperative
+   dialog's and the Editor toolbar's danger buttons (button.danger) and every
+   red message line (.message). One definition paints them too. They keep their
+   pre-shadcn hover (no border change), which is why the hover rule below names
+   button.tone-surface only. */
+button.danger,
+.message {
+  --tone-fill: var(--danger-bg);
+  --tone-ink: var(--destructive);
+  --tone-edge: var(--danger-border);
+}
+
+.tone-warning {
+  --tone-fill: var(--warn-bg);
+  --tone-ink: var(--warning);
+  --tone-edge: var(--warn-border);
+}
+
+/* A paint class reads the palette; .tone-warning-outline is the one selector
+   that both names a tint and paints: a Missing sticker keeps its warning
+   outline over the Reorder fill (tone-success tone-surface
+   tone-warning-outline), where the success palette already owns both the fill
+   and the edge. A resting Missing sticker takes tone-warning tone-outline
+   instead: one mechanism, the palette's custom properties. It must stay AFTER
+   .tone-success in this file: it overrides that palette's --tone-edge alone. */
+.tone-warning-outline {
+  --tone-edge: var(--warn-border);
+}
+
+.tone-surface,
+button.danger {
+  background-color: var(--tone-fill);
+  border-color: var(--tone-edge);
+  color: var(--tone-ink);
+}
+
+.tone-outline,
+.tone-warning-outline {
+  border-color: var(--tone-edge);
+}
+
+.tone-text,
+.message {
+  color: var(--tone-ink);
+}
+
+/* A toned button keeps its fill on hover (a hover utility would otherwise swap
+   in --bg and wipe the tint) and darkens its boundary to the text colour
+   instead, which stays above 3:1. */
+button.tone-surface:enabled:hover {
+  border-color: var(--tone-ink);
+}
+
 /* Preflight essentials, scoped to shadcn components so the existing app
    elements are never touched. Layer base: component classes win over it. */
 @layer base {
@@ -116,4 +189,8 @@
   :where([data-slot] svg) {
     display: block;
   }
+}
+
+[data-slot][hidden] {
+  display: none;
 }
