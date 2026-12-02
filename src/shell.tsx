@@ -1,6 +1,7 @@
 import { createRef, useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { AppState } from "./api";
+import { Tip } from "./components/Tip";
 import type { IconName } from "./icons";
 import { Icon } from "./react/Icon";
 import { mountShell, mountView, unmountViews } from "./react/mount";
@@ -108,26 +109,26 @@ function Shell({
   function tabButton(item: (typeof TABS)[number]) {
     const isPackTab = item.id === "pack-manager";
     return (
-      <button
-        key={item.id}
-        className={item.id === screen ? "nav-btn active" : "nav-btn"}
-        data-view={item.id}
-        title={isPackTab ? tab.tooltip || undefined : undefined}
-        onClick={() => {
-          const action = tabClickAction(item.id, screen, pm);
-          if (action === "list") showPackList();
-          else if (action === "show") show(item.id);
-        }}
-      >
-        <Icon name={item.icon} />
-        {item.label}
-        {isPackTab && tab.packTitle !== null ? (
-          <>
-            <span className="tab-sep" aria-hidden="true">›</span>
-            <span className="tab-pack">{tab.packTitle}</span>
-          </>
-        ) : null}
-      </button>
+      <Tip key={item.id} text={isPackTab ? (tab.tooltip ?? undefined) : undefined}>
+        <button
+          className={item.id === screen ? "nav-btn active" : "nav-btn"}
+          data-view={item.id}
+          onClick={() => {
+            const action = tabClickAction(item.id, screen, pm);
+            if (action === "list") showPackList();
+            else if (action === "show") show(item.id);
+          }}
+        >
+          <Icon name={item.icon} />
+          {item.label}
+          {isPackTab && tab.packTitle !== null ? (
+            <>
+              <span className="tab-sep" aria-hidden="true">›</span>
+              <span className="tab-pack">{tab.packTitle}</span>
+            </>
+          ) : null}
+        </button>
+      </Tip>
     );
   }
 
@@ -135,15 +136,16 @@ function Shell({
     <>
       <header className="topbar">
         <span className="tb-slot">
-          <button
-            className={back.visible ? "secondary tb-back" : "secondary tb-back tb-hidden"}
-            type="button"
-            title={BACK_TO_LIST_TITLE}
-            disabled={back.disabled}
-            onClick={showPackList}
-          >
-            ← Pack list
-          </button>
+          <Tip text={BACK_TO_LIST_TITLE}>
+            <button
+              className={back.visible ? "secondary tb-back" : "secondary tb-back tb-hidden"}
+              type="button"
+              disabled={back.disabled}
+              onClick={showPackList}
+            >
+              ← Pack list
+            </button>
+          </Tip>
         </span>
         <nav className="nav">{TABS.filter((t) => t.id !== "settings").map(tabButton)}</nav>
         <span className="brand">Stickerpack Maker</span>

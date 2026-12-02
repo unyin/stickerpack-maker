@@ -271,6 +271,6 @@ e2e("[#26] a Thumbnail session on Actions: Close, open another Thumbnail session
 });
 
 async function confirmDiscardIfAsked(e: Ed): Promise<void> {
-  const d = e.page.locator("dialog[open]");
+  const d = e.page.locator("[data-slot=dialog-content]");
   if (await d.count()) await d.locator("button:has-text('Discard')").click();
 }

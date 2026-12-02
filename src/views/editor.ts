@@ -18,14 +18,14 @@
 // What stays here: the lazy builder of the effect settings island
 // (EffectControls), the hook layer the shell and the Pack Manager call, and the
 // dialogs the commands ask through the controller.
+import { createElement, Fragment } from "react";
 import "../editor/editor.css";
 import { IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
 import { editorController, type EditorNav } from "../editor/app/editor-controller";
 import { EXHAUSTED_TITLE } from "../editor/save";
 import { megabytes } from "../editor/view/download-text";
 import { EffectControls } from "../editor/view/effect-controls";
-import { confirmChoice } from "../dialog";
-import { el } from "../ui";
+import { confirmChoice } from "../react/app-dialog";
 import type { StickerOrigin } from "../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../shared/thumbnail-origin";
 
@@ -151,7 +151,7 @@ export function openThumbnailFileInEditor(path: string, showEditor: () => void, 
 export function confirmDiscard(): Promise<boolean> {
   return confirmChoice(
     "Unsaved changes",
-    [el("p", {}, "The editor has unsaved changes. Do you want to discard these or continue editing?")],
+    createElement("p", null, "The editor has unsaved changes. Do you want to discard these or continue editing?"),
     { actionLabel: "Discard", keepLabel: "Keep editing", danger: true },
   );
 }
@@ -164,7 +164,11 @@ export function confirmDiscard(): Promise<boolean> {
 export function confirmCloseOriginGone(): Promise<boolean> {
   return confirmChoice(
     "Sticker no longer exists",
-    [el("p", {}, "The sticker this session was editing is no longer in the Library. Closing the editor discards this copy of the image.")],
+    createElement(
+      "p",
+      null,
+      "The sticker this session was editing is no longer in the Library. Closing the editor discards this copy of the image.",
+    ),
     { actionLabel: "Close anyway", keepLabel: "Keep editing", danger: true },
   );
 }
@@ -173,10 +177,12 @@ export function confirmCloseOriginGone(): Promise<boolean> {
 export function confirmModelDownload(sizeBytes: number): Promise<boolean> {
   return confirmChoice(
     "Download the background removal model?",
-    [
-      el("p", {}, `Background removal needs a one-time download of its model (${megabytes(sizeBytes)}).`),
-      el("p", {}, "After that it works offline. You can cancel the download while it runs."),
-    ],
+    createElement(
+      Fragment,
+      null,
+      createElement("p", null, `Background removal needs a one-time download of its model (${megabytes(sizeBytes)}).`),
+      createElement("p", null, "After that it works offline. You can cancel the download while it runs."),
+    ),
     { actionLabel: "Download", keepLabel: "Cancel" },
   );
 }
@@ -187,7 +193,7 @@ export function confirmModelDownload(sizeBytes: number): Promise<boolean> {
  * closes the Editor at once, unsaved changes and all. Resolves true for that.
  */
 export function confirmGiveUp(text: string): Promise<boolean> {
-  return confirmChoice(EXHAUSTED_TITLE, [el("p", {}, text)], {
+  return confirmChoice(EXHAUSTED_TITLE, createElement("p", null, text), {
     actionLabel: "Nah fuck it",
     keepLabel: "Maybe I can fix it",
     danger: true,
@@ -202,10 +208,11 @@ export function isSaveShortcut(e: KeyboardEvent): boolean {
 
 /** A PNG over the size cap (owner decision 2026-11-21): offer WEBP; Cancel, the safe choice, keeps the dialog. */
 export function confirmWebp(body: readonly string[]): Promise<boolean> {
-  return confirmChoice("Too large as PNG", body.map((line) => el("p", {}, line)), {
-    actionLabel: "Save as WEBP",
-    keepLabel: "Cancel",
-  });
+  return confirmChoice(
+    "Too large as PNG",
+    createElement(Fragment, null, ...body.map((line) => createElement("p", { key: line }, line))),
+    { actionLabel: "Save as WEBP", keepLabel: "Cancel" },
+  );
 }
 
 /** The import cap question (SPEC §6); Cancel, the safe choice, aborts the import. */
@@ -213,14 +220,16 @@ export function confirmScaleToFit(info: ImageInfo): Promise<boolean> {
   const side = `${IMPORT_MAX_SIDE}×${IMPORT_MAX_SIDE}`;
   return confirmChoice(
     "Image too large",
-    [
-      el("p", {}, `This image is ${info.width}×${info.height}, larger than ${side}.`),
-      el(
+    createElement(
+      Fragment,
+      null,
+      createElement("p", null, `This image is ${info.width}×${info.height}, larger than ${side}.`),
+      createElement(
         "p",
-        {},
+        null,
         `Scale it to fit within ${side}? The longest side becomes ${IMPORT_MAX_SIDE} and the aspect ratio is kept.`,
       ),
-    ],
+    ),
     { actionLabel: "Scale to fit", keepLabel: "Cancel" },
   );
 }

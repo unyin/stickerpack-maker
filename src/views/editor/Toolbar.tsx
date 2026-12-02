@@ -7,6 +7,7 @@
 import { memo, useRef, useState } from "react";
 import { IMPORT_MAX_SIDE } from "../../editor/api";
 import { editorController as controller } from "../../editor/app/editor-controller";
+import { Tip } from "../../components/Tip";
 import { fillToBox, fitToBox, scaleLongestSide, type ResizeSide } from "../../editor/model/document";
 import { saveBlocker } from "../../editor/save";
 import { sizeToolBlocker, type SizeTool } from "../../editor/view/geometry";
@@ -106,151 +107,160 @@ export const Toolbar = memo(function Toolbar() {
   return (
     <div className="editor-toolbar" hidden={session === null}>
       <span className="editor-tool-group" role="group" aria-label="Session">
-        <button
-          className="secondary"
-          disabled={busy || !(session?.canUndoAny ?? false)}
-          title={blockedTitle(undoStem, session?.canUndoAny ? null : "Nothing to step back to yet", undoTitle)}
-          onClick={() => {
-            controller.clearNote();
-            controller.session?.undoSelectionFirst();
-          }}
-        >
-          Undo
-        </button>
-        <button
-          className="secondary"
-          disabled={busy || !(session?.canRedoAny ?? false)}
-          title={blockedTitle(redoStem, session?.canRedoAny ? null : "Nothing to step forward to yet", redoTitle)}
-          onClick={() => {
-            controller.clearNote();
-            controller.session?.redoSelectionFirst();
-          }}
-        >
-          Redo
-        </button>
+        <Tip text={blockedTitle(undoStem, session?.canUndoAny ? null : "Nothing to step back to yet", undoTitle)}>
+          <button
+            className="secondary"
+            disabled={busy || !(session?.canUndoAny ?? false)}
+            onClick={() => {
+              controller.clearNote();
+              controller.session?.undoSelectionFirst();
+            }}
+          >
+            Undo
+          </button>
+        </Tip>
+        <Tip text={blockedTitle(redoStem, session?.canRedoAny ? null : "Nothing to step forward to yet", redoTitle)}>
+          <button
+            className="secondary"
+            disabled={busy || !(session?.canRedoAny ?? false)}
+            onClick={() => {
+              controller.clearNote();
+              controller.session?.redoSelectionFirst();
+            }}
+          >
+            Redo
+          </button>
+        </Tip>
       </span>
       <Rule />
       <span className="editor-tool-group" role="group" aria-label="Size">
         {/* The sizing handlers read controller.constraints at click time, as the old el() handlers did; deliberate, not a stale-render duplicate. */}
-        <button
-          className="secondary"
-          disabled={fit.disabled}
-          title={fit.title}
-          onClick={() =>
-            controller.resizeWholeImage(`Fit in ${controller.constraints.side}`, (d, c) => fitToBox(d, c, controller.constraints.side))
-          }
-        >
-          {fitName}
-        </button>
+        <Tip text={fit.title}>
+          <button
+            className="secondary"
+            disabled={fit.disabled}
+            onClick={() =>
+              controller.resizeWholeImage(`Fit in ${controller.constraints.side}`, (d, c) => fitToBox(d, c, controller.constraints.side))
+            }
+          >
+            {fitName}
+          </button>
+        </Tip>
         {/* Sizing tool 4 (SPEC §6): Cover is to Fit what CSS cover is to contain. */}
-        <button
-          className="secondary"
-          disabled={fill.disabled}
-          title={fill.title}
-          onClick={() =>
-            controller.resizeWholeImage(`Cover ${controller.constraints.side}`, (d, c) => fillToBox(d, c, controller.constraints.side))
-          }
-        >
-          {fillName}
-        </button>
-        <button
-          className="secondary"
-          disabled={longest.disabled}
-          title={longest.title}
-          onClick={() =>
-            controller.resizeWholeImage(`Long side ${controller.constraints.side}`, (d, c) =>
-              scaleLongestSide(d, c, controller.constraints.side),
-            )
-          }
-        >
-          {longestName}
-        </button>
+        <Tip text={fill.title}>
+          <button
+            className="secondary"
+            disabled={fill.disabled}
+            onClick={() =>
+              controller.resizeWholeImage(`Cover ${controller.constraints.side}`, (d, c) => fillToBox(d, c, controller.constraints.side))
+            }
+          >
+            {fillName}
+          </button>
+        </Tip>
+        <Tip text={longest.title}>
+          <button
+            className="secondary"
+            disabled={longest.disabled}
+            onClick={() =>
+              controller.resizeWholeImage(`Long side ${controller.constraints.side}`, (d, c) =>
+                scaleLongestSide(d, c, controller.constraints.side),
+              )
+            }
+          >
+            {longestName}
+          </button>
+        </Tip>
       </span>
       <Rule />
       <span className="editor-tool-group" role="group" aria-label="Free resize">
         {/* The free-resize side-kind choice (CMT-152): "[Long/Short] side [N] px Resize" (SPEC §6). */}
         <span className="editor-side">
-          <select
-            className="editor-side-kind"
-            aria-label={sideKindStem}
-            title={`${sideKindStem} — The entered size applies to the image's longest side (Short side: its shortest)`}
-            disabled={busy}
-            value={freeSide}
-            onChange={(e) => controller.setFreeSide(e.currentTarget.value as ResizeSide)}
-          >
-            <option value="longest">Long</option>
-            <option value="shortest">Short</option>
-          </select>
+          <Tip text={`${sideKindStem} — The entered size applies to the image's longest side (Short side: its shortest)`}>
+            <select
+              className="editor-side-kind"
+              aria-label={sideKindStem}
+              disabled={busy}
+              value={freeSide}
+              onChange={(e) => controller.setFreeSide(e.currentTarget.value as ResizeSide)}
+            >
+              <option value="longest">Long</option>
+              <option value="shortest">Short</option>
+            </select>
+          </Tip>
           {" side"}
-          <input
-            ref={sideInput}
-            className="editor-side-input"
-            type="number"
-            min="1"
-            max={String(IMPORT_MAX_SIDE)}
-            step="1"
-            placeholder="px"
-            aria-label={sideName}
-            title={`${sideName} — The entered size in pixels (1–${IMPORT_MAX_SIDE})`}
-            disabled={busy}
-            defaultValue={typedSide}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") controller.freeResize(enteredNow());
-            }}
-            onInput={(e) => {
-              // Re-render so the Resize blocker follows the typed value.
-              typedSide = e.currentTarget.value;
-              setTyping((n) => n + 1);
-            }}
-          />
+          <Tip text={`${sideName} — The entered size in pixels (1–${IMPORT_MAX_SIDE})`}>
+            <input
+              ref={sideInput}
+              className="editor-side-input"
+              type="number"
+              min="1"
+              max={String(IMPORT_MAX_SIDE)}
+              step="1"
+              placeholder="px"
+              aria-label={sideName}
+              disabled={busy}
+              defaultValue={typedSide}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") controller.freeResize(enteredNow());
+              }}
+              onInput={(e) => {
+                // Re-render so the Resize blocker follows the typed value.
+                typedSide = e.currentTarget.value;
+                setTyping((n) => n + 1);
+              }}
+            />
+          </Tip>
           {" px"}
         </span>
-        <button className="secondary" disabled={resize.disabled} title={resize.title} onClick={() => controller.freeResize(enteredNow())}>
-          Resize
-        </button>
+        <Tip text={resize.title}>
+          <button className="secondary" disabled={resize.disabled} onClick={() => controller.freeResize(enteredNow())}>
+            Resize
+          </button>
+        </Tip>
       </span>
       <Rule />
       <span className="editor-tool-group" role="group" aria-label="Crop">
-        <button
-          className="secondary"
-          aria-pressed={controller.showBox}
-          title="Guide — Show or hide the crop guide"
-          onClick={() => controller.toggleBox()}
-        >
-          Guide
-        </button>
+        <Tip text="Guide — Show or hide the crop guide">
+          <button className="secondary" aria-pressed={controller.showBox} onClick={() => controller.toggleBox()}>
+            Guide
+          </button>
+        </Tip>
         {/* Labelled with the actual box size: it is capped at the canvas. */}
-        <button
-          className="secondary"
-          disabled={busy || cropReason !== null}
-          title={blockedTitle(cropName, cropReason, cropBoxTitle)}
-          onClick={() => void controller.run(() => controller.cropToBox())}
-        >
-          {cropName}
-        </button>
+        <Tip text={blockedTitle(cropName, cropReason, cropBoxTitle)}>
+          <button
+            className="secondary"
+            disabled={busy || cropReason !== null}
+            onClick={() => void controller.run(() => controller.cropToBox())}
+          >
+            {cropName}
+          </button>
+        </Tip>
       </span>
       <span className="editor-spacer" />
       <Rule />
       <span className="editor-session-actions" role="group" aria-label="Session actions">
-        <button
-          className="primary"
-          disabled={busy || saveReason !== null}
-          // While the model downloads (the one long busy wait), the disabled Save says the
-          // download's progress instead of its idle title (SPEC §2); the note comes first.
-          title={blockedTitle(saveStem, controller.downloadNote ?? saveReason, saveTitle())}
-          onClick={() => void controller.run(() => controller.saveSession())}
-        >
-          Save…
-        </button>
+        {/* While the model downloads (the one long busy wait), the disabled Save says the
+            download's progress instead of its idle title (SPEC §2); the note comes first. */}
+        <Tip text={blockedTitle(saveStem, controller.downloadNote ?? saveReason, saveTitle())}>
+          <button
+            className="primary"
+            disabled={busy || saveReason !== null}
+            onClick={() => void controller.run(() => controller.saveSession())}
+          >
+            Save…
+          </button>
+        </Tip>
         {/* Close ends the session, so it carries the app's danger treatment (SPEC §6). */}
-        <button
-          className="danger"
-          disabled={busy}
-          title="Close — End the editing session; asks first while there are unsaved changes"
-          onClick={() => void controller.run(async () => void (await controller.closeSession()))}
-        >
-          Close
-        </button>
+        <Tip text="Close — End the editing session; asks first while there are unsaved changes">
+          <button
+            className="danger"
+            disabled={busy}
+            onClick={() => void controller.run(async () => void (await controller.closeSession()))}
+          >
+            Close
+          </button>
+        </Tip>
       </span>
     </div>
   );

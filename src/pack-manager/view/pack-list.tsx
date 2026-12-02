@@ -12,6 +12,7 @@
 // out of `.pm`.
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { Icon } from "../../react/Icon";
+import { Tip } from "../../components/Tip";
 import { errorMessage } from "../../ui";
 import { revealPack, type PackListEntry } from "../api";
 import { noPackMatchText, packCountText, thumbnailFormat } from "../model/messages";
@@ -165,69 +166,72 @@ function PackRow({
         if (rowClickOpens({ onControl, endsDrag: rowClickSuppressed() })) onOpen(pack.id);
       }}
     >
-      <span
-        className="pm-grip"
-        title="Drag to reorder"
-        // Pointer-only (no keyboard route), and no drag while the search filters:
-        // a hidden row makes the drop position ambiguous.
-        onPointerDown={(e) => {
-          if (!reorderAllowed(store.search)) return;
-          startRowDrag(e.nativeEvent, itemRef.current!, pack.id, host.current);
-        }}
-      >
-        <Icon name="grip" />
-      </span>
+      <Tip text="Drag to reorder">
+        <span
+          className="pm-grip"
+          // Pointer-only (no keyboard route), and no drag while the search filters:
+          // a hidden row makes the drop position ambiguous.
+          onPointerDown={(e) => {
+            if (!reorderAllowed(store.search)) return;
+            startRowDrag(e.nativeEvent, itemRef.current!, pack.id, host.current);
+          }}
+        >
+          <Icon name="grip" />
+        </span>
+      </Tip>
       {/* The thumbnail cell: its own thumbnail, the first sticker standing in, the Missing art, or nothing. */}
-      <div className={choice.kind === "first" ? "pm-row-thumb fallback" : "pm-row-thumb"} title={choice.title}>
-        {choice.kind === "own" && (
-          <PreviewImage promise={cache.thumbnailOf(pack.id, thumbnailFormat(pack.thumbnail))} alt="" className="pm-row-img" />
-        )}
-        {choice.kind === "first" && (
-          <PreviewImage promise={cache.sticker(choice.stickerId, pack.firstSticker?.format ?? "png")} alt="" className="pm-row-img" />
-        )}
-        {choice.kind === "missing" && <div className="pm-missing-art">Missing</div>}
-        {choice.kind === "none" && <div className="pm-thumb-empty">None</div>}
-      </div>
-      <button
-        className="pm-pack-open"
-        type="button"
-        title={`Open this pack — ${pack.title} (${pack.shortName})`}
-        onClick={() => onOpen(pack.id)}
-      >
-        <span className="pm-pack-title">{pack.title}</span>
-        <span className="muted pm-mono">{pack.shortName}</span>
-      </button>
+      <Tip text={choice.title}>
+        <div className={choice.kind === "first" ? "pm-row-thumb fallback" : "pm-row-thumb"}>
+          {choice.kind === "own" && (
+            <PreviewImage promise={cache.thumbnailOf(pack.id, thumbnailFormat(pack.thumbnail))} alt="" className="pm-row-img" />
+          )}
+          {choice.kind === "first" && (
+            <PreviewImage promise={cache.sticker(choice.stickerId, pack.firstSticker?.format ?? "png")} alt="" className="pm-row-img" />
+          )}
+          {choice.kind === "missing" && <div className="pm-missing-art">Missing</div>}
+          {choice.kind === "none" && <div className="pm-thumb-empty">None</div>}
+        </div>
+      </Tip>
+      <Tip text={`Open this pack — ${pack.title} (${pack.shortName})`}>
+        <button className="pm-pack-open" type="button" onClick={() => onOpen(pack.id)}>
+          <span className="pm-pack-title">{pack.title}</span>
+          <span className="muted pm-mono">{pack.shortName}</span>
+        </button>
+      </Tip>
       {/* The status badge: the pack's issues or Ready to upload; a failed check reads as its own issue. */}
       <span className="pm-status-cell">
         {pack.checkError !== null ? (
-          <span className="pm-badge pm-badge-issue" title={pack.checkError}>
-            Check failed
-          </span>
+          <Tip text={pack.checkError}>
+            <span className="pm-badge pm-badge-issue">Check failed</span>
+          </Tip>
         ) : (
           badge !== null && (
-            <span className={`pm-badge pm-badge-${badge.tone}`} title={badge.title}>
-              {badge.label}
-            </span>
+            <Tip text={badge.title}>
+              <span className={`pm-badge pm-badge-${badge.tone}`}>{badge.label}</span>
+            </Tip>
           )
         )}
       </span>
       <StatusBadge status={pack.status} />
-      <button
-        className="secondary"
-        type="button"
-        title={folderLabel}
-        aria-label={folderLabel}
-        onClick={() => {
-          store.clearMessage();
-          revealPack(pack.id).catch((err) => store.showError(errorMessage(err)));
-        }}
-      >
-        {"Open in explorer"}
-        <Icon name="external" />
-      </button>
-      <button className="secondary" type="button" title="Delete this pack" onClick={() => void store.deletePack(pack)}>
-        Delete
-      </button>
+      <Tip text={folderLabel}>
+        <button
+          className="secondary"
+          type="button"
+          aria-label={folderLabel}
+          onClick={() => {
+            store.clearMessage();
+            revealPack(pack.id).catch((err) => store.showError(errorMessage(err)));
+          }}
+        >
+          {"Open in explorer"}
+          <Icon name="external" />
+        </button>
+      </Tip>
+      <Tip text="Delete this pack">
+        <button className="secondary" type="button" onClick={() => void store.deletePack(pack)}>
+          Delete
+        </button>
+      </Tip>
     </li>
   );
 }

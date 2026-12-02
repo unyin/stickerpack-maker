@@ -57,5 +57,5 @@ Classification for automation: FULL = automate fully; PART = automate the in-pag
 41. [PART] Save as WEBP once: the next save dialog starts on WEBP.
 
 ## Closing runs
-42. [PART] Text-heavy session: open image, add text, type, pick a font in the combobox, change colour via eyedropper, move the text layer, undo through each step, save. Script it and assert each step; "feels exactly as before" = owner.
+42. [PART] Text-heavy session: open image, add text, type, pick a font in the Picker, change colour via eyedropper, move the text layer, undo through each step, save. Script it and assert each step; "feels exactly as before" = owner.
 43. [FULL] Fast Refresh: in a running dev session with an Editor session open, edit a .tsx under src/views/editor/ (change a label): it hot-swaps without losing the session.

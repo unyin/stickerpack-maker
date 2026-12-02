@@ -405,7 +405,7 @@ body.pm-row-dragging * {
   padding-right: 12px;
 }
 
-/* A label that keeps the width of the longer of two (dialogs.ts reservedLabel):
+/* A label that keeps the width of the longer of two (dialogs.tsx ReservedLabel):
    the other label sits in the same grid cell, invisible, so the Draft/Live badge
    ("Draft"/"Live") and the status button ("Go Live"/"Revert to Draft") keep one
    width and Upload… beside them never moves when the status toggles (owner,
@@ -968,7 +968,7 @@ body.pm-row-dragging * {
   padding: 7px 12px;
 }
 
-/* ---- Dialog contents (the dialog frame is src/dialog.css) ---- */
+/* ---- Dialog contents (the dialog frame is src/react/app-dialog.tsx) ---- */
 
 .pm-fields {
   display: flex;
@@ -1037,35 +1037,19 @@ body.pm-row-dragging * {
   font-size: 16px;
 }
 
-/* The pack picker (Save and Send to pack): the shared combobox (src/combobox.css)
-   with New pack… beside it; each option shows Title, Short Name, count and badge. */
+/* The pack picker (Save and Send to pack): the app's Command picker
+   (src/components/picker.tsx, PackPickerField) with New pack… beside it; each
+   option shows Title, Short Name, count and badge. */
 .pack-combo-row {
   display: flex;
   gap: 8px;
   align-items: center;
 }
 
-.pack-combo {
+/* The row's own table of four: the field takes the rest, the button its label. */
+.pack-combo-row > div[data-picker="pack"] {
   flex: 1;
   min-width: 0;
-}
-
-.pack-combo-input {
-  width: 100%;
-}
-
-.pack-combo-list {
-  width: 100%;
-  max-width: none;
-  max-height: 240px;
-}
-
-.pack-combo-list li.pack-combo-option {
-  display: grid;
-  grid-template-columns: 1fr auto auto auto;
-  gap: 10px;
-  align-items: center;
-  padding: 6px 10px;
 }
 
 .pm-target-title {
@@ -1098,7 +1082,7 @@ body.pm-row-dragging * {
   margin: 0;
 }
 
-/* ---- Upload list dialog (SPM-21; frame: src/dialog.css) ---- */
+/* ---- Upload list dialog (SPM-21; frame: src/react/app-dialog.tsx) ---- */
 
 /* The frame's body scrolls as a whole; here only the list scrolls, so the
    notes above it and Close below stay in view. Preferred width --ul-w is set
@@ -1111,7 +1095,7 @@ body.pm-row-dragging * {
   box-sizing: border-box;
 }
 
-.app-dialog.ul-dialog[open] {
+.app-dialog.ul-dialog {
   display: flex;
   flex-direction: column;
 }

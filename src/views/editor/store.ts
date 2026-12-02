@@ -3,7 +3,7 @@
 // #4): the version number is the snapshot, and the controller's fields are
 // read directly when the component renders. It also holds the number fields'
 // commit helpers (useNativeChange, enteredOf).
-import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { editorController as controller } from "../../editor/app/editor-controller";
 
 // Bound once at module level: useSyncExternalStore needs a stable subscribe.
@@ -33,14 +33,27 @@ export function enteredOf(text: string): number {
 /**
  * A number or colour field's commit is the native `change` event (Enter or
  * leaving the field), which React's `onChange` is not (that fires on every
- * keystroke): the listener is attached to the element itself, once.
+ * keystroke): the listener is attached to the element itself, and moved to
+ * the new element whenever the one behind the ref changes (a remount).
  */
 export function useNativeChange(ref: RefObject<HTMLInputElement | null>, handler: (input: HTMLInputElement) => void): void {
+  const latest = useRef(handler);
+  latest.current = handler;
+  const attached = useRef<{ input: HTMLInputElement; detach: () => void } | null>(null);
+  // No dependency list: the ref is checked after every render, but the
+  // listener is only re-attached when the element differs from the last one.
   useLayoutEffect(() => {
-    const input = ref.current!;
-    const listener = (): void => handler(input);
+    const input = ref.current;
+    if (attached.current?.input === input) return;
+    attached.current?.detach();
+    attached.current = null;
+    if (input === null) return;
+    const listener = (): void => latest.current(input);
     input.addEventListener("change", listener);
-    return () => input.removeEventListener("change", listener);
-    // handlers only read the controller (and refs), so the first closure is the only one needed
+    attached.current = { input, detach: () => input.removeEventListener("change", listener) };
+  });
+  useLayoutEffect(() => () => {
+    attached.current?.detach();
+    attached.current = null;
   }, []);
 }

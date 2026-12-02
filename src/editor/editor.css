@@ -288,19 +288,6 @@
   padding: 4px 6px;
 }
 
-/* The font picker fills its section instead of overflowing; its open list
-   may be wider than the field (a dropdown may overlay the canvas, and long
-   font names stay readable). */
-.view.editor .editor-tools .font-picker-input {
-  width: 100%;
-  min-width: 0;
-}
-
-.view.editor .editor-tools .font-picker-list {
-  width: 300px;
-  max-width: none;
-}
-
 /* A slider row in the panel: the name owns its own line above the slider,
    value field and unit (the app's one-line row would not fit 192px). */
 .editor-slider {
@@ -730,20 +717,6 @@
   overflow: hidden;
   resize: none;
   min-width: 1ch;
-}
-
-/* The font picker (src/editor/view/font-picker.ts), on the shared combobox
-   (src/combobox.css): the field shows the current font in its own face; the
-   list below shows every font in its own. */
-.font-picker-input {
-  width: 170px;
-}
-
-.font-picker-list li {
-  font-size: 18px;
-  /* Long lists: off-screen fonts are not laid out (nor loaded) until scrolled to. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 33px;
 }
 
 .editor-color-input {

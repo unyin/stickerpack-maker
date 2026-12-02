@@ -9,6 +9,7 @@
 // a re-render never clobbers half-typed input.
 import { useLayoutEffect, useRef } from "react";
 import { editorController as controller } from "../../editor/app/editor-controller";
+import { Tip } from "../../components/Tip";
 import { blockedTitle } from "./titles";
 
 const EMOJI_STEM = "Emoji String";
@@ -39,28 +40,31 @@ export function EmojiPanel() {
       <label className="editor-emoji-label" htmlFor="editor-emoji-input">
         {EMOJI_STEM}
       </label>
-      <textarea
-        ref={input}
-        className="editor-emoji-input"
-        id="editor-emoji-input"
-        rows={5}
-        spellCheck={false}
-        aria-label={EMOJI_STEM}
-        disabled={busy || emoji === null || block !== null}
-        title={blockedTitle(
+      <Tip
+        text={blockedTitle(
           EMOJI_STEM,
           block?.message || null,
           `${EMOJI_STEM} — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed`,
         )}
-        onKeyDown={(e) => {
-          // Enter commits and gives up focus, so the editor's shortcuts work at
-          // once (the house rule); a textarea must never take a newline here.
-          if (e.key !== "Enter" || e.shiftKey) return;
-          e.preventDefault();
-          e.currentTarget.blur(); // the blur handler commits
-        }}
-        onBlur={(e) => void controller.commitEmoji(e.currentTarget.value)}
-      />
+      >
+        <textarea
+          ref={input}
+          className="editor-emoji-input"
+          id="editor-emoji-input"
+          rows={5}
+          spellCheck={false}
+          aria-label={EMOJI_STEM}
+          disabled={busy || emoji === null || block !== null}
+          onKeyDown={(e) => {
+            // Enter commits and gives up focus, so the editor's shortcuts work at
+            // once (the house rule); a textarea must never take a newline here.
+            if (e.key !== "Enter" || e.shiftKey) return;
+            e.preventDefault();
+            e.currentTarget.blur(); // the blur handler commits
+          }}
+          onBlur={(e) => void controller.commitEmoji(e.currentTarget.value)}
+        />
+      </Tip>
       <p className="editor-hint muted">
         1–20 emoji — a warning shows past 20; empty is allowed. The box holds five rows and never resizes.
       </p>

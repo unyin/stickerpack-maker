@@ -15,6 +15,7 @@ import { showStickerLink } from "../src/editor/save";
 import { SessionEmoji } from "../src/editor/model/emoji";
 import { EditorSession } from "../src/editor/model/session";
 import { originNow } from "../src/editor/view/save-dialog";
+import { stripTooltipIds } from "./strip-tooltip-ids";
 
 // The Tauri webview binding is not loadable outside the app (its effect never runs here).
 // It counts live drag-drop registrations: a registration is live until its unlisten runs.
@@ -44,9 +45,9 @@ const { EditorApp } = await import("../src/views/editor/EditorApp");
 const RIGHT_PANEL =
   '<aside class="editor-layers" aria-label="Layers, actions and emoji" hidden="">' +
   '<div class="editor-tabrow" role="tablist" aria-label="Layers, actions and emoji">' +
-  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-layers" aria-selected="true" aria-controls="editor-layer-panel-layers" title="Layers — The layer stack, base at the bottom; click a row to select a layer (Ctrl-click toggles)">Layers</button>' +
-  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-actions" aria-selected="false" aria-controls="editor-layer-panel-actions" title="Actions — Every undoable action this session, oldest first (read-only for now)">Actions</button>' +
-  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-emoji" aria-selected="false" aria-controls="editor-layer-panel-emoji" title="Emoji — The sticker&#x27;s Emoji String; 1–20 emoji, empty allowed">Emoji</button>' +
+  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-layers" aria-selected="true" aria-controls="editor-layer-panel-layers" data-base-ui-tooltip-trigger="" data-tooltip="Layers — The layer stack, base at the bottom; click a row to select a layer (Ctrl-click toggles)">Layers</button>' +
+  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-actions" aria-selected="false" aria-controls="editor-layer-panel-actions" data-base-ui-tooltip-trigger="" data-tooltip="Actions — Every undoable action this session, oldest first (read-only for now)">Actions</button>' +
+  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-emoji" aria-selected="false" aria-controls="editor-layer-panel-emoji" data-base-ui-tooltip-trigger="" data-tooltip="Emoji — The sticker&#x27;s Emoji String; 1–20 emoji, empty allowed">Emoji</button>' +
   "</div>" +
   '<div class="editor-tools-body">' +
   '<section class="editor-tabpanel" role="tabpanel" id="editor-layer-panel-layers" aria-labelledby="editor-layer-tab-layers">' +
@@ -58,7 +59,7 @@ const RIGHT_PANEL =
   '<p class="editor-note muted">Read-only for now: jumping to an earlier step is planned.</p></section>' +
   '<section class="editor-tabpanel" role="tabpanel" id="editor-layer-panel-emoji" aria-labelledby="editor-layer-tab-emoji" hidden="">' +
   '<label class="editor-emoji-label" for="editor-emoji-input">Emoji String</label>' +
-  '<textarea class="editor-emoji-input" id="editor-emoji-input" rows="5" spellCheck="false" aria-label="Emoji String" disabled="" title="Emoji String — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed"></textarea>' +
+  '<textarea class="editor-emoji-input" id="editor-emoji-input" rows="5" spellCheck="false" aria-label="Emoji String" disabled="" title="Emoji String — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed" data-tooltip="Emoji String — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed"></textarea>' +
   '<p class="editor-hint muted">1–20 emoji — a warning shows past 20; empty is allowed. The box holds five rows and never resizes.</p></section>' +
   "</div></aside>";
 
@@ -69,14 +70,15 @@ beforeEach(() => {
 });
 
 test("renders today's DOM order: toolbar, message, empty state, workspace(tools, canvas, right panel), status strip", () => {
-  const html = renderToStaticMarkup(<EditorApp />);
+  // Disabled controls carry the inert tooltip trigger's id/marker (stable tree); the order is what is asserted.
+  const html = stripTooltipIds(renderToStaticMarkup(<EditorApp />));
   // The toolbar, tools panel and status strip are React's own markup now (S09); the right panel's markup is RightPanel's (S10).
   const landmarks = [
     '<section class="view editor"><div class="editor-toolbar" hidden="">',
     '<p class="message editor-message" role="alert"></p>',
     '<div class="editor-empty">',
     '<div class="editor-workspace" hidden=""><aside class="editor-tools" aria-label="Tools" hidden="">',
-    `</aside>${""}<div class="editor-canvas"></div>${RIGHT_PANEL}</div>`,
+    `</aside>${""}<div class="editor-canvas"></div>${stripTooltipIds(RIGHT_PANEL)}</div>`,
     '<div class="editor-status" hidden="">',
   ];
   let at = 0;
@@ -106,8 +108,11 @@ test("the message row renders the controller's text, tone and links (a SavedLink
   editorController.message = { text: "Saved. ", tone: "note", links: [link, " tail"] };
   const html = renderToStaticMarkup(<EditorApp />);
   const { text, label } = showStickerLink(sticker, "Cats");
-  const button = `<button type="button" class="editor-link" aria-label="${label}" title="${label}">${text}</button>`;
-  expect(html).toContain(`<p class="message editor-message is-note" role="alert">Saved. ${button} tail</p>`);
+  // The link is a Tip: its text rides data-tooltip (the styled tooltip), not a title.
+  const button = new RegExp(
+    `<button type="button" class="editor-link" aria-label="${label}"[^>]*data-tooltip="${label}">${text}</button>`,
+  );
+  expect(html).toMatch(new RegExp(`<p class="message editor-message is-note" role="alert">Saved\. ${button.source} tail</p>`));
 });
 
 test("a view mounted after a Library re-point shows the disabled Emoji box and the other-Library Replace refusal at once", async () => {

@@ -14,12 +14,12 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { bridgeDialog } from "../../react/bridge";
+import { Tip } from "../../components/Tip";
 import { Icon } from "../../react/Icon";
 import { editorCanImport, IMPORT_EXTENSIONS } from "../../shared/import-extensions";
 import { stickerOrigin, type StickerOrigin } from "../../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../../shared/thumbnail-origin";
-import { dialogOpen, openDialog } from "../../dialog";
+import { dialogOpen, openDialog } from "../../react/app-dialog";
 import { errorMessage } from "../../ui";
 import { takeChangedStickers, takeChangedThumbnails } from "../model/changed-files";
 import { emojiCountWarning, emojiWarning } from "../model/emoji";
@@ -443,16 +443,22 @@ export class PackViewStore {
   /** The files an import rejected, each with its reason, in the shared dialog (SPEC §5). */
   showRejected(): void {
     const files = this.rejected;
-    const dlg = openDialog("Not added", [], [{ label: "Close", value: "close", variant: "primary" }], "close", { defaultChoice: "close" });
-    bridgeDialog(
-      dlg,
-      <RejectedList
-        files={files}
-        onOpenInEditor={(path) => {
-          dlg.close("close");
-          this.host.openInEditor(path);
-        }}
-      />,
+    openDialog(
+      "Not added",
+      (dlg) => (
+        <RejectedList
+          files={files}
+          onOpenInEditor={(path) => {
+            // The Editor opens once the dialog is gone: close() settles on a
+            // microtask (the press finishes bubbling with the guard on).
+            void dlg.result.then(() => this.host.openInEditor(path));
+            dlg.close("close");
+          }}
+        />
+      ),
+      [{ label: "Close", value: "close", variant: "primary" }],
+      "close",
+      { defaultChoice: "close" },
     );
   }
 
@@ -796,135 +802,135 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
           <span className="pm-field-head">
             <span className="field-label">Short Name</span>
             {/* Beside the "Short Name" label, so showing it never changes the header's height (owner, 2026-11-22). */}
-            <span className="muted pm-lock-note" title={live ? SHORT_NAME_LOCKED : ""}>
-              {live ? "🔒 Locked" : ""}
-            </span>
+            <Tip text={live ? SHORT_NAME_LOCKED : ""}>
+              <span className="muted pm-lock-note">{live ? "🔒 Locked" : ""}</span>
+            </Tip>
           </span>
-          <input
-            ref={shortRef}
-            className="pm-input pm-mono"
-            type="text"
-            spellCheck={false}
-            aria-label="Short Name"
-            disabled={live || store.busy}
-            title={live ? SHORT_NAME_LOCKED : "Editable while Draft; renames the pack folder"}
-            onInput={(e) => store.typeShortName(e.currentTarget)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-            }}
-          />
+          <Tip text={live ? SHORT_NAME_LOCKED : "Editable while Draft; renames the pack folder"}>
+            <input
+              ref={shortRef}
+              className="pm-input pm-mono"
+              type="text"
+              spellCheck={false}
+              aria-label="Short Name"
+              disabled={live || store.busy}
+              onInput={(e) => store.typeShortName(e.currentTarget)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
+            />
+          </Tip>
         </label>
         <div className="pm-header-status">
           <span>
             <StatusBadge status={pack.status} reserve />
           </span>
           {/* Labels match the dialogs they open ("Go Live?" / "Revert to Draft?"); each reserves the other's width. */}
-          <button
-            className="secondary pm-header-btn"
-            type="button"
-            disabled={store.busy}
-            title={
+          <Tip
+            text={
               live
                 ? "The pack does not exist on Telegram (unlocks the Short Name)"
                 : "The pack now exists on Telegram (locks the Short Name)"
             }
-            onClick={() => store.toggleStatus()}
           >
-            <ReservedLabel shown={live ? "Revert to Draft" : "Go Live"} other={live ? "Go Live" : "Revert to Draft"} />
-          </button>
-          <button
-            className={ready ? "secondary pm-header-btn tone-success" : "secondary pm-header-btn"}
-            type="button"
-            disabled={uploadDisabled}
-            title={uploadBlocker ?? (ready ? UPLOAD_READY_TITLE : UPLOAD_LIST_TITLE)}
-            onClick={() => store.openUpload()}
-          >
-            Upload…
-          </button>
+            <button
+              className="secondary pm-header-btn"
+              type="button"
+              disabled={store.busy}
+              onClick={() => store.toggleStatus()}
+            >
+              <ReservedLabel shown={live ? "Revert to Draft" : "Go Live"} other={live ? "Go Live" : "Revert to Draft"} />
+            </button>
+          </Tip>
+          <Tip text={uploadBlocker ?? (ready ? UPLOAD_READY_TITLE : UPLOAD_LIST_TITLE)}>
+            <button
+              className={ready ? "secondary pm-header-btn tone-success" : "secondary pm-header-btn"}
+              type="button"
+              disabled={uploadDisabled}
+              onClick={() => store.openUpload()}
+            >
+              Upload…
+            </button>
+          </Tip>
         </div>
       </div>
       {/* Reorder last: its label changes ("Done reordering"), so nothing may come after it (owner, 2026-11-22). */}
       <div className="pm-toolbar" role="toolbar">
-        <button
-          className="secondary"
-          type="button"
-          title="Check the pack folder for files changed outside the app"
-          disabled={store.busy}
-          onClick={() => store.refresh()}
-        >
-          <Icon name="refresh" />
-          Refresh
-        </button>
-        <button
-          className="secondary"
-          type="button"
-          title="Add sticker files at the end of the pack (or drop them onto the pack)"
-          disabled={store.busy}
-          onClick={() => store.addImages()}
-        >
-          Add images…
-        </button>
-        <span className={countWarning === null ? "muted pm-sticker-count" : "muted pm-sticker-count warn"} title={countWarning ?? ""}>
-          <span className="pm-count-text">{stickerCountText(view.stickers.length)}</span>
-          <Icon name="warning" />
-          <span className="sr-only">{countWarning === null ? "" : `. ${countWarning}`}</span>
-        </span>
-        <button
-          className="secondary"
-          type="button"
-          title="Open this pack's folder in Explorer"
-          disabled={store.busy}
-          onClick={() => store.revealFolder()}
-        >
-          Open in explorer
-          <Icon name="external" />
-        </button>
-        <button
-          className="secondary pm-toggle"
-          type="button"
-          aria-pressed={reorder}
-          disabled={view.stickers.length < 2 && !reorder}
-          title={
+        <Tip text="Check the pack folder for files changed outside the app">
+          <button className="secondary" type="button" disabled={store.busy} onClick={() => store.refresh()}>
+            <Icon name="refresh" />
+            Refresh
+          </button>
+        </Tip>
+        <Tip text="Add sticker files at the end of the pack (or drop them onto the pack)">
+          <button className="secondary" type="button" disabled={store.busy} onClick={() => store.addImages()}>
+            Add images…
+          </button>
+        </Tip>
+        <Tip text={countWarning ?? ""}>
+          <span className={countWarning === null ? "muted pm-sticker-count" : "muted pm-sticker-count warn"}>
+            <span className="pm-count-text">{stickerCountText(view.stickers.length)}</span>
+            <Icon name="warning" />
+            <span className="sr-only">{countWarning === null ? "" : `. ${countWarning}`}</span>
+          </span>
+        </Tip>
+        <Tip text="Open this pack's folder in Explorer">
+          <button className="secondary" type="button" disabled={store.busy} onClick={() => store.revealFolder()}>
+            Open in explorer
+            <Icon name="external" />
+          </button>
+        </Tip>
+        <Tip
+          text={
             view.stickers.length < 2 && !reorder
               ? "Reordering needs at least two stickers"
               : "Drag stickers into a new order (Esc to finish)"
           }
-          onClick={() => store.toggleReorder()}
         >
-          {reorder ? "Done reordering" : "Reorder"}
-        </button>
+          <button
+            className="secondary pm-toggle"
+            type="button"
+            aria-pressed={reorder}
+            disabled={view.stickers.length < 2 && !reorder}
+            onClick={() => store.toggleReorder()}
+          >
+            {reorder ? "Done reordering" : "Reorder"}
+          </button>
+        </Tip>
       </div>
       {/* The reserved notification area (pack-manager.css .pm-notices): the message line and ONE info notice, above the grid. */}
       <div className="pm-notices">
         {/* Single-line with an ellipsis, so the full text is the tooltip. */}
-        <p className="message" role="alert" title={store.message}>
-          {store.message}
-        </p>
+        <Tip text={store.message}>
+          <p className="message" role="alert">
+            {store.message}
+          </p>
+        </Tip>
         <div className="pm-banners">
           {store.notice !== "" && (
             <div className="pm-banner pm-banner-info">
-              <button
-                className="pm-banner-close"
-                type="button"
-                title="Dismiss"
-                aria-label="Dismiss this message"
-                onClick={() => store.dismissNotice()}
-              >
-                <Icon name="close" />
-              </button>
+              <Tip text="Dismiss">
+                <button
+                  className="pm-banner-close"
+                  type="button"
+                  aria-label="Dismiss this message"
+                  onClick={() => store.dismissNotice()}
+                >
+                  <Icon name="close" />
+                </button>
+              </Tip>
               <div className="pm-banner-main">
-                <span className="pm-banner-body" role="status" title={store.notice}>
-                  {store.notice}
-                </span>
+                <Tip text={store.notice}>
+                  <span className="pm-banner-body" role="status">
+                    {store.notice}
+                  </span>
+                </Tip>
                 {store.rejected.length > 0 && (
-                  <button
-                    className="pm-link"
-                    type="button"
-                    title="Show… — List the files that were not added, with the reasons"
-                    onClick={() => store.showRejected()}
-                  >
-                    Show…
-                  </button>
+                  <Tip text="Show… — List the files that were not added, with the reasons">
+                    <button className="pm-link" type="button" onClick={() => store.showRejected()}>
+                      Show…
+                    </button>
+                  </Tip>
                 )}
               </div>
               <button className="pm-link" type="button" onClick={() => store.dismissNotice()}>
@@ -1007,13 +1013,13 @@ function StickerTile({
       )}
       <span className="pm-flags">
         {sticker.missing ? (
-          <span className="pm-flag pm-flag-missing" title="The file is not in the pack folder">
-            ⚠ Missing
-          </span>
+          <Tip text="The file is not in the pack folder">
+            <span className="pm-flag pm-flag-missing">⚠ Missing</span>
+          </Tip>
         ) : sticker.emojiWarning ? (
-          <span className="pm-flag pm-flag-emoji" title={emojiWarning(sticker.emojiString) ?? ""}>
-            {sticker.emojiString === "" ? "No emoji" : "Emoji"}
-          </span>
+          <Tip text={emojiWarning(sticker.emojiString) ?? ""}>
+            <span className="pm-flag pm-flag-emoji">{sticker.emojiString === "" ? "No emoji" : "Emoji"}</span>
+          </Tip>
         ) : null}
       </span>
     </li>

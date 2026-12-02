@@ -3,6 +3,7 @@
 // wiring, and the copy button with its feedback.
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../react/Icon";
+import { Tip } from "../../components/Tip";
 import { useMounted } from "../../react/use-mounted";
 
 const COPY_TITLE = "Copy to clipboard";
@@ -93,20 +94,21 @@ export function CopyButton({ getText, label }: { getText: () => string; label: s
   };
   return (
     <>
-      <button
-        className={flash === null ? "secondary pm-copy" : `secondary pm-copy ${flash.ok ? "tone-success" : "tone-danger"}`}
-        type="button"
-        title={flash === null ? COPY_TITLE : flash.text}
-        aria-label={label}
-        onClick={() => {
-          void navigator.clipboard.writeText(getText()).then(
-            () => show("Copied", true),
-            () => show("Copy failed", false),
-          );
-        }}
-      >
-        <Icon name={flash !== null && flash.ok ? "check" : "copy"} />
-      </button>
+      <Tip text={flash === null ? COPY_TITLE : flash.text}>
+        <button
+          className={flash === null ? "secondary pm-copy" : `secondary pm-copy ${flash.ok ? "tone-success" : "tone-danger"}`}
+          type="button"
+          aria-label={label}
+          onClick={() => {
+            void navigator.clipboard.writeText(getText()).then(
+              () => show("Copied", true),
+              () => show("Copy failed", false),
+            );
+          }}
+        >
+          <Icon name={flash !== null && flash.ok ? "check" : "copy"} />
+        </button>
+      </Tip>
       <span className="sr-only" role="status">
         {flash === null ? null : flash.text}
       </span>

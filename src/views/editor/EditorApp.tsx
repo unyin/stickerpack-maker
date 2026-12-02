@@ -13,7 +13,8 @@
 // `view.isConnected` checks are gone and nothing else about the ladder changed.
 import { useLayoutEffect, useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { dialogOpen } from "../../dialog";
+import { dialogOpen } from "../../react/app-dialog";
+import { Tip } from "../../components/Tip";
 import { IMPORT_MAX_SIDE } from "../../editor/api";
 import { editorController as controller, type SavedLink } from "../../editor/app/editor-controller";
 import { dropPlan } from "../../editor/model/drop";
@@ -49,9 +50,11 @@ function isTextTarget(target: EventTarget | null): boolean {
 function SavedNoteLink({ link }: { link: SavedLink }) {
   const { text, label } = link.kind === "sticker" ? showStickerLink(link.sticker, link.packTitle) : showThumbnailLink(link.packTitle);
   return (
-    <button type="button" className="editor-link" aria-label={label} title={label} onClick={() => void controller.followSavedLink(link)}>
-      {text}
-    </button>
+    <Tip text={label}>
+      <button type="button" className="editor-link" aria-label={label} onClick={() => void controller.followSavedLink(link)}>
+        {text}
+      </button>
+    </Tip>
   );
 }
 

@@ -8,11 +8,14 @@
 @import "tailwindcss/theme.css" layer(theme);
 /* source(none): no automatic scanning, so ordinary words in the existing app
    source (hidden, flex, border, truncate...) never emit utilities. Widen the
-   @source list below only as components are adopted. */
+   @source list below only as components are adopted: T2 widened it from
+   ./components/ui to ./components (the hand-owned Picker and Tip) and ./react
+   (the shared dialog). */
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "tw-animate-css";
-@source "./components/ui";
+@source "./components";
 @source "./lib";
+@source "./react";
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 

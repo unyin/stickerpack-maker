@@ -131,7 +131,7 @@ e2e("[#3] the crop box shows and Fit/Cover/Long side/Resize show their real stat
     });
     expect(box.visible, `${when}: crop box visible`).toBe(true);
     expect(box.w * box.h, `${when}: crop box has an area`).toBeGreaterThan(0);
-    expect(await e.page.locator('button[title^="Guide"]').getAttribute("aria-pressed")).toBe("true");
+    expect(await e.page.locator('button[data-tooltip^="Guide"]').getAttribute("aria-pressed")).toBe("true");
     for (const stem of ["Fit in 512", "Cover 512", "Long side 512", "Resize", "Crop to"]) {
       const t = await e.title(e.btn(stem));
       expect(t, `${when}: ${stem} title`).not.toContain("There is nothing to resize");
@@ -211,15 +211,15 @@ e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S other
   await e.page.keyboard.press("Control+s");
   await e.settle(200);
   expect(await e.say()).toBe(MID_STROKE);
-  expect(await e.page.locator("dialog[open]").count()).toBe(0);
+  expect(await e.page.locator("[data-slot=dialog-content]").count()).toBe(0);
   await e.page.mouse.up();
   await e.settle(200);
 
   // The Save... button refuses the same way mid-stroke? (covered by saveRefusal); here Ctrl+S now opens the dialog.
   await e.page.keyboard.press("Control+s");
-  await e.page.waitForSelector("dialog[open] h2:has-text('Save sticker')");
-  await e.page.locator("dialog[open] button:has-text('Cancel')").click();
-  await e.page.waitForSelector("dialog[open]", { state: "detached" });
+  await e.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Save sticker')");
+  await e.page.locator("[data-slot=dialog-content] button:has-text('Cancel')").click();
+  await e.page.waitForSelector("[data-slot=dialog-content]", { state: "detached" });
 
   // Paste (synthetic paste event carrying a PNG file; the real clipboard is the owner's).
   const layersBefore = (await e.layers()).length;
@@ -297,7 +297,7 @@ e2e("[#7] Esc cascade, innermost first: region, then the effect preview (selecti
   // text: an open edit takes Esc, leaving the selection and the tool alone
   await e.page.locator(".editor-layers-list li").first().click();
   await e.toolTab("Text");
-  await e.page.locator('button[title^="Add text"]').click();
+  await e.page.locator('button[data-tooltip^="Add text"]').click();
   await e.page.waitForSelector("textarea.editor-text-edit");
   await e.page.keyboard.type("hello");
   await e.page.keyboard.press("Escape");
@@ -312,7 +312,7 @@ e2e("[#7] Esc cascade, innermost first: region, then the effect preview (selecti
 e2e("[#9] typing in the text box while panning; an app-tab switch mid-typing commits the text", async (e) => {
   await e.openImage(FIX.photo);
   await e.toolTab("Text");
-  await e.page.locator('button[title^="Add text"]').click();
+  await e.page.locator('button[data-tooltip^="Add text"]').click();
   await e.page.waitForSelector("textarea.editor-text-edit");
   await e.page.keyboard.type("pan");
   // pan with the middle button while the box is open: the box stays, the text stays
