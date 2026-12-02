@@ -180,17 +180,15 @@ export function nextEffectBasis(basis: EffectBasis, doc: Doc, selection: readonl
 }
 
 /**
- * Whether an Esc press that clears the layer selection ALSO ends an
- * Outline/Glow tool (owner decision 2026-11-23, restoring CMT-243's intent,
- * which the later picking refinement CMT-250/256 had swallowed): a deselect
- * is a discard whatever layer was selected — the base image included, whose
- * empty-selection target survives nextEffectBasis's target-equality
- * shortcut. Esc with nothing selected clears nothing, so the tool and its
- * preview stay, and every other tool (Warp, Erase, Restore) keeps today's
- * Esc: the selection clears, the tool stays.
+ * Whether an Esc press ends an Outline/Glow tool (SPM-92, owner decision
+ * 2026-12-02, replacing CMT-243's "a deselect is a discard"): with an effect
+ * tool active, Esc discards ONLY the effect (back to Move) and the layer
+ * selection stays; the next Esc, with no effect left, clears the selection as
+ * usual. Every other tool (Warp, Erase, Restore) keeps today's Esc: the
+ * selection clears, the tool stays.
  */
-export function escDiscardsEffect(tool: CanvasTool, selection: readonly string[]): boolean {
-  return effectKindOf(tool) !== null && selection.length > 0;
+export function escDiscardsEffect(tool: CanvasTool): boolean {
+  return effectKindOf(tool) !== null;
 }
 
 /**

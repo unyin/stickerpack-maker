@@ -271,7 +271,7 @@ e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S other
   expect((await e.actions()).at(-1)).toMatch(/Cut/);
 });
 
-e2e("[#7] Esc cascade, innermost first: region, then the effect preview, then the layer selection; an open text edit takes Esc alone", async (e) => {
+e2e("[#7] Esc cascade, innermost first: region, then the effect preview (selection kept), then the layer selection; an open text edit takes Esc alone", async (e) => {
   await e.openImage(FIX.photo);
   // region first, selection second
   await e.page.locator(".editor-layers-list li").first().click();
@@ -285,18 +285,19 @@ e2e("[#7] Esc cascade, innermost first: region, then the effect preview, then th
   await e.page.keyboard.press("Escape");
   expect((await e.layers())[0].selected).toBe(false);
 
-  // effect: Outline previews on the selected layer, Esc discards it and goes back to Move
+  // effect: Outline previews on the selected layer; Esc discards only the effect (SPM-92), the selection stays
   await e.page.locator(".editor-layers-list li").first().click();
   await e.toolTab("Effects");
   await e.tool("Outline").click();
   expect(await e.tool("Outline").getAttribute("aria-pressed")).toBe("true");
   await e.page.keyboard.press("Escape");
   expect(await e.tool("Outline").getAttribute("aria-pressed")).toBe("false");
-  // the code treats an Esc that would deselect as the discard: the same press drops the selection too
-  expect((await e.layers())[0].selected, "the discarding Esc is also the deselecting Esc").toBe(false);
+  expect((await e.layers())[0].selected, "the effect Esc keeps the layer selection").toBe(true);
   await e.toolTab("Select");
   expect(await e.tool("Move").getAttribute("aria-pressed")).toBe("true");
   expect((await e.actions()).length, "nothing was applied").toBe(1);
+  await e.page.keyboard.press("Escape");
+  expect((await e.layers())[0].selected, "the next Esc clears the selection").toBe(false);
 
   // text: an open edit takes Esc, leaving the selection and the tool alone
   await e.page.locator(".editor-layers-list li").first().click();

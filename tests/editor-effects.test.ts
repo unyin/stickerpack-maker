@@ -103,18 +103,13 @@ test("with no target yet (several selected), choosing one layer makes it the tar
   expect(nextEffectBasis(chosen as EffectBasis, doc, ["layer-3"])).toBe("discard");
 });
 
-test("an Esc that deselects ends an Outline/Glow tool; Esc with nothing selected does not", () => {
-  // CMT-243 restored (owner decision 2026-11-23): a deselect is a discard
-  // even when the target survives it — the base image selected, clearing the
-  // selection still targets the base — which nextEffectBasis's re-pick
-  // shortcut would otherwise swallow.
-  expect(escDiscardsEffect("outline", ["layer-1"])).toBe(true); // the base image itself
-  expect(escDiscardsEffect("glow", ["layer-2"])).toBe(true);
-  expect(escDiscardsEffect("glow", ["layer-1", "layer-2"])).toBe(true); // several selected, no target yet
-  expect(escDiscardsEffect("outline", [])).toBe(false); // nothing selected: Esc does nothing
-  expect(escDiscardsEffect("warp", ["layer-1"])).toBe(false); // Warp keeps today's Esc
-  expect(escDiscardsEffect("erase", ["layer-1"])).toBe(false);
-  expect(escDiscardsEffect("move", ["layer-1"])).toBe(false);
+test("an Esc with an Outline/Glow tool active discards the effect only (SPM-92); other tools keep their Esc", () => {
+  // Owner 2026-12-02: the discarding Esc no longer deselects; the next Esc does.
+  expect(escDiscardsEffect("outline")).toBe(true);
+  expect(escDiscardsEffect("glow")).toBe(true);
+  expect(escDiscardsEffect("warp")).toBe(false); // Warp keeps today's Esc
+  expect(escDiscardsEffect("erase")).toBe(false);
+  expect(escDiscardsEffect("move")).toBe(false); // no effect left: the Esc deselects
   // The picking rules are untouched: re-picking the target keeps the tool.
   const doc = threeLayers();
   const base = effectBasis(doc, []);
