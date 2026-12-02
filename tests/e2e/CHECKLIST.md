@@ -1,4 +1,4 @@
-# Owner Windows checklist, S08-S12 (deduplicated, 43 items)
+# Owner Windows checklist, S08-S12 (deduplicated, 45 items)
 
 Source: PR #60 (S08-S10, 22 items), #61 (S11), #62 (S12: S08 + S11 lists verbatim, text-heavy session, hot-swap).
 Classification for automation: FULL = automate fully; PART = automate the in-page part only; NO = owner only.
@@ -59,3 +59,7 @@ Classification for automation: FULL = automate fully; PART = automate the in-pag
 ## Closing runs
 42. [PART] Text-heavy session: open image, add text, type, pick a font in the Picker, change colour via eyedropper, move the text layer, undo through each step, save. Script it and assert each step; "feels exactly as before" = owner.
 43. [FULL] Fast Refresh: in a running dev session with an Editor session open, edit a .tsx under src/views/editor/ (change a label): it hot-swaps without losing the session.
+
+## Panel scrolling (SPM-95, owner rule 2026-12-02: a shrunk window may not clip a panel's contents)
+44. [FULL] Select tools panel at the 1100x600 window floor: the body spills into scroll mode; the last control (Paste) sits below the visible bottom, scrolls into view, and its click runs the real handler (the headless clipboard failure message); the top row keeps its one line and its spacer keeps slack.
+45. [FULL] Right panel: at the 1100x600 floor nothing spills (the Layers/Actions boxes give way, the scroll mode stays off); shrunk to 1100x360, the Layers action grid's bottom row and the Emoji box are clipped and scroll into view; the bottom-most control (the Emoji box) takes its click (the Layers cells are disabled in the harness — reachability is what is checked).

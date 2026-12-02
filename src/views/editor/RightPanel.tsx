@@ -13,6 +13,7 @@ import { Tip } from "../../components/Tip";
 import { ActionsPanel } from "./ActionsPanel";
 import { EmojiPanel } from "./EmojiPanel";
 import { LayersPanel } from "./LayersPanel";
+import { useToolsBodyScroll } from "./use-tools-body-scroll";
 
 const TABS: readonly { name: RightTab; label: string; title: string }[] = [
   {
@@ -36,6 +37,7 @@ const BODIES: Record<RightTab, (rightTab: RightTab) => ReactElement> = {
 
 export function RightPanel() {
   const rightTab = controller.rightTab;
+  const bodyScroll = useToolsBodyScroll(rightTab);
   // The Emoji leaf hides in Thumbnail mode (owner decision 2026-11-25); the
   // controller recomputes it before every notify (the pre-notify step).
   const emojiHidden = controller.emojiLeafHidden === true;
@@ -61,7 +63,7 @@ export function RightPanel() {
           </Tip>
         ))}
       </div>
-      <div className="editor-tools-body">
+      <div className="editor-tools-body" ref={bodyScroll}>
         {TABS.map(({ name }) => (
           <section
             key={name}

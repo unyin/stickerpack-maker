@@ -36,6 +36,7 @@ import { blockedTitle, toolTitle } from "./titles";
 import { EffectActions, EffectSettings, WarpSettings, effectTargetView } from "./EffectControls";
 import { TextControls } from "./TextControls";
 import { enteredOf, useControllerVersion, useNativeChange } from "./store";
+import { useToolsBodyScroll } from "./use-tools-body-scroll";
 
 const TABS: readonly ToolsPanelTab[] = ["select", "paint", "effects", "text"];
 const TAB_LABELS: Record<ToolsPanelTab, string> = { select: "Select", paint: "Paint", effects: "Effects", text: "Text" };
@@ -93,6 +94,7 @@ function Section({ name, title, children, ref }: { name: ToolsPanelTab; title: s
 
 export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectControls: EffectControls }) {
   useControllerVersion();
+  const bodyScroll = useToolsBodyScroll(controller.leftTab);
   const textSection = useRef<HTMLElement>(null);
   const toleranceInput = useRef<HTMLInputElement>(null);
   const brushInput = useRef<HTMLInputElement>(null);
@@ -167,7 +169,7 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
           </Tip>
         ))}
       </div>
-      <div className="editor-tools-body">
+      <div className="editor-tools-body" ref={bodyScroll}>
         {/* Select: the four selection tools, their two fields, then Cut and Paste. */}
         <Section name="select" title="Select">
           <div className="editor-tool-list">

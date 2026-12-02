@@ -13,7 +13,7 @@
    up, with the groups divided by 1px rules whose 8px margins own all the
    spacing between groups. The window cannot go narrower (tauri.conf.json's
    minWidth is 1100), so the row never needs to wrap. Its buttons are the
-   Button `compact` size — 32px tall, 4px of side padding — which is what keeps
+   Button `compact` size — 36px tall, 4.5px of side padding — which is what keeps
    the row on one line at that floor (owner, 2026-11-25; measured in SPM-56,
    SPEC §2). */
 .editor-toolbar {
@@ -56,7 +56,7 @@
 
 /* A number field beside its control: the shadcn Input's look, the row's own
    width and padding, so a four-digit entry clears the spinner and the field
-   sits inside the row's 32px height (SPM-56). */
+   sits inside the row's 36px height (SPM-56). */
 .editor-side-input {
   width: 72px;
   padding: 6px 8px;
@@ -161,16 +161,33 @@
   flex-direction: column;
   gap: 8px;
   padding: 6px;
-  /* NOT a scroll container: the font picker's open list is deliberately
-     wider than the field (a dropdown may overlay the canvas, long names stay
-     readable), and an overflow container would clip it and scroll the panel
-     sideways. Every category fits the body at the window's 600px minimum
-     height, so nothing needs to scroll here. The right panel shares this
-     body; its lists scroll inside their own boxes instead. */
+  /* A scroll container only when its contents would spill (owner rule
+     2026-12-02, SPM-95): the body stays non-clipping while everything fits,
+     because the font picker's open list is deliberately wider than the field
+     and must overlay the canvas past the 192px edge (a dropdown may overlay
+     the canvas, long names stay readable), and a permanent overflow container
+     would clip it and add a sideways scrollbar at every window size. A shrunken
+     window is the other half of the rule: nothing may be clipped and nothing
+     unreachable, so the body becomes a vertical scroll container exactly when
+     its contents would spill — the `data-scroll` attribute useToolsBodyScroll
+     keeps true in that case. The right panel shares this body; its lists
+     scroll inside their own boxes.
+     The residual trade-off, on purpose: in the shrunk scroll mode the font
+     popup is clipped at the panel edge. Its list scrolls internally, so every
+     font stays reachable, and the icon pass (EPIC-10) will compact the panels
+     so the mode becomes rarer. */
   overflow: visible;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 0 8px 8px 8px;
+}
+
+/* The shrunk-window mode above: vertical scrolling, and `overflow-x: clip` so
+   the font popup never creates a sideways scrollbar (clip rather than hidden,
+   so the box is not a horizontal scroll container either). */
+.editor-tools-body[data-scroll="1"] {
+  overflow-y: auto;
+  overflow-x: clip;
 }
 
 /* One category, as a bordered section with a mini-heading (the mockup's
@@ -667,6 +684,10 @@
   min-width: 1ch;
 }
 
+/* The native colour swatch keeps the app's own shape across the 36px raise
+   (SPM-95): 36x32 with its 6px radius, as the owner's picked sheet rendered
+   it — SPEC §2's colour-swatch exception; only shadcn's own size variants
+   were scaled. */
 .editor-color-input {
   width: 36px;
   height: 32px;
@@ -701,7 +722,7 @@
 /* A slider's typed value (owner decision 2026-11-23): the shadcn Input's look,
    narrow and tabular so the row does not jump while its value changes, with
    the unit still beside it. 24px tall on purpose: it sets the slider row's own
-   height in the 192px panel, where the component's 32px default would make
+   height in the 192px panel, where the component's 36px default would make
    every row taller than the slider it belongs to. */
 .editor-effect-value {
   width: 44px;
