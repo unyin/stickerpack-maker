@@ -3,7 +3,6 @@
 // panels are stubbed (ImperativeNode only renders their host), so what is
 // asserted is React's own half: the DOM order the stylesheet depends on, and
 // the message row, empty state and workspace rendering from controller state.
-import { stripTooltipIds } from "./strip-tooltip-ids";
 import { beforeEach, expect, mock, test } from "bun:test";
 import "./editor-embed-stubs";
 import * as React from "react";
@@ -16,6 +15,7 @@ import { showStickerLink } from "../src/editor/save";
 import { SessionEmoji } from "../src/editor/model/emoji";
 import { EditorSession } from "../src/editor/model/session";
 import { originNow } from "../src/editor/view/save-dialog";
+import { stripTooltipIds } from "./strip-tooltip-ids";
 
 // The Tauri webview binding is not loadable outside the app (its effect never runs here).
 // It counts live drag-drop registrations: a registration is live until its unlisten runs.

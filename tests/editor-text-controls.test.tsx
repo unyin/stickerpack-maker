@@ -3,13 +3,13 @@
 // text edit open and which end it (docs/SPEC.md §6). The repo has no DOM test
 // environment, so the guards run against stand-in nodes and a stand-in document
 // that records the listeners; the rules under test are the guards' own.
-import { stripTooltipIds } from "./strip-tooltip-ids";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import "./editor-embed-stubs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { editorController as controller } from "../src/editor/app/editor-controller";
 import type { EditorStage } from "../src/editor/view/stage";
 import type { TextEditOverlay } from "../src/editor/view/text-edit";
+import { stripTooltipIds } from "./strip-tooltip-ids";
 const { TextControls } = await import("../src/views/editor/TextControls");
 const { bindTextEditGuards, keepEditOnLabelClick, withinStyleCluster } = await import("../src/views/editor/text-overlay");
 
