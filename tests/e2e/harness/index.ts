@@ -2,7 +2,7 @@
 // backend) and one headless Chromium per test run, a fresh page per test.
 // Everything machine-specific is an environment variable (see README.md).
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
@@ -21,26 +21,55 @@ export const LIBS = process.env.E2E_LD_LIBRARY_PATH ?? join(HOME, ".cache/spm-e2
 let server: ChildProcess | null = null;
 let browser: Browser | null = null;
 
-function killAll(): void {
+/** The dev server's pid, so a run that died without cleaning up cannot leave a stale server behind (bun test never fires process "exit"). */
+const PID_FILE = join(REPO, "node_modules/.vite-e2e/e2e-server.pid");
+
+function killStaleServer(): void {
+  try {
+    const pid = Number(readFileSync(PID_FILE, "utf8"));
+    if (pid > 1) process.kill(pid, "SIGKILL");
+  } catch {
+    /* none, or already gone */
+  }
+  rmSync(PID_FILE, { force: true });
+}
+
+/** Stops the browser and the dev server. The test run's preload calls it after the last test; exit and signals call it too. */
+export async function stopHarness(): Promise<void> {
   server?.kill("SIGKILL");
   server = null;
-  void browser?.close().catch(() => {});
+  rmSync(PID_FILE, { force: true });
+  const b = browser;
   browser = null;
+  await b?.close().catch(() => {});
 }
-process.on("exit", killAll);
-for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { killAll(); process.exit(1); });
+process.on("exit", () => {
+  server?.kill("SIGKILL");
+});
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { void stopHarness().finally(() => process.exit(1)); });
 
 async function startServer(): Promise<void> {
   if (server) return;
+  killStaleServer();
   const child = spawn(process.execPath === "" ? "node" : "node", [join(REPO, "node_modules/vite/bin/vite.js"), "--config", "tests/e2e/vite.e2e.config.ts"], {
     cwd: REPO,
     env: { ...process.env, E2E_PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   server = child;
+  mkdirSync(join(REPO, "node_modules/.vite-e2e"), { recursive: true });
+  writeFileSync(PID_FILE, String(child.pid));
   let log = "";
-  child.stdout!.on("data", (d) => (log += d));
-  child.stderr!.on("data", (d) => (log += d));
+  const logFile = process.env.E2E_SERVER_LOG;
+  const keep = (d: Buffer) => {
+    log += d;
+    if (logFile) appendFileSync(logFile, d);
+  };
+  child.stdout!.on("data", keep);
+  child.stderr!.on("data", keep);
+  child.on("exit", (code, signal) => {
+    if (logFile) appendFileSync(logFile, `\n[harness] vite exited: code=${code} signal=${signal}\n`);
+  });
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`vite exited early:\n${log}`);

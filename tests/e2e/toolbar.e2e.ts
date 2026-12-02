@@ -210,6 +210,25 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   expect(await glow.range.inputValue()).toBe("55");
   expect(((await e.metas("editor_apply_effect")).at(-1) as any).effect.opacity).toBeCloseTo(0.55, 2);
 
+  // Warp's two sliders are the same control: type, invalid reverts, Esc reverts and blurs.
+  await e.toolTab("Paint");
+  await e.tool("Warp").click();
+  const warp = await sliderRow(e, "Warp settings", "Strength");
+  const warpBefore = await warp.range.inputValue();
+  await warp.field.click();
+  await warp.field.fill("61");
+  await warp.field.press("Enter");
+  expect(await warp.range.inputValue()).toBe("61");
+  await warp.field.click();
+  await warp.field.fill("x");
+  await warp.field.press("Enter");
+  expect(await warp.field.inputValue()).toBe("61");
+  await warp.field.click();
+  await warp.field.fill("5");
+  await warp.field.press("Escape");
+  expect(await warp.field.inputValue()).toBe("61");
+  expect(await warp.range.inputValue()).not.toBe(warpBefore);
+
   // Brush and Tolerance commit on Enter/blur (native change), not per keystroke.
   await e.toolTab("Paint");
   const brush = e.field("Brush");

@@ -13,7 +13,7 @@
     "tauri": "tauri",
     "icons": "node scripts/generate-icons.mjs",
     "licenses": "node scripts/licenses.mjs",
-    "e2e": "bun test --timeout 120000 ./tests/e2e/*.e2e.ts"
+    "e2e": "bun test --preload ./tests/e2e/harness/preload.ts --timeout 120000 ./tests/e2e/*.e2e.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

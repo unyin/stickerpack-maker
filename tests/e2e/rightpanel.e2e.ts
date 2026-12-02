@@ -187,13 +187,15 @@ e2e("[#23] Emoji box: Enter commits and hands focus back, Shift+Enter adds a lin
   const layersBefore = (await e.layers()).length;
   const actionsBefore = await e.actions();
   await e.page.keyboard.type("rwvo");
-  await e.page.keyboard.press("Delete");
-  await e.page.keyboard.press("Control+z");
+  expect(await box.inputValue(), "the letters went into the box").toContain("rwvo");
+  await e.page.keyboard.press("Home");
+  await e.page.keyboard.press("Delete"); // deletes a character of the box, not a layer
+  expect(await box.inputValue()).not.toContain("😀😎\n🎉rwvo");
+  await e.page.keyboard.press("Control+z"); // the box's own undo, not the document's
   await e.settle(150);
   expect((await e.layers()).length).toBe(layersBefore);
   expect(await e.actions()).toEqual(actionsBefore);
-  expect(await e.tool("Move").getAttribute("aria-pressed") ?? "true").toBe("true");
-  expect(await e.page.locator('.editor-tool-list button[aria-pressed="true"]').count()).toBeLessThanOrEqual(1);
+  expect(await e.tool("Move").getAttribute("aria-pressed"), "tool letters typed in the box change no tool").toBe("true");
   await e.page.keyboard.press("Escape");
   // more than 20 emoji: a warning appears, nothing blocks
   await box.fill("😀".repeat(21));

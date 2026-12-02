@@ -61,12 +61,20 @@ e2e("[#1] every tool gesture is usable and undoable: Move, Rectangle, Lasso, Wan
 
   // Paint tools.
   await e.toolTab("Paint");
+  // the layer was moved by the first drag: map a document point to the layer's own pixel
+  const layerPixel = async (docX: number, docY: number) => {
+    const t = (await e.sessionDoc()).layers[0].transform;
+    return e.pixel(0, Math.round(docX - t.x), Math.round(docY - t.y));
+  };
+  expect((await layerPixel(230, 245))[3]).toBe(255);
   await e.tool("Erase").click();
   await e.dragDoc([200, 230], [260, 260]);
   expect((await trail()).at(-1)).toBe("Erase");
+  expect((await layerPixel(230, 245))[3], "Erase made the stroke transparent").toBe(0);
   await e.tool("Restore").click();
   await e.dragDoc([200, 230], [260, 260]);
   expect((await trail()).at(-1)).toBe("Restore");
+  expect((await layerPixel(230, 245))[3], "Restore brought it back").toBe(255);
   await e.tool("Warp").click();
   await e.dragDoc([256, 256], [290, 290]);
   expect((await trail()).at(-1)).toBe("Warp");
