@@ -1,9 +1,8 @@
 // The Editor's left tools panel (S09, SPM-49): the four category tabs and the
 // Select, Paint and Effects sections, ported line by line from the el() build
-// they replace. The Text section is NOT ported (S11): its el()-built node is
-// embedded whole, and its `hidden` follows the active tab from the layout
-// effect below. EffectControls' blocks embed at their slots (that island is
-// never ported); the effect-sync lines of the old refresh() run here, after
+// they replace. The Text section is TextControls.tsx (S11, SPM-51).
+// EffectControls' blocks embed at their slots (that island is never ported);
+// the effect-sync lines of the old refresh() run here, after
 // every render, as the panel's one post-render effect.
 //
 // The panel is a tab set (SPEC §6 Layout, SPM-15 D2): browser-style leaves on
@@ -14,7 +13,7 @@
 // 2026-11-25; editor.css carries the same note). The active tab is controller
 // state (SPM-47): a tab click, setTool or opening text editing writes it, and
 // this panel only renders it, so a remount lands on the same tab.
-import { memo, useLayoutEffect, useRef, type RefObject } from "react";
+import { memo, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { cancelBackgroundDownload } from "../../editor/api";
 import { editorController as controller, type ToolsPanelTab } from "../../editor/app/editor-controller";
 import { backgroundTarget } from "../../editor/model/background";
@@ -27,8 +26,9 @@ import type { CanvasTool } from "../../editor/model/tools";
 import type { EffectControls } from "../../editor/view/effect-controls";
 import { cutBlocker } from "../../editor/view/geometry";
 import { ImperativeNode } from "../../react/ImperativeNode";
-import { useControllerVersion } from "./store";
 import { blockedTitle, toolTitle } from "./titles";
+import { TextControls } from "./TextControls";
+import { useControllerVersion, useNativeChange } from "./store";
 
 const TABS: readonly ToolsPanelTab[] = ["select", "paint", "effects", "text"];
 const TAB_LABELS: Record<ToolsPanelTab, string> = { select: "Select", paint: "Paint", effects: "Effects", text: "Text" };
@@ -50,21 +50,6 @@ const brushStem = "Brush";
 const toleranceStem = "Tolerance";
 const featherStem = "Feather";
 
-/**
- * A number field's commit is the native `change` event (Enter or leaving the
- * field), which React's `onChange` is not (that fires on every keystroke): the
- * listener is attached to the element itself, once.
- */
-function useNativeChange(ref: RefObject<HTMLInputElement | null>, handler: (input: HTMLInputElement) => void): void {
-  useLayoutEffect(() => {
-    const input = ref.current!;
-    const listener = (): void => handler(input);
-    input.addEventListener("change", listener);
-    return () => input.removeEventListener("change", listener);
-    // handlers only read the controller, so the first closure is the only one needed
-  }, []);
-}
-
 /** One canvas tool button: pressed from `tool`, disabled while busy (SPM-8: with or without a session). */
 function ToolButton({ tool, name, action, description }: { tool: CanvasTool; name: string; action: ShortcutAction; description: string }) {
   return (
@@ -81,9 +66,10 @@ function ToolButton({ tool, name, action, description }: { tool: CanvasTool; nam
 }
 
 /** One category's section: a tabpanel wired to its leaf, hidden unless it is the active tab. */
-function Section({ name, title, children }: { name: ToolsPanelTab; title: string; children: React.ReactNode }) {
+function Section({ name, title, children, ref }: { name: ToolsPanelTab; title: string; children: ReactNode; ref?: Ref<HTMLElement> }) {
   return (
     <section
+      ref={ref}
       className="editor-tool-section"
       role="tabpanel"
       id={`editor-tool-panel-${name}`}
@@ -102,15 +88,9 @@ function layerLabel(doc: Doc, id: string, selection: readonly string[]): string 
   return selection.length === 0 ? `${name} (base image)` : name;
 }
 
-export const ToolsPanel = memo(function ToolsPanel({
-  effectControls,
-  textSection,
-}: {
-  effectControls: EffectControls;
-  /** The el()-built Text section, embedded whole until S11 ports it. */
-  textSection: HTMLElement;
-}) {
+export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectControls: EffectControls }) {
   useControllerVersion();
+  const textSection = useRef<HTMLElement>(null);
   const toleranceInput = useRef<HTMLInputElement>(null);
   const brushInput = useRef<HTMLInputElement>(null);
   useNativeChange(toleranceInput, (input) => {
@@ -146,12 +126,8 @@ export const ToolsPanel = memo(function ToolsPanel({
   const removeReason = bgTarget && "reason" in bgTarget ? bgTarget.reason : null;
 
   // The old refresh()'s effect section, as this panel's post-render sync: the
-  // same inputs in the same order, after every render. The text section's
-  // `hidden` is set on the <section> itself (never on its display:contents
-  // host, which would override the UA [hidden] rule).
-  // The Text section's driver lines now run after this effect (EditorApp's parent layout effect runs after ToolsPanel's); they touch disjoint state, so the order is independent.
+  // same inputs in the same order, after every render.
   useLayoutEffect(() => {
-    textSection.hidden = controller.leftTab !== "text";
     const current = controller.session;
     // No session leaves the effect blocks' DOM in place: hide them.
     if (!current) {
@@ -353,8 +329,10 @@ export const ToolsPanel = memo(function ToolsPanel({
           <ImperativeNode node={effectControls.actions} />
         </Section>
 
-        {/* Text: the el()-built section, embedded whole until S11. */}
-        <ImperativeNode node={textSection} />
+        {/* Text: the two text actions and the six style controls (TextControls). */}
+        <Section name="text" title="Text" ref={textSection}>
+          <TextControls section={textSection} />
+        </Section>
       </div>
     </aside>
   );

@@ -4,13 +4,17 @@
 // asserted is React's own half: the DOM order the stylesheet depends on, and
 // the message row, empty state and workspace rendering from controller state.
 import { beforeEach, expect, mock, test } from "bun:test";
+import "./editor-embed-stubs";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IMPORT_MAX_SIDE } from "../src/editor/api";
 import { editorController } from "../src/editor/app/editor-controller";
 import { startCanvas, STICKER } from "../src/editor/model/constraints";
 import { newDocument } from "../src/editor/model/document";
+import { showStickerLink } from "../src/editor/save";
+import { SessionEmoji } from "../src/editor/model/emoji";
 import { EditorSession } from "../src/editor/model/session";
+import { originNow } from "../src/editor/view/save-dialog";
 
 // The Tauri webview binding is not loadable outside the app (its effect never runs here).
 // It counts live drag-drop registrations: a registration is live until its unlisten runs.
@@ -28,13 +32,9 @@ mock.module("@tauri-apps/api/webview", () => ({
 const node = {};
 mock.module("../src/views/editor", () => ({
   renderEditor: () => ({
-    textSection: node,
     effectControls: { warpBlock: node, outlineBlock: node, glowBlock: node, actions: node },
-    refresh: () => {},
   }),
   isSaveShortcut: () => false,
-  editText: () => {},
-  placeTextOverlay: () => {},
 }));
 const { EditorApp } = await import("../src/views/editor/EditorApp");
 
@@ -61,7 +61,6 @@ const RIGHT_PANEL =
   '<textarea class="editor-emoji-input" id="editor-emoji-input" rows="5" spellCheck="false" aria-label="Emoji String" disabled="" title="Emoji String — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed"></textarea>' +
   '<p class="editor-hint muted">1–20 emoji — a warning shows past 20; empty is allowed. The box holds five rows and never resizes.</p></section>' +
   "</div></aside>";
-const SPAN_HOST = '<span style="display:contents"></span>';
 
 beforeEach(() => {
   editorController.session = null;
@@ -101,11 +100,38 @@ test("Open image disables while the controller is busy", () => {
   expect(renderToStaticMarkup(<EditorApp />)).toContain('<button class="primary" disabled="">Open image</button>');
 });
 
-test("the message row renders the controller's text, tone and links (each node embedded in a span host)", () => {
-  const link = {} as Node;
+test("the message row renders the controller's text, tone and links (a SavedLink as the link button, strings as text)", () => {
+  const sticker = { id: 7, packId: 3, position: 2, fileName: "a.png", format: "png", emojiString: "" } as const;
+  const link = { kind: "sticker", sticker, packTitle: "Cats", generation: 0 } as const;
   editorController.message = { text: "Saved. ", tone: "note", links: [link, " tail"] };
   const html = renderToStaticMarkup(<EditorApp />);
-  expect(html).toContain(`<p class="message editor-message is-note" role="alert">Saved. ${SPAN_HOST} tail</p>`);
+  const { text, label } = showStickerLink(sticker, "Cats");
+  const button = `<button type="button" class="editor-link" aria-label="${label}" title="${label}">${text}</button>`;
+  expect(html).toContain(`<p class="message editor-message is-note" role="alert">Saved. ${button} tail</p>`);
+});
+
+test("a view mounted after a Library re-point shows the disabled Emoji box and the other-Library Replace refusal at once", async () => {
+  // The Editor is off screen (nothing rendered): the Settings re-point runs headless.
+  const c = editorController;
+  try {
+    c.session = new EditorSession(newDocument({ width: 2, height: 2, pixels: new Uint8ClampedArray(16) }, "image", startCanvas(STICKER)));
+    c.origin = { stickerId: 1, packId: 2, position: 0, packTitle: "Pack" };
+    c.emoji = new SessionEmoji({ kind: "origin", stickerId: 1, packId: 2, otherLibrary: false }, c.emojiStore);
+    c.forgetOrigin();
+    // Then the Editor is switched to: its first render already shows the stale state.
+    const html = renderToStaticMarkup(<EditorApp />);
+    const box = html.match(/<textarea[^>]*id="editor-emoji-input"[^>]*>/)?.[0] ?? "";
+    expect(box).toContain('disabled=""');
+    expect(box).toContain(`title="Emoji String — ${c.emoji.blocked?.message}`);
+    expect(c.emoji.blocked?.message).toContain("Library");
+    // Replace's lookup (the save dialog's and the close warning's ONE lookup) refuses with the other-Library wording.
+    const lookup = await originNow(c.origin);
+    expect("gone" in lookup && lookup.gone).toContain("belongs to the Library used before, so it cannot be replaced");
+  } finally {
+    c.session = null;
+    c.origin = null;
+    c.emoji = null;
+  }
 });
 
 // Exit criterion: after three tab-switch round trips, one drag-drop handler and
@@ -115,7 +141,7 @@ test("the message row renders the controller's text, tone and links (each node e
 // The stub replaces React's private hook dispatcher (internals `.H`) and was
 // written against react 19.3.1. A new hook used by EditorApp must be added to
 // the stub below; an unknown hook throws, naming it.
-const EFFECT_COUNT = 3; // EditorApp's OWN effects: the interim refresh driver, the document listeners, the drag-drop registration. The dispatcher stand-in runs only EditorApp's function, so the React children (Toolbar, ToolsPanel, CanvasPanel, RightPanel, StatusStrip) are never rendered and their effects are not counted
+const EFFECT_COUNT = 2; // EditorApp's OWN effects: the document listeners, the drag-drop registration. The dispatcher stand-in runs only EditorApp's function, so the React children (Toolbar, ToolsPanel, CanvasPanel, RightPanel, StatusStrip) are never rendered and their effects are not counted
 type Effect = () => void | (() => void);
 function mountEditor(): { unmount: () => void; effectCount: number } {
   const internals = (React as unknown as { __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown } })

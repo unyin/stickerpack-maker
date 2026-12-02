@@ -3,9 +3,9 @@
 // message row, the empty state, the workspace (tools panel, canvas, right
 // panel) and the status strip. The canvas half is React's (CanvasPanel), and
 // since S09 and S10 so are the toolbar, the tools panel, the right panel and
-// the status strip; the Text section is still the el()-built node of
-// src/views/editor.ts, embedded through ImperativeNode (inside ToolsPanel) and
-// kept up to date by the interim driver below until S11 ports it.
+// the status strip; S11 ported the Text section (TextControls inside ToolsPanel)
+// and the saved-note links, so no interim driver and no message-row embed is
+// left. The only el() piece still embedded is EffectControls.
 //
 // The document-level keyboard ladder and the drag-drop registration live here
 // as mount effects: they exist exactly while the Editor is mounted, so the old
@@ -14,13 +14,12 @@ import { useLayoutEffect, useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { dialogOpen } from "../../dialog";
 import { IMPORT_MAX_SIDE } from "../../editor/api";
-import { editorController as controller } from "../../editor/app/editor-controller";
+import { editorController as controller, type SavedLink } from "../../editor/app/editor-controller";
 import { dropPlan } from "../../editor/model/drop";
 import { escDiscardsEffect } from "../../editor/model/effects";
 import { shortcutOf } from "../../editor/model/shortcuts";
-import { saveRefusal } from "../../editor/save";
+import { saveRefusal, showStickerLink, showThumbnailLink } from "../../editor/save";
 import { cutBlocker, escapeTarget, isCutShortcut } from "../../editor/view/geometry";
-import { ImperativeNode } from "../../react/ImperativeNode";
 import { isSaveShortcut, renderEditor } from "../editor";
 import { CanvasPanel } from "./CanvasPanel";
 import { RightPanel } from "./RightPanel";
@@ -41,6 +40,20 @@ function isTextTarget(target: EventTarget | null): boolean {
   return !!t && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable);
 }
 
+/**
+ * A saved note's link (SPM-10, SPM-12): the same `button.editor-link` the
+ * controller used to build. Its Library generation travelled with it from the
+ * save, so the click never re-reads it at render.
+ */
+function SavedNoteLink({ link }: { link: SavedLink }) {
+  const { text, label } = link.kind === "sticker" ? showStickerLink(link.sticker, link.packTitle) : showThumbnailLink(link.packTitle);
+  return (
+    <button type="button" className="editor-link" aria-label={label} title={label} onClick={() => void controller.followSavedLink(link)}>
+      {text}
+    </button>
+  );
+}
+
 export function EditorApp() {
   // The lazy el() build: only the Text section and EffectControls, built once
   // and cached for the page's life (it also registers the effects port and loads
@@ -53,14 +66,6 @@ export function EditorApp() {
 
   const session = controller.session;
   const said = controller.message;
-
-  // The interim refresh driver: ImperativeNode never re-diffs its embedded
-  // nodes, so the one surviving section of the old refresh() (the Text
-  // section) re-runs here on every version. It calls no command. S11 ports
-  // that section and removes the driver.
-  useLayoutEffect(() => {
-    parts.refresh();
-  }, [version]);
 
   // The keyboard ladder (SPEC §6 shortcuts), registered on mount and removed
   // in the cleanup of the commit that unmounts the Editor, so a listener
@@ -227,7 +232,7 @@ export function EditorApp() {
       {/* The reserved message row sits directly under the top row (SPEC §6). */}
       <p className={said.tone === "note" ? "message editor-message is-note" : "message editor-message"} role="alert">
         {said.text}
-        {said.links.map((link, i) => (typeof link === "string" ? link : <ImperativeNode key={i} node={link} as="span" />))}
+        {said.links.map((link, i) => (typeof link === "string" ? link : <SavedNoteLink key={i} link={link} />))}
       </p>
       <div className={dropTarget === "empty" ? "editor-empty drop-target" : "editor-empty"} hidden={session !== null}>
         <p>Open an image to start editing.</p>
@@ -243,7 +248,7 @@ export function EditorApp() {
         </button>
       </div>
       <div className="editor-workspace" hidden={session === null}>
-        <ToolsPanel effectControls={parts.effectControls} textSection={parts.textSection} />
+        <ToolsPanel effectControls={parts.effectControls} />
         <CanvasPanel session={session} version={version} dropTarget={dropTarget === "canvas"} />
         <RightPanel />
       </div>
