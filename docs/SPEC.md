@@ -62,17 +62,29 @@ dragged straight out of the app or from the explorer.
     and their descendants. The CLI must not rewrite this file.
   - **Dark**: `@custom-variant dark` keys on `data-theme="dark"` (what `src/theme.ts` sets),
     not on a `.dark` class or the OS setting.
-  - **Nova style**: 32px default controls, radius 0.625rem (owner, 2026-12-01). Where a
-    surface's own limits need a smaller control it takes a VARIANT of the same component,
-    never a fork (SPM-56): the Editor's top row is the Button `compact` size — 32px tall with
-    4px side padding, the row's measured spacing, which keeps its ten buttons on one line at
-    the 1100px floor — the panels' list buttons and the status strip `sm` (28px), the
-    right panel's action cells and both panels' tab leaves `xs` (24px), and the effect
-    sliders' value fields 24px so a row stays the height of its slider. The tab leaves and
+  - **Nova style**: 36px default controls, radius 0.625rem (owner pick, 2026-12-02,
+    SPM-95: the rendered sheet's variant (b), replacing the 2026-12-01 32px default). The
+    sizes are the owner's chosen whole-pixel values (owner ruling, 2026-12-02, SPM-95): heights
+    xs 28, sm 32, default 36, lg 40, the default and compact side paddings 11px and 5px, and
+    the default's 9px icon-side padding —
+    radius, colours and type are unchanged — and they live in the components' size variants
+    as Tailwind utilities, standard classes on Tailwind's 0.25 spacing scale (`h-7`, `h-8`, `h-9`, `h-10`,
+    `px-2.75`, `px-1.25`, `pr-2.25`/`pl-2.25`, `size-9`, `min-h-18`, the checkbox's 18px `size-4.5`) — never
+    a global override: default `h-9` (36px) with `px-2.75`, lg 40px, sm 32px, xs
+    28px, the icons 36 / 32 / 28 / 40, Input, NativeSelect and the InputGroup 36px (the sm
+    select 32px), Textarea 72px (`min-h-18`) and Checkbox 18px. Where a surface's own limits
+    need a smaller control it takes a VARIANT of the same component, never a fork (SPM-56): the
+    Editor's top row is the Button `compact` size — 36px tall with 5px side padding, the row's
+    measured spacing, which keeps its ten buttons on one line at the 1100px floor — the
+    panels' list buttons and the status strip `sm` (32px), the right panel's action cells and
+    both panels' tab leaves `xs` (28px), and the effect sliders' value fields 24px so a row stays
+    the height of its slider. The tab leaves and
     the colour swatches keep the app's own shape and control (`height: auto` on the leaf, the
-    native colour input). Measured at a 1100px window (SPM-56): the row's natural width is
-    1060px with no overflow and 51.9px of slack in its flexible spacer (37px tall buttons and
-    67.9px of slack before).
+    native colour input). Measured at a 1100px window on the 36px tree (SPM-95): the row's
+    natural width stays 1060px with no overflow, one control height (36px) tall, and 31.9px
+    of slack in its flexible spacer (41.9px before the whole-pixel rounding, 51.9px at SPM-56's
+    32px controls, 67.9px at the 37px buttons before it). The Pack view header also keeps its one line at 36px (re-measured on
+    this tree at the 1100px floor: 60px tall, no overflow, its 38px field pin unchanged).
   - **App colours in shadcn's variables**, on `:root`, as `var()` onto the app's tokens, so
     the dark theme follows without a second set. `--background` is `--bg`; `--card` and
     `--popover` are `--panel`; `--foreground` is `--text`; `--primary` is `--accent` with
@@ -731,6 +743,17 @@ pass.
     and cached, so the tab's visibility must be recomputed from the session's mode on every
     refresh; the Windows live test must check that swapping Thumbnail → Sticker does not leave
     the tab hidden for stickers (owner's live-test note, 2026-11-25).
+- **Panel bodies scroll when their contents would spill** (owner rule, 2026-12-02, SPM-95):
+  the window opens about 1000px tall, so height is not a layout constraint by default, but a
+  shrunken window may not clip a panel's contents or make them unreachable — the left tools
+  panel's and the right panel's bodies (`.editor-tools-body`) become vertical scroll containers
+  exactly while their contents would overflow them, and revert to the non-clipping default
+  (the font picker's overlaying list, above) once everything fits again. The boxes inside the
+  panels (Layers' seven-row cap, Actions' twenty rows, the Emoji box) keep their own internal
+  scrolling. The icon pass (EPIC-10) will compact the panels later. At the 600px floor minimum
+  the left Select body already spills; the right panel's boxes give way there, so its body
+  spills only below that floor — the production window cannot reach it, and the e2e case pins
+  the mechanism at a below-floor height through the harness.
 - **Both modes keep identical GEOMETRY** in the top row, the panels and the strip (owner
   decision 2026-11-20, CMT-72): Thumbnail mode greys out **Long side 100** in place, visible
   and disabled with its reason (Save, below). The ONE exception is the Emoji tab's hiding

@@ -370,7 +370,7 @@ body.pm-row-dragging * {
 }
 
 /* The header's fields keep their pre-shadcn height: an 18px Title in the
-   default 32px control would sit cramped, and 38px is the status row's own
+   default 36px control would sit cramped, and 38px is the status row's own
    height beside them (`.pm-header-status`), so the header keeps one line. This
    is the Short Name's; the Title is a textarea (below) and takes the same 38px
    from its own rule. */

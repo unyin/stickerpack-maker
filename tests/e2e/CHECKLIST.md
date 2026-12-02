@@ -16,7 +16,7 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 
 | Prefix | Area | File | Ids |
 | --- | --- | --- | --- |
-| `#N` | Editor (the original 43 items; sub-letters where one item has several tests, e.g. `#8a`–`#8d`) | `canvas`, `drop`, `text`, `toolbar`, `rightpanel`, `saves`, `session`, `hmr`, `owner-only` `.e2e.ts` | `#1`–`#43` |
+| `#N` | Editor (the original 43 items plus 44–45 from SPM-95; sub-letters where one item has several tests, e.g. `#8a`–`#8d`) | `canvas`, `drop`, `text`, `toolbar`, `rightpanel`, `saves`, `session`, `hmr`, `panel-scroll`, `owner-only` `.e2e.ts` | `#1`–`#45` |
 | `PL-NN` | Pack Manager — the pack list | `pack-list.e2e.ts` | `PL-01`–`PL-11` |
 | `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-16` |
 | `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-11` |
@@ -30,7 +30,7 @@ Chromium run can answer).
 
 ## Automated
 
-### Editor (items 1–43; the original checklist, verbatim)
+### Editor (items 1–45; the original checklist, verbatim)
 
 1. [#1] All tool gestures usable and undoable: Move, Rectangle, Lasso, Wand (incl. Shift-drag and Alt-drag), Warp drag, Erase, Restore.
 2. [#2] Zoom/pan persists across an app-tab switch and back; a newly opened image still fits.
@@ -74,6 +74,8 @@ Chromium run can answer).
 41. [#41] Save as WEBP once: the next save dialog starts on WEBP. (The real encoding is `O-05`.)
 42. [#42] Text-heavy session: open image, add text, type, pick a font in the Picker, change colour via eyedropper, move the text layer, undo through each step, save. The page half is scripted, each step asserted; "feels exactly as before" is the owner's (`O-07`).
 43. [#43] Fast Refresh: in a running dev session with an Editor session open, edit a .tsx under `src/views/editor/` (change a label): it hot-swaps without losing the session.
+44. [#44] Select tools panel at the 1100x600 window floor (SPM-95, owner rule 2026-12-02: a shrunk window may not clip a panel's contents): the body spills into scroll mode; the last control (Paste) sits below the visible bottom, scrolls into view, and its click runs the real handler (the headless clipboard failure message); the top row keeps its one line and its spacer keeps slack.
+45. [#45] Right panel: at the 1100x600 floor nothing spills (the Layers/Actions boxes give way, the scroll mode stays off); shrunk to 1100x360, the Layers action grid's bottom row and the Emoji box are clipped and scroll into view; the bottom-most control (the Emoji box) takes its click (the Layers cells are disabled in the harness, so reachability is what is checked).
 
 Item 5's page half is automated as `[#5 bonus]` in `owner-only.e2e.ts` (the Editor marks a bare Alt
 keydown/keyup as handled while a session is open, and leaves it alone in a text field); the item itself
