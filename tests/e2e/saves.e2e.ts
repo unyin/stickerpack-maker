@@ -14,14 +14,14 @@ e2e("[#37a] save as a new sticker: the pack picker, the format default, the neut
   await e.openSave();
   expect(await e.checkedFormat(), "PNG by default").toBe("png");
   // no pack chosen yet: Save is blocked and says why
-  const save = e.saveDialog.locator("button.primary");
+  const save = e.saveButton;
   expect(await save.isDisabled()).toBe(true);
-  expect(await save.getAttribute("title")).toBe("Choose a pack to save into");
+  expect(await e.title(save)).toBe("Choose a pack to save into");
   expect(await e.saveDialog.innerText()).toContain("The sticker goes to the end of the pack, without emoji.");
   await e.pickPack("Cats");
   expect(await save.isEnabled()).toBe(true);
   await e.pressSave();
-  expect(await e.page.locator("dialog[open]").count()).toBe(0);
+  expect(await e.page.locator("[data-slot=dialog-content]").count()).toBe(0);
   const note = await e.note();
   expect(note).toMatch(/^Saved as 04\.png, sticker #4 of “Cats” \(\d+(\.\d)? KB\)\. Give it an Emoji String in the Emoji tab or the Pack Manager\./);
   expect(await e.page.locator("p.editor-message button.editor-link").innerText()).toBe("Show in Pack Manager");
@@ -77,7 +77,7 @@ e2e("[#37d] save the thumbnail: the thumbnail dialog names the pack, saves, note
   await e.settle(300);
   await e.openSave("Save thumbnail");
   expect(await e.saveDialog.innerText()).toContain("“Cats”");
-  expect(await e.saveDialog.locator("button.primary").isEnabled()).toBe(true);
+  expect(await e.saveButton.isEnabled()).toBe(true);
   await e.pressSave();
   expect(await e.note()).toMatch(/^Thumbnail of “Cats” saved as thumbnail\.png \(\d+(\.\d)? KB\)\./);
   expect(await lastSave(e)).toMatchObject({ target: { kind: "thumbnail" }, width: 100, height: 100 });
@@ -91,15 +91,15 @@ e2e("[#37e] decline: a PNG over the cap offers WEBP; Cancel keeps PNG, says so i
   await e.pickPack("Cats");
   const stickersBefore = await e.backend((b) => b.stickers.length);
   await e.pressSave();
-  const offer = e.page.locator("dialog[open]").last();
-  await e.page.waitForSelector("dialog[open] h2:has-text('Too large as PNG')");
-  const text = await e.page.locator("dialog[open]").last().innerText();
+  const offer = e.page.locator("[data-slot=dialog-content]").last();
+  await e.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Too large as PNG')");
+  const text = await e.page.locator("[data-slot=dialog-content]").last().innerText();
   expect(text).toContain("As PNG this image is 600.0 KB, over the 512 KB limit, and PNG has no quality setting to shrink it.");
   expect(text).toContain("Save it as WEBP instead?");
   void offer;
-  const buttons = (await e.page.locator("dialog[open]").last().locator("button").allInnerTexts()).map((t) => t.trim());
+  const buttons = (await e.page.locator("[data-slot=dialog-content]").last().locator("button").allInnerTexts()).map((t) => t.trim());
   expect(buttons).toEqual(["Save as WEBP", "Cancel"]);
-  await e.page.locator("dialog[open]").last().locator("button:has-text('Cancel')").click();
+  await e.page.locator("[data-slot=dialog-content]").last().locator("button:has-text('Cancel')").click();
   await e.settle(300);
   expect(await e.saveDialog.locator(".message").innerText()).toBe("Not saved: as PNG it is 600.0 KB, over the 512 KB limit. Choose WEBP, or simplify the image.");
   expect(await e.backend((b) => b.stickers.length)).toBe(stickersBefore);
@@ -116,7 +116,7 @@ e2e("[#37f] gone origin: Replace is disabled with the reason, Save as a new stic
   expect(await replace.isDisabled()).toBe(true);
   const reason = "Sticker #2 of “Cats” no longer exists (it was deleted or moved since it was opened), so it cannot be replaced. Save it as a new sticker instead.";
   expect(await dlg.locator(".message").innerText()).toBe(reason);
-  expect(await dlg.locator("label.pm-check:has(input[value=replace])").getAttribute("title")).toBe(reason);
+  expect(await e.title(dlg.locator("label.pm-check:has(input[value=replace])"))).toBe(reason);
   expect(await dlg.locator("input[name=save-target][value=new]").isChecked()).toBe(true);
   await e.pickPack("Cats");
   await e.pressSave();
@@ -131,9 +131,9 @@ e2e("[#38a] a PNG over the cap: Save as WEBP is offered and saves as WEBP", asyn
   await e.openSave();
   await e.pickPack("Cats");
   await e.pressSave();
-  await e.page.waitForSelector("dialog[open] h2:has-text('Too large as PNG')");
-  await e.page.locator("dialog[open]").last().locator("button:has-text('Save as WEBP')").click();
-  await e.page.waitForSelector("dialog[open]", { state: "detached" });
+  await e.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Too large as PNG')");
+  await e.page.locator("[data-slot=dialog-content]").last().locator("button:has-text('Save as WEBP')").click();
+  await e.page.waitForSelector("[data-slot=dialog-content]", { state: "detached" });
   expect(await lastSave(e)).toMatchObject({ format: "webp" });
   expect(await e.note()).toMatch(/^Saved as 04\.webp, sticker #4 of “Cats” \(100\.0 KB, WEBP quality 100\)\./);
 });
@@ -146,10 +146,10 @@ e2e("[#38b] even WEBP too large: the give-up question; Maybe I can fix it return
     await e.openSave();
     await e.pickPack("Cats");
     await e.pressSave();
-    await e.page.waitForSelector("dialog[open] h2:has-text('Too large as PNG')");
-    await e.page.locator("dialog[open]").last().locator("button:has-text('Save as WEBP')").click();
-    await e.page.waitForSelector("dialog[open] h2:has-text('Too large even as WEBP')");
-    const give = e.page.locator("dialog[open]").last();
+    await e.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Too large as PNG')");
+    await e.page.locator("[data-slot=dialog-content]").last().locator("button:has-text('Save as WEBP')").click();
+    await e.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Too large even as WEBP')");
+    const give = e.page.locator("[data-slot=dialog-content]").last();
     expect(await give.innerText()).toContain(
       "Congratulations, you've somehow managed to make an image so weird that even WEBP at its lowest quality won't save below 512 KB. Go back to the editor and try to fix it, or fuck it all and start over. Up to you.",
     );
@@ -168,7 +168,7 @@ e2e("[#38b] even WEBP too large: the give-up question; Maybe I can fix it return
 e2e("[#38c] the import cap question: an image over 2000 px offers Scale to fit or Cancel", async (e) => {
   await e.answerDialog(FIX.huge);
   await e.page.locator(".editor-empty button.primary").click();
-  const dlg = e.page.locator("dialog[open]");
+  const dlg = e.page.locator("[data-slot=dialog-content]");
   await dlg.waitFor();
   expect(await dlg.locator("h2").innerText()).toBe("Image too large");
   expect(await dlg.innerText()).toContain("This image is 2100×300, larger than 2000×2000.");
@@ -240,7 +240,7 @@ e2e("[#40a] after a Settings re-point the saved note's links report the sticker 
 
   // thumbnail variant (closing a clean session whose origin is gone asks first)
   await e.btn("Close").click();
-  await e.page.locator("dialog[open] button:has-text('Close anyway')").click();
+  await e.page.locator("[data-slot=dialog-content] button:has-text('Close anyway')").click();
   await e.page.waitForSelector(".editor-empty:not([hidden])");
   await e.openPack("Cats");
   await e.openThumbnailSession(FIX.photo);

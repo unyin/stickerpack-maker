@@ -12,7 +12,7 @@ const colour = (e: Ed, label: string) => e.field(label);
 /** Add text (Text tab), type `text`, leave the overlay open. */
 async function startEdit(e: Ed, text = "abcd"): Promise<void> {
   await e.toolTab("Text");
-  await e.page.locator('button[title^="Add text"]').click();
+  await e.page.locator('button[data-tooltip^="Add text"]').click();
   await overlay(e).waitFor();
   await e.page.keyboard.type(text);
 }
@@ -61,13 +61,13 @@ e2e("[#28] both eyedroppers pick from the canvas; the font picker opens and sele
   await e.clickDoc(100, 400);
   expect((await colour(e, "Text outline colour").inputValue()).toLowerCase()).toBe("#1e88e5");
   // font picker: opens, lists the installed fonts, selects
-  const font = e.page.locator("input.font-picker-input");
+  const font = e.fontPicker.input;
   await font.click();
-  const list = e.page.locator("ul.font-picker-list");
+  const list = e.fontPicker.popup;
   await list.waitFor({ state: "visible" });
-  const options = (await list.locator("li").allTextContents()).map((t) => t.trim());
+  const options = (await e.fontPicker.options.allTextContents()).map((t) => t.trim());
   expect(options).toEqual(expect.arrayContaining(["Arial", "Georgia", "Courier New"]));
-  await list.locator("li", { hasText: "Georgia" }).first().click();
+  await e.fontPicker.options.filter({ hasText: "Georgia" }).first().click();
   expect(await font.inputValue()).toBe("Georgia");
   expect((await nextStyle(e)).fontFamily).toBe("Georgia");
   await list.waitFor({ state: "hidden" });
@@ -135,8 +135,8 @@ e2e("[#30] with an edit open: font, size, colour, outline colour, outline width 
     expect(await activeIsOverlay(e), `${what}: focus back in the textarea`).toBe(true);
   };
   // font
-  await e.page.locator("input.font-picker-input").click();
-  await e.page.locator("ul.font-picker-list li", { hasText: "Courier New" }).first().click();
+  await e.fontPicker.input.click();
+  await e.fontPicker.options.filter({ hasText: "Courier New" }).first().click();
   await stays("font");
   expect((await style()).font).toContain("Courier New");
   // size
@@ -285,13 +285,13 @@ const ENDERS: Ender[] = [
   { name: "the layer list", end: async (e) => void (await e.page.locator(".editor-layers-list li").first().click()) },
   { name: "a layer-action button", end: async (e) => void (await e.page.locator("button.editor-cell-add").click()) },
   { name: "an empty spot of the right panel", end: async (e) => { const b = (await e.page.locator(".editor-layers .editor-hint").first().boundingBox())!; await e.page.mouse.click(b.x + 4, b.y + b.height - 1); } },
-  { name: "Add text", end: async (e) => void (await e.page.locator('button[title^="Add text"]').click()), reopens: true },
+  { name: "Add text", end: async (e) => void (await e.page.locator('button[data-tooltip^="Add text"]').click()), reopens: true },
   {
     name: "Edit text",
     setup: async (e) => {
       await e.addText("other"); // committed and selected, so Edit text is enabled during the next edit
     },
-    end: async (e) => void (await e.page.locator('button[title^="Edit text"]').click()),
+    end: async (e) => void (await e.page.locator('button[data-tooltip^="Edit text"]').click()),
     reopens: true,
   },
 ];
@@ -424,7 +424,7 @@ e2e("[#35] ending an edit leaves the left panel on Text", async (e) => {
   expect(await e.activeToolTab()).toBe("Text");
   // editing an existing text from the layer list ends the same way
   await e.page.locator(".editor-layers-list li", { hasText: "one" }).click();
-  await e.page.locator('button[title^="Edit text"]').click();
+  await e.page.locator('button[data-tooltip^="Edit text"]').click();
   await overlay(e).waitFor();
   await e.page.keyboard.press("Enter");
   await settled(e);

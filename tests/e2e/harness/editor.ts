@@ -79,10 +79,10 @@ export class Ed {
   // ---- locators ----
   /** A button by the start of its title (the tooltip text before the dash). */
   btn(titleStart: string): Locator {
-    return this.page.locator(`button[title^="${titleStart}"]`).first();
+    return this.page.locator(`button[data-tooltip^="${titleStart}"]`).first();
   }
   tool(name: string): Locator {
-    return this.page.locator(`.editor-tool-list button[title^="${name} ("], .editor-tool-list button[title^="${name} —"]`).first();
+    return this.page.locator(`.editor-tool-list button[data-tooltip^="${name} ("], .editor-tool-list button[data-tooltip^="${name} —"]`).first();
   }
   get message(): Locator {
     return this.page.locator("p.editor-message");
@@ -111,9 +111,28 @@ export class Ed {
     await this.page.waitForSelector(".editor-workspace:not([hidden])");
     await this.settle(250);
   }
-  /** Title (tooltip) of a toolbar/panel button, full text. */
+  /**
+   * The tooltip text of a control, in full. Enabled controls carry it as `data-tooltip` (Tip, SPEC §2) and show it in
+   * the styled Tooltip; disabled controls and the imperative Editor islands keep the native `title`.
+   */
   async title(loc: Locator): Promise<string> {
-    return (await loc.getAttribute("title")) ?? "";
+    return (await loc.getAttribute("data-tooltip")) ?? (await loc.getAttribute("title")) ?? "";
+  }
+  /** Hover a control and return the text of the styled Tooltip that opens (SPEC §2; the 500 ms delay is waited out). */
+  async hoverTip(loc: Locator): Promise<string> {
+    await this.page.mouse.move(0, 0);
+    await loc.hover();
+    const tip = this.page.locator("[data-slot=tooltip-content]");
+    await tip.first().waitFor({ state: "visible", timeout: 5000 });
+    return ((await tip.last().innerText()) ?? "").trim();
+  }
+  /** The font picker: its input and its option list (shadcn Command in a `data-picker=font` root). */
+  get fontPicker(): { input: Locator; popup: Locator; options: Locator } {
+    return {
+      input: this.page.locator("[data-picker=font] input"),
+      popup: this.page.locator("[data-picker-popup=font]"),
+      options: this.page.locator("[data-picker-popup=font] [cmdk-item]"),
+    };
   }
 
   // ---- layers / actions ----
@@ -233,7 +252,7 @@ export class Ed {
   async addText(text: string): Promise<void> {
     await this.toolTab("Text");
     const before = (await this.layers()).length;
-    await this.page.locator('button[title^="Add text"]').click();
+    await this.page.locator('button[data-tooltip^="Add text"]').click();
     await this.page.waitForSelector("textarea.editor-text-edit");
     await this.page.keyboard.type(text);
     await this.page.keyboard.press("Enter");
@@ -265,8 +284,8 @@ export class Ed {
   /** Pack Manager: select a sticker tile and press Edit (opens it in the Editor with its origin). */
   async editSticker(stickerId: number): Promise<void> {
     await this.page.locator(`.pm-tile[data-id='${stickerId}']`).click();
-    await this.page.locator('.pm-panel-actions button[title^="Open this sticker"]').click();
-    await this.page.locator("dialog[open] button:has-text('Edit')").click(); // "Edit sticker #N?" asks Edit / Replace… / Cancel
+    await this.page.locator('.pm-panel-actions button[data-tooltip^="Open this sticker"]').click();
+    await this.page.locator("[data-slot=dialog-content] button:has-text('Edit')").click(); // "Edit sticker #N?" asks Edit / Replace… / Cancel
     await this.page.waitForSelector(".editor-workspace:not([hidden]) .editor-layers-list li", { state: "attached" });
     await this.page.waitForSelector(".editor-workspace:not([hidden])");
     await this.settle(300);
@@ -274,8 +293,8 @@ export class Ed {
   /** Pack Manager: start a Thumbnail session for the open pack from a new image file. */
   async openThumbnailSession(path = FIX.photo): Promise<void> {
     await this.page.locator(".pm-thumb-slot").click();
-    await this.page.locator('.pm-panel-actions button[title^="Make this pack"], .pm-panel-actions button:has-text("Create…"), .pm-panel-actions button:has-text("Replace…")').first().click();
-    const dialog = this.page.locator("dialog[open]");
+    await this.page.locator('.pm-panel-actions button[data-tooltip^="Make this pack"], .pm-panel-actions button:has-text("Create…"), .pm-panel-actions button:has-text("Replace…")').first().click();
+    const dialog = this.page.locator("[data-slot=dialog-content]");
     await dialog.waitFor();
     await this.answerDialog(path);
     await dialog.locator("button:has-text('From a new image')").click();
@@ -285,17 +304,21 @@ export class Ed {
   }
   // ---- saving ----
   get saveDialog(): Locator {
-    return this.page.locator("dialog[open]");
+    return this.page.locator("[data-slot=dialog-content]");
+  }
+  /** The save dialog's Save button (shadcn Button, no app class: found by its accessible name). */
+  get saveButton(): Locator {
+    return this.saveDialog.getByRole("button", { name: "Save", exact: true });
   }
   /** Open the Save dialog with Ctrl+S and wait for it (the pack list loaded). */
   async openSave(title = "Save sticker"): Promise<void> {
     await this.page.keyboard.press("Control+s");
-    await this.page.waitForSelector(`dialog[open] h2:has-text('${title}')`);
+    await this.page.waitForSelector(`[data-slot=dialog-content] h2:has-text('${title}')`);
     await this.settle(350);
   }
   async pickPack(title = "Cats"): Promise<void> {
-    const opt = this.saveDialog.locator("li.pack-combo-option", { hasText: title });
-    if (!(await opt.isVisible())) await this.saveDialog.locator("input.pack-combo-input").click();
+    const opt = this.saveDialog.locator("[data-picker-popup=pack] [cmdk-item]", { hasText: title });
+    if (!(await opt.isVisible())) await this.saveDialog.locator("[data-picker=pack] input").click();
     await opt.click();
     await this.settle(100);
   }

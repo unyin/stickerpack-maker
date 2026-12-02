@@ -5,6 +5,19 @@ import { FIX, type Ed } from "./harness/editor";
 
 const TOOL_TAB_OF: Record<string, string> = { Move: "Select", Rectangle: "Select", Lasso: "Select", Wand: "Select", Erase: "Paint", Restore: "Paint", Warp: "Paint", Outline: "Effects", Glow: "Effects" };
 
+e2e("[#10b] an enabled control shows its SPEC §2 tooltip (Name (Shortcut) — description) in the styled Tooltip, not the native title", async (e) => {
+  await e.openImage(FIX.photo);
+  const undo = e.btn("Undo");
+  const fit = e.btn("Fit in 512");
+  for (const [loc, stem] of [[fit, "Fit in 512"], [e.tool("Move"), "Move"]] as const) {
+    const text = await e.hoverTip(loc);
+    expect(text, `${stem}: the popup carries the control's contract text`).toBe(await e.title(loc));
+    expect(text, `${stem}: Name — description`).toMatch(/^.+ — .+/);
+    expect(await loc.getAttribute("title"), `${stem}: no native title while enabled`).toBeNull();
+  }
+  expect(await e.title(undo)).toMatch(/^Undo \(Ctrl\+Z\) — /);
+});
+
 e2e("[#10] disabled controls carry their reason in the title, never empty (fresh session, sizing, Crop, Cut, text-only targets, Save while busy)", async (e) => {
   await e.openImage(FIX.square);
   // Fresh 512x512 session: Undo/Redo, Fit/Cover/Long side, Resize (empty field), Crop, Cut, Delete, Move up/down, Merge.
@@ -34,13 +47,13 @@ e2e("[#10] disabled controls carry their reason in the title, never empty (fresh
   await e.backend((b) => b.hold("editor_import_image"));
   await e.answerDialog(FIX.small);
   await e.page.locator("button.editor-cell-add").click();
-  await e.page.waitForFunction(() => (document.querySelector('button[title^="Save"]') as HTMLButtonElement)?.disabled);
+  await e.page.waitForFunction(() => (document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement)?.disabled);
   disabled = await e.disabledButtons();
   expect(disabled.find((d) => d.text === "Save…")!.title.length).toBeGreaterThan(0);
   for (const d of disabled) expect(d.title.length, `busy: "${d.text}" has a title`).toBeGreaterThan(0);
   expect(await e.btn("Reset view").isDisabled(), "Reset view is disabled while busy").toBe(true);
   await e.backend((b) => b.release("editor_import_image"));
-  await e.page.waitForFunction(() => !(document.querySelector('button[title^="Save"]') as HTMLButtonElement).disabled);
+  await e.page.waitForFunction(() => !(document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement).disabled);
 });
 
 /** What each sizing tool should do for a single image on the 512 canvas (the rule, not the app's function). */
@@ -473,7 +486,7 @@ e2e("[#18] the zoom label follows wheel zoom and pan; Reset view fits again and 
   await e.backend((b) => b.hold("editor_import_image"));
   await e.answerDialog(FIX.small);
   await e.page.locator("button.editor-cell-add").click();
-  await e.page.waitForFunction(() => (document.querySelector('button[title^="Reset view"]') as HTMLButtonElement).disabled);
+  await e.page.waitForFunction(() => (document.querySelector('button[data-tooltip^="Reset view"]') as HTMLButtonElement).disabled);
   await e.backend((b) => b.release("editor_import_image"));
-  await e.page.waitForFunction(() => !(document.querySelector('button[title^="Reset view"]') as HTMLButtonElement).disabled);
+  await e.page.waitForFunction(() => !(document.querySelector('button[data-tooltip^="Reset view"]') as HTMLButtonElement).disabled);
 });
