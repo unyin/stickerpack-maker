@@ -48,9 +48,11 @@ dragged straight out of the app or from the explorer.
     (a) the in-message link buttons (`button.pm-link`, one shared rule with the Editor's
     `editor-link`); (b) the pack-row opener (`pm-pack-open`) and the notice's X
     (`pm-banner-close`), composite layout elements whose exact boxes are invariants of the
-    pack row and of the reserved notification area; (c) everything inside the imperative
-    dialog bodies, until SPM-54 replaces them — including the `.pm-missing-art` placeholders
-    there, which is why that colour rule keeps its `:not(.tone-surface)` seam; and (d) the
+    pack row and of the reserved notification area; (c) the dialog bodies, which are React
+    now (`view/dialogs.tsx`, rendered through `react/app-dialog.tsx`) and keep the app's own
+    styling until SPM-93 (T5) converts them to shadcn components — including the
+    `.pm-missing-art` placeholders there, which is why that colour rule keeps its
+    `:not(.tone-surface)` seam; and (d) the
     Editor's canvas (Konva, ADR-0005), its colour swatches (the native `input type=color`)
     and its effect sliders (a native `input type=range` for the track, the Shared Input for
     the value field with a 24px override, whose wheel, drag and revert rules are SPEC §6's
@@ -589,7 +591,7 @@ every sticker in order with its emoji, to copy from. All of it is owner decision
   and failure flash, toggled for the flash as before, the ready **Upload…**, the Pack list's
   status badges, the flags, the warn banners and the pack-size note, the sticker count's warn
   state (with its glyph), the warn Emoji String boxes, the Missing-art placeholders (the ones
-  inside the imperative dialog bodies keep the app's own colours until SPM-54, through the
+  inside the dialog bodies keep the app's own colours until SPM-93 (T5), through the
   `.pm-missing-art:not(.tone-surface)` seam), the delete-pack confirmation's warning line, the
   Upload list's Missing entry borders, the Reorder tiles (a Missing sticker keeps the warning
   boundary over the green) and the red message line. Text on the fills is at least 4.5:1 and the

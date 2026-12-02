@@ -806,10 +806,11 @@ body.pm-row-dragging * {
 }
 
 /* The placeholder's own colours: .pm-thumb-empty is never toned, and the
-   remaining .pm-missing-art that is still app-styled sits in the imperative
-   dialogs' bodies (view/dialogs.tsx), until SPM-54 replaces them. Everything
-   else packs the shared warning tone (tone-warning tone-surface). Scoped with
-   :not() because a colour declared in this file would beat the tone's. */
+   remaining .pm-missing-art that is still app-styled sits in the React dialog
+   bodies (view/dialogs.tsx), app-styled until SPM-93 (T5) converts them.
+   Everything else packs the shared warning tone (tone-warning tone-surface).
+   Scoped with :not() because a colour declared in this file would beat the
+   tone's. */
 .pm-missing-art:not(.tone-surface),
 .pm-thumb-empty {
   color: var(--muted);
