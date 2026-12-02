@@ -8,12 +8,12 @@
 //
 // Both cases run at the window floor's width. The floor HEIGHT is 600
 // (tauri.conf.json), which is the first viewport: at 1100x600 the left Select
-// body spills (360px of content in 333px) while the right panel's three tabs all
+// body spills (363px of content in 332px) while the right panel's three tabs all
 // fit, because their boxes give way (measured on this tree: the Actions box
 // ends at 278.9px of its 545px cap, the Layers box keeps its 216px cap). The
 // second case drops the height to reach the right panel's own spill: measured
 // thresholds on this tree, the body's client height is the window height minus
-// 267px, so Emoji (172px of content) spills below a ~439px window, Layers
+// 268px, so Emoji (172px of content) spills below a ~439px window, Layers
 // (109px) below a ~376px window and Actions (54px) below a ~321px window.
 // The 360px height is BELOW the production window's 600px minimum
 // (tauri.conf.json minHeight), reached only through the harness: at the floor
@@ -58,8 +58,8 @@ e2e(
     expect(await e.activeToolTab()).toBe("Select");
 
     const body = await bodyOf(e, ".editor-tools");
-    expect(body.clientHeight, "the body is the window height minus 267px").toBe(333);
-    expect(body.scrollHeight, "the Select category is taller than that body (measured 360)").toBeGreaterThan(333);
+    expect(body.clientHeight, "the body is the window height minus 268px").toBe(332);
+    expect(body.scrollHeight, "the Select category is taller than that body (measured 363)").toBeGreaterThan(332);
     expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
     expect(body.scroll, "spilling contents turn the scroll mode on").toBe("1");
     // The BODY must not overflow horizontally (the owner rule is vertical);
@@ -137,8 +137,8 @@ e2e(
     await e.layerTab("Layers");
     await e.settle(200);
     const layers = await bodyOf(e, ".editor-layers");
-    expect(layers.clientHeight, "93px of body at a 360px window").toBe(93);
-    expect(layers.scrollHeight, "the Layers tab spills (measured 109)").toBeGreaterThan(93);
+    expect(layers.clientHeight, "92px of body at a 360px window").toBe(92);
+    expect(layers.scrollHeight, "the Layers tab spills (measured 109)").toBeGreaterThan(92);
     expect(layers.scroll, "…so the scroll mode is on").toBe("1");
     // The grid's bottom row (Delete / Merge selected) is the panel's last
     // content: half of it is cut off before scrolling (its top is inside, its
@@ -163,7 +163,7 @@ e2e(
     await e.layerTab("Emoji");
     await e.settle(200);
     const emoji = await bodyOf(e, ".editor-layers");
-    expect(emoji.scrollHeight, "the Emoji tab spills too (measured 172)").toBeGreaterThan(93);
+    expect(emoji.scrollHeight, "the Emoji tab spills too (measured 172)").toBeGreaterThan(92);
     expect(emoji.scroll).toBe("1");
     const before = await boxOf(e, "#editor-emoji-input");
     expect(before.bottom, "the textarea's bottom is clipped before scrolling").toBeGreaterThan(emoji.bottom);

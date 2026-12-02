@@ -13,7 +13,7 @@
    up, with the groups divided by 1px rules whose 8px margins own all the
    spacing between groups. The window cannot go narrower (tauri.conf.json's
    minWidth is 1100), so the row never needs to wrap. Its buttons are the
-   Button `compact` size — 36px tall, 4.5px of side padding — which is what keeps
+   Button `compact` size — 36px tall, 5px of side padding — which is what keeps
    the row on one line at that floor (owner, 2026-11-25; measured in SPM-56,
    SPEC §2). */
 .editor-toolbar {

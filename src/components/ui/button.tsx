@@ -24,24 +24,24 @@ const buttonVariants = cva(
       },
       size: {
         default:
-          "h-9 gap-1.5 px-[11.25px] has-data-[icon=inline-end]:pr-[9px] has-data-[icon=inline-start]:pl-[9px]",
-        xs: "h-[27px] gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-[31.5px] gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
+          "h-9 gap-1.5 px-[11px] has-data-[icon=inline-end]:pr-[9px] has-data-[icon=inline-start]:pl-[9px]",
+        xs: "h-7 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-8 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
         /* The Editor's one-row toolbar spacing (SPM-56): ten text actions
            have to sit on one line at the window's 1100px floor, which the Nova
-           default's 11.25px side padding cannot do (measured: see SPEC §2).
-           The sizes are the 2026-12-01 Nova defaults scaled by 1.125 (owner pick,
-           2026-12-02, SPM-95), so the compact button is 36px tall with 4.5px
+           default's 11px side padding cannot do (measured: see SPEC §2).
+           The sizes are the 2026-12-01 Nova defaults scaled by 1.125 and rounded to whole pixels (owner pick,
+           2026-12-02, SPM-95), so the compact button is 36px tall with 5px
            of side padding. */
         compact:
-          "h-9 gap-1 px-[4.5px] has-data-[icon=inline-end]:pr-[4.5px] has-data-[icon=inline-start]:pl-[4.5px]",
-        lg: "h-[40.5px] gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
+          "h-9 gap-1 px-[5px] has-data-[icon=inline-end]:pr-[5px] has-data-[icon=inline-start]:pl-[5px]",
+        lg: "h-10 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         icon: "size-9",
         "icon-xs":
-          "size-[27px] rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",
+          "size-7 rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",
         "icon-sm":
-          "size-[31.5px] rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
-        "icon-lg": "size-[40.5px]",
+          "size-8 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
+        "icon-lg": "size-10",
       },
     },
     defaultVariants: {
