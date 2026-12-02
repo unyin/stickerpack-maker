@@ -47,9 +47,9 @@ const { EditorApp } = await import("../src/views/editor/EditorApp");
 const RIGHT_PANEL =
   '<aside class="editor-layers" aria-label="Layers, actions and emoji" hidden="">' +
   '<div class="editor-tabrow" role="tablist" aria-label="Layers, actions and emoji">' +
-  '<button type="button" tabindex="0" data-slot="button" role="tab" id="editor-layer-tab-layers" aria-selected="true" aria-controls="editor-layer-panel-layers" data-tooltip="Layers — The layer stack, base at the bottom; click a row to select a layer (Ctrl-click toggles)" class="editor-tool-tab">Layers</button>' +
-  '<button type="button" tabindex="0" data-slot="button" role="tab" id="editor-layer-tab-actions" aria-selected="false" aria-controls="editor-layer-panel-actions" data-tooltip="Actions — Every undoable action this session, oldest first (read-only for now)" class="editor-tool-tab">Actions</button>' +
-  '<button type="button" tabindex="0" data-slot="button" role="tab" id="editor-layer-tab-emoji" aria-selected="false" aria-controls="editor-layer-panel-emoji" data-tooltip="Emoji — The sticker&#x27;s Emoji String; 1–20 emoji, empty allowed" class="editor-tool-tab">Emoji</button>' +
+  '<button type="button" tabindex="0" data-slot="button" role="tab" id="editor-layer-tab-layers" aria-selected="true" aria-controls="editor-layer-panel-layers" data-tooltip="Layers — The layer stack, base at the bottom; click a row to select a layer (Ctrl-click toggles)" class="editor-tool-tab"><span class="editor-tab-label" data-text="Layers">Layers</span></button>' +
+  '<button type="button" tabindex="0" data-slot="button" role="tab" id="editor-layer-tab-actions" aria-selected="false" aria-controls="editor-layer-panel-actions" data-tooltip="Actions — Every undoable action this session, oldest first (read-only for now)" class="editor-tool-tab"><span class="editor-tab-label" data-text="Actions">Actions</span></button>' +
+  '<button type="button" tabindex="0" data-slot="button" role="tab" id="editor-layer-tab-emoji" aria-selected="false" aria-controls="editor-layer-panel-emoji" data-tooltip="Emoji — The sticker&#x27;s Emoji String; 1–20 emoji, empty allowed" class="editor-tool-tab"><span class="editor-tab-label" data-text="Emoji">Emoji</span></button>' +
   "</div>" +
   '<div class="editor-tools-body">' +
   '<section class="editor-tabpanel" role="tabpanel" id="editor-layer-panel-layers" aria-labelledby="editor-layer-tab-layers">' +
