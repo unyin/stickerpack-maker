@@ -1,0 +1,525 @@
+// CHECKLIST "Pack view" (PV-01..PV-16), against the fake Library. Every test
+// name starts with its id (tests/e2e/CHECKLIST.md). SPEC §5 is the reference for
+// the behaviour asserted here; the fake models the Rust contracts.
+import { expect } from "bun:test";
+import { e2e } from "./harness/test";
+import type { Ed } from "./harness/editor";
+import { Pm } from "./harness/pack-manager";
+
+/** The pack view of "Cats" (the page's seed pack: 3 stickers, no thumbnail). */
+async function openCats(e: Ed): Promise<Pm> {
+  const pm = new Pm(e);
+  await pm.showList();
+  await pm.openByRowClick("Cats");
+  return pm;
+}
+
+const callsOf = async (pm: Pm, cmd: string) => (await pm.calls()).filter((c) => c === cmd);
+
+e2e("[PV-01] Title: Enter commits it; an empty or over-long Title is refused and the field reverts", async (e) => {
+  const pm = await openCats(e);
+  expect(await pm.titleInput.inputValue()).toBe("Cats");
+  // A valid edit commits on Enter (the field blurs, its change event stores it).
+  await pm.titleInput.fill("Cats Two");
+  await pm.titleInput.press("Enter");
+  await pm.settle(350);
+  expect(await callsOf(pm, "set_pack_title")).toHaveLength(1);
+  expect(await pm.titleInput.inputValue()).toBe("Cats Two");
+  expect(await pm.message()).toBe("");
+  // The tab names the pack it now shows.
+  expect(await e.page.locator('button.nav-btn[data-active] .tab-pack').innerText()).toBe("Cats Two");
+
+  // Empty: refused with the reason, and the stored Title is written back.
+  await pm.titleInput.fill("");
+  await pm.titleInput.press("Enter");
+  await pm.settle(350);
+  expect(await pm.message()).toBe("Enter a Title.");
+  expect(await pm.titleInput.inputValue()).toBe("Cats Two");
+  expect(await pm.titleInput.getAttribute("aria-invalid")).toBe("false");
+  // The keystroke already flagged the field while it was invalid.
+  await pm.titleInput.fill("");
+  await pm.settle(150);
+  expect(await pm.titleInput.getAttribute("aria-invalid")).toBe("true");
+
+  // Over the 64-character limit: refused with the count.
+  await pm.titleInput.fill("x".repeat(70));
+  await pm.titleInput.press("Enter");
+  await pm.settle(350);
+  expect(await pm.message()).toBe("The Title is 70 characters; the limit is 64.");
+  expect(await pm.titleInput.inputValue()).toBe("Cats Two");
+  expect(await callsOf(pm, "set_pack_title")).toHaveLength(1);
+});
+
+e2e("[PV-02] Short Name: editable in Draft (it renames the pack folder), refused when the slug is invalid", async (e) => {
+  const pm = await openCats(e);
+  expect(await pm.shortNameInput.isEnabled()).toBe(true);
+  expect(await pm.lockNote.innerText()).toBe("");
+  expect(await pm.title(pm.shortNameInput)).toBe("Editable while Draft; renames the pack folder");
+  await pm.shortNameInput.fill("cats_2");
+  await pm.shortNameInput.press("Enter");
+  await pm.settle(350);
+  expect(await callsOf(pm, "set_pack_short_name")).toHaveLength(1);
+  expect(await pm.shortNameInput.inputValue()).toBe("cats_2");
+  expect(await pm.message()).toBe("");
+
+  // The core's slug rules are stricter than the field's length check: a space is
+  // refused by the command, and the stored name is written back.
+  await pm.shortNameInput.fill("cats two");
+  await pm.shortNameInput.press("Enter");
+  await pm.settle(350);
+  expect(await pm.message()).toBe("Short Name may only contain letters, digits, and underscores");
+  expect(await pm.shortNameInput.inputValue()).toBe("cats_2");
+});
+
+e2e("[PV-03] Go Live asks first (Keep Draft is the safe default) and locks the Short Name", async (e) => {
+  const pm = await openCats(e);
+  expect(await pm.phaseBadge()).toBe("Draft");
+  await pm.statusButton.click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(200);
+  expect(await pm.dialogTitle()).toBe("Go Live?");
+  expect(await pm.dialogBody()).toContain("Going Live locks the Short Name");
+  expect(await pm.dialogButtons()).toEqual(["Go Live", "Keep Draft"]);
+  expect(await pm.focusedLabel()).toBe("Keep Draft");
+  // Esc keeps the Draft.
+  await pm.esc();
+  expect(await pm.phaseBadge()).toBe("Draft");
+  expect(await callsOf(pm, "set_pack_status")).toHaveLength(0);
+
+  await pm.statusButton.click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(200);
+  await pm.clickDialog("Go Live");
+  await pm.settle(300);
+  expect(await pm.phaseBadge()).toBe("Live");
+  expect(await callsOf(pm, "set_pack_status")).toHaveLength(1);
+  // Live locks the Short Name, and the lock note says why.
+  expect(await pm.shortNameInput.isDisabled()).toBe(true);
+  expect(await pm.lockNote.innerText()).toBe("🔒 Locked");
+  expect(await pm.title(pm.shortNameInput)).toBe(
+    "Locked: a Live pack's Short Name cannot change (Telegram short names are permanent).",
+  );
+});
+
+e2e("[PV-04] Revert to Draft asks first (Keep Live is the safe default) and unlocks the Short Name", async (e) => {
+  const pm = await openCats(e);
+  await pm.run((b) => void (b.packs[0].status = "live"), null);
+  await pm.refreshButton.click(); // an open check re-reads the row
+  await pm.settle(400);
+  expect(await pm.phaseBadge()).toBe("Live");
+  expect(await pm.shortNameInput.isDisabled()).toBe(true);
+
+  await pm.statusButton.click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(200);
+  expect(await pm.dialogTitle()).toBe("Revert to Draft?");
+  expect(await pm.dialogBody()).toContain("a Live pack's Telegram short name can never change");
+  expect(await pm.dialogButtons()).toEqual(["Make Draft", "Keep Live"]);
+  expect(await pm.focusedLabel()).toBe("Keep Live");
+  await pm.esc();
+  expect(await pm.phaseBadge()).toBe("Live");
+
+  await pm.statusButton.click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(200);
+  await pm.clickDialog("Make Draft");
+  await pm.settle(300);
+  expect(await pm.phaseBadge()).toBe("Draft");
+  expect(await pm.shortNameInput.isEnabled()).toBe(true);
+  expect(await pm.lockNote.innerText()).toBe("");
+});
+
+e2e("[PV-05] a Missing sticker: the tile flag, the panel banner, disabled Edit/Send with reasons, and Refresh finds it", async (e) => {
+  const pm = await openCats(e);
+  const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  // The file vanishes behind the app's back: nothing re-scans until Refresh.
+  await pm.run((b, id: number) => b.dropStickerFile(id), ids[1]);
+  await pm.tile(ids[1]).click();
+  await pm.settle(200);
+  expect((await pm.tiles())[1].missing).toBe(false); // operations never re-scan (SPEC §4)
+
+  await pm.refreshButton.click();
+  await pm.settle(400);
+  const tiles = await pm.tiles();
+  expect(tiles[1].missing).toBe(true);
+  expect(tiles[1].flags).toEqual(["⚠ Missing"]);
+  expect(await pm.notice()).toBe("Checked the pack folder: 1 Missing.");
+  // The count carries the short Missing warning as its tooltip.
+  expect(await pm.countWarns()).toBe(true);
+  expect(await pm.title(pm.page.locator(".pm-sticker-count"))).toBe("1 Missing.");
+
+  await pm.tile(ids[1]).click();
+  await pm.settle(200);
+  expect(await pm.panelBanner()).toContain("Missing: the file for this sticker is not in the pack folder");
+  const reason = "This sticker's file is Missing; replace it first.";
+  expect(await pm.panelButton("Edit").isDisabled()).toBe(true);
+  expect(await pm.title(pm.panelButton("Edit"))).toBe(reason);
+  expect(await pm.panelButton("Send to pack…").isDisabled()).toBe(true);
+  expect(await pm.title(pm.panelButton("Send to pack…"))).toBe(reason);
+  expect(await pm.panelButton("Open in explorer").isDisabled()).toBe(true);
+  // Replace and Delete stay available: they are how a Missing slot is fixed.
+  expect(await pm.panelButton("Replace…").isEnabled()).toBe(true);
+  expect(await pm.panelButton("Delete slot").isEnabled()).toBe(true);
+});
+
+e2e("[PV-06] Add images… imports the valid files, reports the rejected ones and lists them under Show…", async (e) => {
+  const pm = await openCats(e);
+  expect(await pm.stickerCount()).toBe("3 stickers");
+  await e.answerDialog(["C:\\fixtures\\wide.png", "C:\\fixtures\\small.png"]);
+  await pm.addImagesButton.click();
+  await pm.settle(600);
+  expect(await pm.stickerCount()).toBe("4 stickers");
+  const notice = "Added 1 sticker without emoji; give each its Emoji String. 1 file is not a valid sticker (PNG or WEBP, one side exactly 512 px and the other at most 512 px, at most 512 KB).";
+  expect(await pm.notice()).toBe(notice);
+  // The new sticker carries the empty-emoji flag until its Emoji String is set.
+  const tiles = await pm.tiles();
+  expect(tiles[3].flags).toEqual(["No emoji"]);
+
+  await pm.showRejected.click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  expect(await pm.dialogTitle()).toBe("Not added");
+  expect(await pm.dialogBody()).toContain("small.png is 64×48 px; one side must be exactly 512 px and the other at most 512 px.");
+  expect(await pm.dialogButtons()).toEqual(["Close"]);
+  await pm.clickDialog("Close");
+  expect(await pm.page.locator("[data-slot=dialog-content]").count()).toBe(0);
+});
+
+e2e("[PV-07] Reorder mode: the toggle, a drag that moves one sticker, Esc exits, selection is off", async (e) => {
+  const pm = await openCats(e);
+  const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  expect(await pm.title(pm.reorderButton)).toBe("Drag stickers into a new order (Esc to finish)");
+  await pm.reorderButton.click();
+  await pm.settle(200);
+  expect(await pm.reorderButton.innerText()).toBe("Done reordering");
+  expect(await pm.reorderButton.getAttribute("aria-pressed")).toBe("true");
+  // Selection is off in Reorder mode, and the panel says what the mode does.
+  expect(await pm.panel()).toContain("Reorder mode: drag a sticker to its new place");
+  await pm.tile(ids[0]).click();
+  await pm.settle(150);
+  expect((await pm.tiles())[0].selected).toBe(false);
+
+  // Drag #1 past #3: it lands at position 3, and the files are renamed to match.
+  await pm.dragTile(ids[0], ids[2], { half: "right" });
+  expect(await callsOf(pm, "reorder_sticker")).toHaveLength(1);
+  expect(await pm.notice()).toBe("Moved sticker #1 to #3; files renamed to match.");
+  const positions = (await pm.tiles()).map((t) => [t.id, t.position]);
+  expect(positions).toEqual([
+    [ids[1], "1"],
+    [ids[2], "2"],
+    [ids[0], "3"],
+  ]);
+
+  // Esc leaves Reorder mode and brings selection back.
+  await pm.page.keyboard.press("Escape");
+  await pm.settle(250);
+  expect(await pm.reorderButton.innerText()).toBe("Reorder");
+  expect(await pm.reorderButton.getAttribute("aria-pressed")).toBe("false");
+  expect(await pm.panel()).toContain("Click a sticker to see its details");
+  await pm.tile(ids[1]).click();
+  await pm.settle(150);
+  expect((await pm.tiles())[0].selected).toBe(true);
+});
+
+e2e("[PV-08] selection: click, Ctrl+click, Shift+click and Esc pick the panel", async (e) => {
+  const pm = await openCats(e);
+  const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  // One sticker: the detail panel.
+  await pm.tile(ids[0]).click();
+  await pm.settle(150);
+  expect((await pm.tiles()).filter((t) => t.selected).map((t) => t.id)).toEqual([ids[0]]);
+  expect(await pm.meta()).toContain("Position");
+  expect(await pm.panelButton("Edit").isVisible()).toBe(true);
+
+  // Ctrl+click adds one: the aggregate panel, with just Send and Delete.
+  await pm.tile(ids[1]).click({ modifiers: ["Control"] });
+  await pm.settle(150);
+  expect((await pm.tiles()).filter((t) => t.selected)).toHaveLength(2);
+  expect(await pm.panel()).toContain("2 stickers selected");
+  const aggregateButtons = (await pm.page.locator(".pm-aggregate .pm-panel-actions button").allInnerTexts()).map((t) => t.trim());
+  expect(aggregateButtons).toEqual(["Send to pack…", "Delete"]);
+  expect(await pm.panel()).toContain("Edit, Replace and Open in explorer work on one sticker");
+
+  // Shift+click extends from the anchor (the last plain or Ctrl click).
+  await pm.tile(ids[2]).click({ modifiers: ["Shift"] });
+  await pm.settle(150);
+  expect((await pm.tiles()).filter((t) => t.selected).map((t) => t.id)).toEqual([ids[1], ids[2]]);
+
+  // Esc clears the selection.
+  await pm.page.keyboard.press("Escape");
+  await pm.settle(200);
+  expect((await pm.tiles()).filter((t) => t.selected)).toHaveLength(0);
+  expect(await pm.panel()).toContain("Ctrl+click adds or removes one, Shift+click selects a range, Esc clears");
+
+  // The thumbnail slot is selected on its own and shows its own panel.
+  await pm.thumbTile.click();
+  await pm.settle(200);
+  expect(await pm.panel()).toContain("This pack has no thumbnail.");
+  expect((await pm.tiles()).filter((t) => t.selected)).toHaveLength(0);
+});
+
+e2e("[PV-09] the Emoji String box: the live count, both warnings, and what is stored", async (e) => {
+  const pm = await openCats(e);
+  const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  await pm.tile(ids[0]).click();
+  await pm.settle(200);
+  expect(await pm.emojiCount()).toBe("1 / 20");
+  expect(await pm.page.locator(".pm-warning-text").isHidden()).toBe(true);
+
+  // Empty: warns, and the tile flags the empty string once it is stored.
+  await pm.emojiBox.fill("");
+  await pm.settle(150);
+  expect(await pm.emojiCount()).toBe("0 / 20");
+  expect(await pm.emojiWarning()).toBe("No emoji yet: Telegram needs 1–20.");
+  await pm.emojiBox.press("Enter");
+  await pm.settle(350);
+  expect((await pm.tiles())[0].flags).toEqual(["No emoji"]);
+  await pm.tile(ids[0]).click();
+  await pm.settle(200);
+  await pm.tile(ids[0]).locator(".pm-flag").hover();
+  await pm.settle(700);
+  expect((await pm.page.locator("[data-slot=tooltip-content]").last().innerText()).trim()).toBe("No emoji yet: Telegram needs 1–20.");
+
+  // Over 20: warns without blocking, and the tile says Emoji.
+  await pm.emojiBox.fill("😀".repeat(21));
+  await pm.settle(150);
+  expect(await pm.emojiCount()).toBe("21 / 20");
+  expect(await pm.emojiWarning()).toBe("21 emoji: Telegram allows at most 20.");
+  await pm.emojiBox.press("Enter");
+  await pm.settle(350);
+  expect((await pm.tiles())[0].flags).toEqual(["Emoji"]);
+
+  // The core strips everything that is not an emoji on save; the box shows the stored string.
+  await pm.tile(ids[0]).click();
+  await pm.settle(200);
+  await pm.emojiBox.fill("🎉 party 🎈");
+  await pm.emojiBox.press("Enter");
+  await pm.settle(400);
+  expect(await pm.emojiBox.inputValue()).toBe("🎉🎈");
+  expect(await pm.emojiCount()).toBe("2 / 20");
+});
+
+e2e("[PV-10] Send to pack… copies to another pack: the picker, its gate, and the append order", async (e) => {
+  const pm = await openCats(e);
+  const cats = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  await pm.run(async (b) => {
+    const id = b.addPackRow("Dogs", "dogs");
+    await b.addSticker(id, 512, 512, "🐶");
+    await b.addSticker(id, 512, 512, "🐕");
+  }, null);
+  await pm.tile(cats[1]).click();
+  await pm.settle(200);
+  await pm.panelButton("Send to pack…").click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(400);
+  expect(await pm.dialogTitle()).toBe("Send sticker #2 to pack");
+  // Nothing is chosen yet: Send is disabled and says why.
+  expect(await pm.dialogButton("Send").isDisabled()).toBe(true);
+  expect(await pm.title(pm.dialogButton("Send"))).toBe("Choose a pack to send to");
+  // The pack being sent from is never offered.
+  await pm.dialog.locator("[data-picker=pack] input").click();
+  await pm.settle(200);
+  const offered = (await pm.dialog.locator("[data-picker-popup=pack] [cmdk-item]").allInnerTexts()).map((t) => t.trim());
+  expect(offered).toHaveLength(1);
+  expect(offered[0]).toContain("Dogs");
+  expect(offered[0]).toContain("2 stickers");
+  await pm.dialog.locator("[data-picker-popup=pack] [cmdk-item]", { hasText: "Dogs" }).click();
+  await pm.settle(200);
+  expect(await pm.dialogButton("Send").isEnabled()).toBe(true);
+  // Duplicate is the default: the hint says what the checkbox does.
+  expect(await pm.dialog.locator('input[type=checkbox]').isChecked()).toBe(false);
+  await pm.clickDialog("Send");
+  await pm.settle(400);
+
+  expect(await pm.notice()).toBe("Copied 1 sticker to “Dogs”.");
+  // The copy went to the END of the target pack, with its Emoji String.
+  const target = await pm.run((b) => {
+    const dogs = b.packs.find((p: any) => p.title === "Dogs");
+    return b.stickerIds(dogs.id).map((id: number) => {
+      const s = b.stickers.find((x: any) => x.id === id);
+      return [s.position, s.emojiString];
+    });
+  }, null);
+  expect(target).toEqual([
+    [1, "🐶"],
+    [2, "🐕"],
+    [3, "😀"],
+  ]);
+  // Duplicate keeps the original in the open pack.
+  expect(await pm.stickerCount()).toBe("3 stickers");
+});
+
+e2e("[PV-11] Send to pack… with Delete originals (Move): the source loses them and is renumbered", async (e) => {
+  const pm = await openCats(e);
+  const cats = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  await pm.run(async (b) => {
+    const id = b.addPackRow("Dogs", "dogs");
+    await b.addSticker(id, 512, 512, "🐶");
+  }, null);
+  await pm.tile(cats[0]).click();
+  await pm.settle(200);
+  await pm.panelButton("Send to pack…").click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(400);
+  await pm.dialog.locator("[data-picker=pack] input").click();
+  await pm.settle(150);
+  await pm.dialog.locator("[data-picker-popup=pack] [cmdk-item]", { hasText: "Dogs" }).click();
+  await pm.dialog.locator("label.pm-check input[type=checkbox]").click();
+  await pm.settle(150);
+  expect(await pm.dialog.locator("label.pm-check input[type=checkbox]").isChecked()).toBe(true);
+  await pm.clickDialog("Send");
+  await pm.settle(500);
+
+  expect(await pm.notice()).toBe("Moved 1 sticker to “Dogs”.");
+  expect(await pm.stickerCount()).toBe("2 stickers");
+  expect((await pm.tiles()).map((t) => [t.id, t.position])).toEqual([
+    [cats[1], "1"],
+    [cats[2], "2"],
+  ]);
+  // The copies are at the target's end; nothing is left Missing in the source.
+  expect(await pm.page.locator(".pm-tile.missing").count()).toBe(0);
+});
+
+e2e("[PV-12] Send to pack… that cannot copy reports why, and changes nothing", async (e) => {
+  const pm = await openCats(e);
+  const cats = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  await pm.run(async (b) => {
+    const id = b.addPackRow("Dogs", "dogs");
+    await b.addSticker(id, 512, 512, "🐶");
+    b.failSendCopy.add(b.stickerIds(b.packs[0].id)[0]);
+  }, null);
+  await pm.tile(cats[0]).click();
+  await pm.settle(200);
+  await pm.panelButton("Send to pack…").click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(400);
+  await pm.dialog.locator("[data-picker=pack] input").click();
+  await pm.settle(150);
+  await pm.dialog.locator("[data-picker-popup=pack] [cmdk-item]", { hasText: "Dogs" }).click();
+  await pm.clickDialog("Send");
+  await pm.settle(400);
+  // The failure stays in the dialog, with the per-file reason (SendFailure).
+  expect(await pm.dialogTitle()).toBe("Send sticker #1 to pack");
+  const body = await pm.dialogBody();
+  expect(body).toContain("copying failed; nothing was changed");
+  expect(body).toContain("01.png: cannot copy file: the device is not ready");
+  await pm.esc();
+  expect(await pm.stickerCount()).toBe("3 stickers");
+  expect(await pm.notice()).toBe("");
+});
+
+e2e("[PV-13] deleting one sticker and several: the confirmation, the renumbering and the notice", async (e) => {
+  const pm = await openCats(e);
+  const cats = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  await pm.tile(cats[1]).click();
+  await pm.settle(200);
+  await pm.panelButton("Delete").click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  expect(await pm.dialogTitle()).toBe("Delete sticker #2?");
+  expect(await pm.dialogBody()).toContain("The sticker and its file are deleted permanently; the stickers after it move up.");
+  expect(await pm.dialogButtons()).toEqual(["Delete sticker", "Cancel"]);
+  expect(await pm.focusedLabel()).toBe("Cancel");
+  await pm.clickDialog("Delete sticker");
+  await pm.settle(400);
+  expect(await pm.notice()).toBe("Deleted 1 sticker.");
+  expect((await pm.tiles()).map((t) => [t.id, t.position])).toEqual([
+    [cats[0], "1"],
+    [cats[2], "2"],
+  ]);
+
+  // Two stickers: the bulk confirmation counts them, and the Delete key opens it.
+  await pm.tile(cats[0]).click();
+  await pm.tile(cats[2]).click({ modifiers: ["Control"] });
+  await pm.settle(150);
+  await pm.page.keyboard.press("Delete");
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  expect(await pm.dialogTitle()).toBe("Delete 2 stickers?");
+  expect(await pm.dialogBody()).toContain("the pack is renumbered to fill the gaps");
+  await pm.clickDialog("Delete 2 stickers");
+  await pm.settle(400);
+  expect(await pm.notice()).toBe("Deleted 2 stickers.");
+  expect(await pm.stickerCount()).toBe("0 stickers");
+});
+
+e2e("[PV-14] over 120 stickers: the count warns with the reason, not ready to go live", async (e) => {
+  const pm = new Pm(e);
+  await pm.run((b) => b.addBigPack("Big", "big", 121), null);
+  await pm.showList();
+  const row = (await pm.rows()).find((r) => r.title === "Big")!;
+  expect(row.status).toBe("121 / 120");
+  expect(row.statusTitle).toBe("121 stickers: Telegram allows at most 120");
+  await pm.openByRowClick("Big");
+  expect(await pm.stickerCount()).toBe("121 stickers");
+  expect(await pm.countWarns()).toBe(true);
+  const warn = "This pack has 121 stickers; Telegram allows at most 120. Remove 1 before uploading.";
+  expect(await pm.title(pm.page.locator(".pm-sticker-count"))).toBe(warn);
+  // Upload stays available (the cap is a warning, not a block) but is not green.
+  expect(await pm.uploadButton.isEnabled()).toBe(true);
+  expect(await pm.uploadButton.getAttribute("class")).not.toContain("tone-success");
+  expect(await pm.title(pm.uploadButton)).toBe("Upload… — Every sticker in order with its emoji, for uploading through @Stickers");
+});
+
+e2e("[PV-15] the thumbnail slot: empty, present, deleted, and Missing", async (e) => {
+  const pm = await openCats(e);
+  await pm.thumbTile.click();
+  await pm.settle(200);
+  expect(await pm.panel()).toContain("This pack has no thumbnail.");
+  expect(await pm.panelButton("Create…").isEnabled()).toBe(true);
+  // A thumbnail the Library has: the slot previews it and the panel describes it.
+  await pm.run(async (b) => b.addThumbnail(b.packs[0].id), null);
+  await pm.refreshButton.click();
+  await pm.settle(400);
+  expect(await pm.page.locator(".pm-thumb-slot img").getAttribute("alt")).toBe("Thumbnail");
+  await pm.thumbTile.click();
+  await pm.settle(250);
+  expect(await pm.panel()).toContain("thumbnail.png");
+  expect(await pm.panelButton("Replace…").isVisible()).toBe(true);
+
+  // Delete it: the confirmation, then the slot empties.
+  await pm.panelButton("Delete").click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  expect(await pm.dialogTitle()).toBe("Delete thumbnail?");
+  expect(await pm.dialogBody()).toContain("The thumbnail and its file are deleted permanently. The pack's stickers are kept.");
+  await pm.clickDialog("Delete thumbnail");
+  await pm.settle(400);
+  expect(await pm.notice()).toBe("Thumbnail deleted.");
+  expect((await pm.page.locator(".pm-thumb-slot .pm-thumb-empty").innerText()).trim()).toBe("No thumbnail");
+
+  // A thumbnail whose file vanished: the slot and the panel both say Missing.
+  await pm.run(async (b) => {
+    await b.addThumbnail(b.packs[0].id);
+    b.dropThumbnailFile(b.packs[0].id);
+  }, null);
+  await pm.refreshButton.click();
+  await pm.settle(400);
+  expect((await pm.page.locator(".pm-thumb-slot .pm-thumb-empty").innerText()).trim()).toBe("Missing");
+  expect(await pm.page.locator(".pm-thumb-slot.missing .pm-flag").innerText()).toBe("⚠ Missing");
+  await pm.thumbTile.click();
+  await pm.settle(250);
+  expect(await pm.panelBanner()).toContain("Missing: thumbnail.png is not in the pack folder.");
+});
+
+e2e("[PV-16] the copy button copies the Emoji String and flashes the result", async (e) => {
+  const pm = await openCats(e);
+  const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  await pm.tile(ids[0]).click();
+  await pm.settle(250);
+  // A stored Emoji String of two emoji, typed in the box (the box is what is copied).
+  await pm.emojiBox.fill("🎉😎");
+  await pm.emojiBox.press("Enter");
+  await pm.settle(400);
+  const copy = pm.page.locator('button[aria-label="Copy the Emoji String to the clipboard"]');
+  expect(await pm.title(copy)).toBe("Copy to clipboard");
+  await copy.click();
+  await pm.settle(300);
+  expect(await pm.page.evaluate(() => navigator.clipboard.readText())).toBe("🎉😎");
+  // The flash: a green button, the check icon, and the polite live region's text.
+  expect(await copy.getAttribute("class")).toContain("tone-success");
+  expect((await pm.page.locator(".pm-emoji-side [role=status]").innerText()).trim()).toBe("Copied");
+  await pm.settle(1400);
+  expect(await copy.getAttribute("class")).not.toContain("tone-success");
+  expect((await pm.page.locator(".pm-emoji-side [role=status]").innerText()).trim()).toBe("");
+});
