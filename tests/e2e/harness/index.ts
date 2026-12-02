@@ -7,6 +7,17 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
 
+export interface Opts {
+  viewport?: { width: number; height: number };
+  /** Test body ran, errors are reported but not failed on (known-noisy page). */
+  allowPageErrors?: boolean;
+  timeout?: number;
+  /** Query string for the app's URL, e.g. "?library=unconfigured" (the first-run boot). */
+  query?: string;
+  /** Run in a Chromium that draws classic scrollbars (they take 15-17px of width, as in WebView2 on Windows; the default browser hides them). */
+  classicScrollbars?: boolean;
+}
+
 export const REPO = resolve(import.meta.dir, "../../..");
 const HOME = homedir();
 const PORT = Number(process.env.E2E_PORT ?? 5295);
@@ -22,9 +33,11 @@ export const LIBS = process.env.E2E_LD_LIBRARY_PATH ?? join(HOME, ".cache/spm-e2
 export const ACTIVE_TAB = "button.nav-btn[data-active]";
 
 let server: ChildProcess | null = null;
-let browser: Browser | null = null;
-/** A second Chromium that draws classic (space-taking) scrollbars, started on first use (SPM-102). */
-let classicBrowser: Browser | null = null;
+/**
+ * The shared Chromium per scrollbar mode. "classic" draws space-taking scrollbars (as WebView2 does) and is
+ * started on first use (SPM-102); "hidden" is the default browser.
+ */
+const browsers: Record<"hidden" | "classic", Browser | null> = { hidden: null, classic: null };
 
 /** The dev server's pid, so a run that died without cleaning up cannot leave a stale server behind (bun test never fires process "exit"). */
 const PID_FILE = join(REPO, "node_modules/.vite-e2e/e2e-server.pid");
@@ -70,12 +83,11 @@ export async function stopHarness(): Promise<void> {
   server?.kill("SIGKILL");
   server = null;
   rmSync(PID_FILE, { force: true });
-  const b = browser;
-  browser = null;
-  await b?.close().catch(() => {});
-  const c = classicBrowser;
-  classicBrowser = null;
-  await c?.close().catch(() => {});
+  for (const mode of ["hidden", "classic"] as const) {
+    const b = browsers[mode];
+    browsers[mode] = null;
+    await b?.close().catch(() => {});
+  }
 }
 process.on("exit", () => {
   server?.kill("SIGKILL");
@@ -131,7 +143,9 @@ async function startServer(): Promise<void> {
  * scrollbar's width (SPM-102); everything else keeps the hidden-scrollbar browser its measurements were made in.
  */
 async function startBrowser(classicScrollbars = false): Promise<Browser> {
-  if (classicScrollbars ? classicBrowser : browser) return (classicScrollbars ? classicBrowser : browser)!;
+  const mode = classicScrollbars ? "classic" : "hidden";
+  const running = browsers[mode];
+  if (running) return running;
   if (!existsSync(CHROMIUM)) throw new Error(`No browser at ${CHROMIUM}; set E2E_CHROMIUM (see tests/e2e/README.md)`);
   const launched = await chromium.launch({
     executablePath: CHROMIUM,
@@ -139,8 +153,7 @@ async function startBrowser(classicScrollbars = false): Promise<Browser> {
     ignoreDefaultArgs: classicScrollbars ? ["--hide-scrollbars"] : undefined,
     env: { ...process.env, LD_LIBRARY_PATH: [LIBS, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") } as Record<string, string>,
   });
-  if (classicScrollbars) classicBrowser = launched;
-  else browser = launched;
+  browsers[mode] = launched;
   return launched;
 }
 
@@ -156,7 +169,7 @@ export interface App {
 }
 
 /** A fresh page with the app booted onto the Editor tab (the fake backend seeded). */
-export async function openApp(viewport = { width: 1280, height: 860 }, query = "", classicScrollbars = false): Promise<App> {
+export async function openApp({ viewport = { width: 1280, height: 860 }, query = "", classicScrollbars = false }: Opts = {}): Promise<App> {
   const b = await startHarness(classicScrollbars);
   // The copy buttons write text to the system clipboard through the browser API:
   // the permission makes `writeText` (and a test's read-back) work headless.

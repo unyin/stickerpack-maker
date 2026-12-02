@@ -145,12 +145,8 @@
   border-radius: 8px 8px 0 0;
 }
 
-/* A leaf's label always occupies its SEMIBOLD width (SPM-102): the selected
-   leaf is semibold and the others regular, and bold text is wider, so a bare
-   label made the selected leaf and everything after it shift on every tab
-   switch. The zero-height, invisible ::after is the label's own text again at
-   semibold; the box is as wide as the wider of the two lines, so the visible
-   text changes weight without changing the leaf's width. */
+/* A leaf's label always occupies its semibold width (SPM-102): the mechanism
+   is explained in src/views/editor/TabLabel.tsx. */
 .editor-tab-label {
   display: inline-flex;
   flex-direction: column;
@@ -202,7 +198,7 @@
   overflow: visible;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 0 8px 8px 8px;
+  border-radius: 8px;
 }
 
 /* The shrunk-window mode above: vertical scrolling, and `overflow-x: clip` so

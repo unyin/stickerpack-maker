@@ -21,7 +21,7 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 | `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-16` |
 | `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-11` |
 | `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
-| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts` | `SPM-94`, `SPM-98`, `SPM-102` |
+| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts` | `SPM-94`, `SPM-98`, `SPM-102` |
 
 The three buckets are: **Automated** (a running test asserts it), **Sheet-reviewed** (judged by looking at
 `bun run e2e:sheet`), and **Owner-only on the real platform** (a Windows/WebView2/Rust fact no headless
@@ -41,7 +41,7 @@ Chromium run can answer).
 7. [#7] Esc cascade in order: effect (the layer selection stays, SPM-92), then text, then selection.
 8. [#8a]–[#8d] Drag an image from Explorer onto the empty Editor and onto an open session: drop outline; refused while a dialog is open; after several app-tab switches it opens once, not several times. (Simulated Tauri drag-drop event; the real Explorer drag is `O-03`.)
 9. [#9] Type in a text box while panning; switch app tab mid-typing: the text commits.
-10. [#10], [#10b], [#10c] Hover disabled controls (Undo/Redo on a fresh session, sizing tools, Crop, Cut, Remove background, Save while busy): each has its reason in the title, never empty. An enabled control shows its SPEC §2 tooltip in the styled Tooltip, not the native title; the popup takes the pointer and a click dismisses it.
+10. [#10], [#10b], [#10c] Hover disabled controls (hit-tested by `disabled-hover.e2e.ts`, SPM-102: the pointer reaches the control itself, so its title can show) (Undo/Redo on a fresh session, sizing tools, Crop, Cut, Remove background, Save while busy): each has its reason in the title, never empty. An enabled control shows its SPEC §2 tooltip in the styled Tooltip, not the native title; the popup takes the pointer and a click dismisses it.
 11. [#11] Fit / Cover / Long side / Resize at odd image sizes: each enabled exactly when its blocker passes.
 12. [#12] Type in the side-length field: Resize follows the typed value; the typed value is never rewritten.
 13. [#13] Effect sliders (Outline, Glow, Warp): commit by drag, wheel, typing; invalid value reverts on Enter/blur; Esc reverts and blurs. Brush and Tolerance fields commit on Enter/blur (native change), not per keystroke; a refused entry reverts to the current value (SPM-91).
@@ -134,7 +134,7 @@ the Windows system menu.
 
 - [ST-01] Appearance: Light and Dark flip `data-theme`; the choice survives a reload; Follow system tracks the OS setting live and removes the override.
 - [ST-02] Emoji font: all four styles change the drawing stack; Custom asks for a file through the picker, reads it, names it in the "Using:" row, offers "Choose another file…", and switching away and back reuses the remembered file with no picker.
-- [ST-03] Emoji font: a wrong suffix is refused with the core's message and nothing sticks; a file the web engine refuses is reported in the app's own words (never the engine's opaque error) and the earlier style keeps rendering.
+- [ST-03] Emoji font: a wrong suffix is refused with the core's message and nothing sticks; a file the web engine refuses is reported as `<file name> looks like a font, but the app's embedded web engine refused to load it. (<the engine's raw error>)` (file name only, no directory, no further sentence) and the earlier style keeps rendering.
 - [ST-04] Library path: re-pointing at a picked library.db switches the Library (the file's folder is what is passed), says "Status: Ready", and lands back on Settings.
 - [ST-05] Library path: a picked file that is not library.db is refused with Settings' own wording; Cancel keeps the Library and says nothing.
 - [ST-06] Library path: a folder without an intact Library is refused with the core's message and the old path stays.
@@ -151,7 +151,7 @@ the Windows system menu.
 - [SPM-94] A 64-character Title shows whole at the 1100x600 floor: the field wraps and the header row keeps Short Name and the status buttons.
 - [SPM-94] A Title that fits keeps the header on one line at the 1100x600 floor (the field is one 38px row and the other header controls sit on its line).
 
-`picker.e2e.ts` (SPM-98, the shared Picker's arrow-key navigation and highlight):
+`picker.e2e.ts` (SPM-98, the shared Picker's arrow-key navigation and highlight; SPM-102, its rows' flushness):
 
 - [SPM-98] The save dialog's pack picker: ArrowDown/ArrowUp/Home/End and PageDown/PageUp move the single highlight.
 - [SPM-98] The pack picker keeps one highlight: hovering then ArrowDown moves that same highlight.
@@ -165,6 +165,14 @@ the Windows system menu.
 
 - [SPM-102] Left tools panel, at 1350x1000 and at the 1100x600 floor: switching Select / Paint / Effects / Text (forward, then back) leaves the panel, tab strip and body boxes, every leaf's x and width, the body's content width and the first content element unchanged.
 - [SPM-102] Right panel, at both window sizes: the same for Layers / Actions / Emoji.
+- [SPM-102] Right panel in a Thumbnail session at a 400px-high window: the hidden Emoji tab's taller section does not turn the scroll mode on (a sticker session at the same size does).
+- [SPM-102] Both panels, in both themes: the body's four computed corner radii are equal and above 0 (the top-left corner was square), and the pixel at the top-left corner falls through the rounded curve to a transparent or equally rounded element, never the body or a square painter.
+
+`disabled-hover.e2e.ts` (SPM-102, disabled controls keep hover hit-testing so their title shows; SPEC §2):
+
+- [SPM-102] Editor: disabled Undo, Redo and Crop receive the pointer at their centre and carry a title.
+- [SPM-102] Editor, busy: disabled Save and the Long/Short side select receive the pointer at their centre and carry a title.
+- [SPM-102] Pack Manager: a disabled Upload… (empty pack) and a Missing sticker's Open in explorer receive the pointer at their centre and carry a title.
 
 ---
 

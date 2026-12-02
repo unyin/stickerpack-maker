@@ -1,5 +1,6 @@
 // The shared Command picker (src/components/picker.tsx) where SPM-98 found it
-// broken: the Editor's save dialog pack picker, and the font picker that shares
+// broken, and SPM-102's row flushness (rows edge to edge in the popup, square):
+// the Editor's save dialog pack picker, and the font picker that shares
 // the component. Arrow keys, one highlight for the mouse and the keys (SPM-10
 // CMT-259/260/265), Enter picking, and one line per entry as before SPM-54.
 import { expect } from "bun:test";

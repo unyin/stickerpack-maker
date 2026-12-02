@@ -110,7 +110,11 @@ e2e("[ST-03] Emoji font: a wrong suffix and a file the web engine refuses are bo
   await pm.emojiSelect.selectOption("custom");
   await pm.settle(700);
   const [message] = await pm.cardMessages("Emoji font");
-  expect(message).toContain("C:\\fixtures\\broken.ttf looks like a font, but the app's embedded web engine refused to load it.");
+  // Exact shape: file NAME first (no directory), no second sentence, raw engine error in brackets.
+  expect(message.startsWith("broken.ttf looks like a font, but the app's embedded web engine refused to load it. (")).toBe(true);
+  expect(message).not.toContain("fixtures");
+  expect(message).not.toContain("Other apps");
+  expect(message).toMatch(/\([^()]+\)$/);
   expect(await pm.emojiSelect.inputValue()).toBe("android");
   expect((await pm.calls()).includes("set_emoji_style")).toBe(false);
 });

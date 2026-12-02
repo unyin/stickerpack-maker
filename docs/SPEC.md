@@ -226,7 +226,9 @@ dragged straight out of the app or from the explorer.
     focus) and stay open while hovered, so they can be clicked: the popup takes the pointer
     (owner, 2026-12-02). Clicking the popup dismisses it and that click never reaches the
     control beneath; clicking the trigger closes its tooltip, and moving the pointer off both
-    the trigger and the popup closes it.
+    the trigger and the popup closes it. A disabled control still takes the pointer (no
+    `pointer-events: none` on Button or NativeSelect, SPM-102), so hovering it shows its
+    native-title reason; it only does not light up on hover or sink on press.
   - Every message that stays until dismissed has an **X** close button on its left as well as
     **Dismiss** on its right; both do the same (owner decision 2026-11-22). The red message
     line (errors and blocked-action reasons, in the Editor and the Pack Manager) is not such a
@@ -379,6 +381,10 @@ or Settings, a long pack Title).
   fonts Windows itself renders are rejected inside the app — not a bug drawable around) falls
   back to Android with a message in Settings; the over-limit message names the limit up front,
   because the engine's own refusal is an opaque "Invalid font data" (owner decision 2026-11-27).
+  The refused-by-the-engine message shows the file name only (no path): one sentence, "<file>
+  looks like a font, but the app's embedded web engine refused to load it.", followed by the
+  engine's raw error in brackets; explanation plus raw error together is intended, the raw
+  error alone being the earlier problem (owner ruling 2026-12-02).
   The choice changes every emoji in the app without a restart (one font-family stack on the
   emoji fields' shared variable, re-measuring the Emoji String box; since SPM-20, Editor
   text layers' emoji follow the same choice — the Rust text renderer draws them in colour

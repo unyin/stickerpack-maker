@@ -200,7 +200,7 @@ e2e("[#4] mid-drag Erase / Warp / Wand across an app-tab round trip: session, un
 
 // #4b: a stroke held across an app-tab switch is dropped; owner 2026-12-02: accepted behaviour (no test).
 
-e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S otherwise opens Save; Ctrl+V pastes an image; Ctrl+X cuts", async (e) => {
+e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S otherwise opens Save; Ctrl+V pastes an image; Ctrl+X lifts a Cutout layer", async (e) => {
   await e.openImage(FIX.photo);
   await e.toolTab("Paint");
   await e.tool("Erase").click();
@@ -257,8 +257,13 @@ e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S other
     return (await e.pixel(0, Math.round(docX - t.x), Math.round(docY - t.y)))[3];
   };
   expect(await sourceAlpha(285, 285), "the source pixel inside the rectangle is opaque before the cut").toBe(255);
+  // Ctrl+X writes nothing to the system clipboard: a sentinel put there first must survive the cut.
+  const SENTINEL = "spm-102 clipboard sentinel";
+  await e.page.evaluate((t) => navigator.clipboard.writeText(t), SENTINEL);
+  const sourceId = (await e.layers()).find((l) => l.selected)!.id;
   await e.page.keyboard.press("Control+x");
   await e.page.waitForFunction((k) => document.querySelectorAll(".editor-layers-list li").length === k + 1, n);
+  expect(await e.page.evaluate(() => navigator.clipboard.readText()), "Ctrl+X left the system clipboard alone").toBe(SENTINEL);
   expect((await e.actions()).at(-1)).toMatch(/Cut/);
   // Cut is the Cut tool, not a clipboard operation (SPEC §6): the selected pixels are lifted into a new
   // layer named "Cutout" (directly above the source, selected), and the source is transparent where they were.
@@ -266,6 +271,9 @@ e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S other
   expect(layers.map((l) => l.name), "the new layer is named Cutout").toContain("Cutout");
   const cutout = layers.find((l) => l.name === "Cutout")!;
   expect(cutout.selected, "the cutout is the selected layer").toBe(true);
+  // "Directly above the source" in the document's own layer order (index 0 is the bottom).
+  const order = (await e.sessionDoc()).layers.map((l) => l.id);
+  expect(order.indexOf(cutout.id), "the Cutout sits directly above its source layer").toBe(order.indexOf(sourceId) + 1);
   expect(await sourceAlpha(285, 285), "the source's pixels in the cut region are now transparent").toBe(0);
   expect(await sourceAlpha(350, 350), "while pixels outside the region are untouched").toBe(255);
   // one undo step: Undo brings the source pixels back and removes the layer

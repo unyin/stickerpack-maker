@@ -22,6 +22,12 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 /** Half a pixel of slack: sub-pixel layout rounding is not a spill. */
 const SLACK = 0.5;
 
+/** The tab that labels a section (aria-labelledby), or null when it has none in the document. */
+function tabOf(section: HTMLElement): HTMLElement | null {
+  const id = section.getAttribute("aria-labelledby");
+  return id ? section.ownerDocument.getElementById(id) : null;
+}
+
 export function useToolsBodyScroll(activeTab?: string): RefObject<HTMLDivElement | null> {
   const body = useRef<HTMLDivElement>(null);
 
@@ -45,6 +51,19 @@ export function useToolsBodyScroll(activeTab?: string): RefObject<HTMLDivElement
     // `hidden` flags back; the shown one is the plain scrollHeight read. The
     // measurement is idempotent: it also runs from the observer below, which
     // fires again when the mode itself changes the body's box.
+    //
+    // The flags it toggles are React-owned (the panels render `hidden` from
+    // their tab state), so the whole show-one/restore pass happens inside this
+    // one synchronous read: React must never re-render in the middle of it, and
+    // no await or callback may sit between the first flag set and the restore.
+    //
+    // A section whose own tab cannot be shown (the right panel's Emoji tab in
+    // Thumbnail mode) is skipped: content nobody can reach must not turn the
+    // scroll mode on for the tabs that can be shown.
+    const reachable = (c: HTMLElement): boolean => {
+      const tab = tabOf(c);
+      return tab === null || !tab.hidden;
+    };
     const spills = (): boolean => {
       const limit = el.clientHeight + SLACK;
       const sections = [...el.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
@@ -52,6 +71,7 @@ export function useToolsBodyScroll(activeTab?: string): RefObject<HTMLDivElement
       const top = el.scrollTop; // hiding the shown section clamps it to 0
       let spill = false;
       for (const only of sections) {
+        if (!reachable(only)) continue;
         for (const c of sections) c.hidden = c !== only;
         if (el.scrollHeight > limit) {
           spill = true;
@@ -73,11 +93,17 @@ export function useToolsBodyScroll(activeTab?: string): RefObject<HTMLDivElement
     const sizes = new ResizeObserver(measure);
     sizes.observe(el);
     const watched = new Set<Element>();
+    // A tab appearing or disappearing changes which sections count, and it does
+    // not resize the body: watch each section's tab for its `hidden` flag. Only
+    // the tabs are observed, never the sections, whose flags measure() toggles.
+    const tabFlags = new MutationObserver(measure);
     const watchChildren = (): void => {
       for (const child of el.children) {
         if (watched.has(child)) continue;
         watched.add(child);
         sizes.observe(child);
+        const tab = child instanceof HTMLElement ? tabOf(child) : null;
+        if (tab) tabFlags.observe(tab, { attributes: true, attributeFilter: ["hidden"] });
       }
       measure();
     };
@@ -87,6 +113,7 @@ export function useToolsBodyScroll(activeTab?: string): RefObject<HTMLDivElement
     return () => {
       sizes.disconnect();
       structure.disconnect();
+      tabFlags.disconnect();
     };
   }, []);
 
