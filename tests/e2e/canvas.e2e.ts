@@ -283,6 +283,17 @@ e2e("[#7] Esc cascade, innermost first: region, then the effect preview (selecti
   await e.page.keyboard.press("Escape");
   expect((await e.layers())[0].selected, "the next Esc clears the selection").toBe(false);
 
+  // nothing selected, Outline active: Esc returns to Move (SPM-92; replaces "Esc with nothing selected changes nothing")
+  expect((await e.layers()).filter((l) => l.selected)).toHaveLength(0);
+  await e.toolTab("Effects");
+  await e.tool("Outline").click();
+  expect(await e.tool("Outline").getAttribute("aria-pressed")).toBe("true");
+  await e.page.keyboard.press("Escape");
+  expect(await e.tool("Outline").getAttribute("aria-pressed")).toBe("false");
+  expect((await e.layers()).filter((l) => l.selected), "still nothing selected").toHaveLength(0);
+  await e.toolTab("Select");
+  expect(await e.tool("Move").getAttribute("aria-pressed")).toBe("true");
+
   // text: an open edit takes Esc, leaving the selection and the tool alone
   await e.page.locator(".editor-layers-list li").first().click();
   await e.toolTab("Text");

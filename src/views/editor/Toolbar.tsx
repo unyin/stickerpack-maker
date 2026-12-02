@@ -10,7 +10,7 @@ import { editorController as controller } from "../../editor/app/editor-controll
 import { fillToBox, fitToBox, scaleLongestSide, type ResizeSide } from "../../editor/model/document";
 import { saveBlocker } from "../../editor/save";
 import { sizeToolBlocker, type SizeTool } from "../../editor/view/geometry";
-import { useControllerVersion } from "./store";
+import { enteredOf, useControllerVersion } from "./store";
 import { blockedTitle } from "./titles";
 
 /**
@@ -19,11 +19,6 @@ import { blockedTitle } from "./titles";
  * code never writes its value, so a half-typed number is never rewritten.
  */
 let typedSide = "";
-
-/** The free-resize field as a number; NaN when empty (so the shared rule rejects it). */
-function enteredOf(text: string): number {
-  return text.trim() === "" ? NaN : Number(text);
-}
 
 const saveStem = "Save… (Ctrl+S)";
 const undoStem = "Undo (Ctrl+Z)";

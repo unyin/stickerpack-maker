@@ -19,6 +19,7 @@ import { backgroundTarget, restoreBlocker } from "../model/background";
 import { beginStroke, BRUSH_SIZE, finishStroke, strokeTo, type BrushMode, type Stroke } from "../model/brush";
 import type { EditorSession } from "../model/session";
 import type { CanvasTool } from "../model/tools";
+import { TEXT_EDIT_CLASS } from "./text-edit";
 import { fitView, hexOf, panView, selectModeFor, zoomAround, type ViewTransform } from "./geometry";
 import { distance, lassoDoubleClick, lassoDrag, lassoPress, lassoPreview, lassoRelease, lassoUndo, type LassoDraft } from "./lasso";
 
@@ -403,9 +404,11 @@ export class EditorStage {
         this.pressPick();
         // A pick that restyled an open text edit has handed focus back to its
         // textarea (SPM-90): the press's own default focus step would blur it
-        // again and end the edit, so it is cancelled. Any other pick keeps the
-        // default (the canvas press releases the eyedropper button's focus).
-        if (document.activeElement instanceof HTMLTextAreaElement) e.evt.preventDefault();
+        // again and end the edit, so it is cancelled. Only the typing overlay
+        // counts (never the Emoji box); with no text edit holding focus there, the
+        // default focus step stays.
+        const active = document.activeElement;
+        if (active instanceof HTMLTextAreaElement && active.classList.contains(TEXT_EDIT_CLASS)) e.evt.preventDefault();
         return;
       }
       this.pickConsumedClick = false; // a fresh press: its own click is not the pick's

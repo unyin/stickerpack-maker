@@ -28,7 +28,7 @@ import { cutBlocker } from "../../editor/view/geometry";
 import { ImperativeNode } from "../../react/ImperativeNode";
 import { blockedTitle, toolTitle } from "./titles";
 import { TextControls } from "./TextControls";
-import { useControllerVersion, useNativeChange } from "./store";
+import { enteredOf, useControllerVersion, useNativeChange } from "./store";
 
 const TABS: readonly ToolsPanelTab[] = ["select", "paint", "effects", "text"];
 const TAB_LABELS: Record<ToolsPanelTab, string> = { select: "Select", paint: "Paint", effects: "Effects", text: "Text" };
@@ -94,8 +94,7 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
   const toleranceInput = useRef<HTMLInputElement>(null);
   const brushInput = useRef<HTMLInputElement>(null);
   useNativeChange(toleranceInput, (input) => {
-    // Empty is a refused entry, not 0 (the sliders' rule, SPEC §6): 0 is a valid tolerance and must be typed.
-    const value = input.value.trim() === "" ? NaN : Number(input.value);
+    const value = enteredOf(input.value); // empty is refused, not 0 (0 is a valid tolerance and must be typed)
     const problem = toleranceProblem(value);
     if (problem) {
       controller.say(problem);
@@ -106,7 +105,7 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
     input.blur();
   });
   useNativeChange(brushInput, (input) => {
-    const size = Number(input.value);
+    const size = enteredOf(input.value);
     const problem = brushSizeProblem(size);
     if (problem) {
       controller.say(problem);

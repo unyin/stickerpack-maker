@@ -114,9 +114,10 @@ function withinTextSection(nodes: TextEditNodes, target: EventTarget | null): bo
  *    colour pick is not a click elsewhere: the eyedroppers' sample restyles
  *    the pending style. A press while the overlay still holds focus commits
  *    here too, which is idempotent with the blur that follows it. Only the
- *    primary button commits: a middle-button pan or a right-click while
- *    typing keeps the edit open, as before SPM-87 (SPEC §6: the box follows
- *    the view while it is panned).
+ *    primary button commits through this path: a middle-button pan keeps the
+ *    edit open (SPEC §6: the box follows the view while it is panned). A
+ *    right-click on the canvas ends the edit through the blur; a right-click
+ *    on the textarea keeps it open (owner ruling 2026-12-02).
  *  - a LEFT press INSIDE the Text tab's own panel — its blank space, the
  *    padding around a row, anything that is neither one of the five style
  *    controls and their eyedroppers nor the Add text / Edit text buttons —

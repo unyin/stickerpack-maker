@@ -21,7 +21,7 @@ import { FontPicker } from "../../editor/view/font-picker";
 import { editTextBlocker, fontChoices, textBlocker } from "../../editor/view/geometry";
 import { ImperativeNode } from "../../react/ImperativeNode";
 import { bindTextEditGuards, editText, keepEditOnLabelClick } from "./text-overlay";
-import { useControllerVersion, useNativeChange } from "./store";
+import { enteredOf, useControllerVersion, useNativeChange } from "./store";
 import { blockedTitle } from "./titles";
 
 // The text controls' Name stems (the §2 title contract): each control's
@@ -150,11 +150,12 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   }, []);
 
   useNativeChange(fontSizeInput, (input) => {
-    const size = Number(input.value);
+    const size = enteredOf(input.value);
     const problem = fontSizeProblem(size);
     if (problem) {
       controller.say(problem);
-      input.value = String(shownTextStyle().fontSize); // refused: back to the value it held (SPM-91); the focus guard would keep the typed text
+      // Refused: back to the value it held (SPM-91). The post-render sync skips a focused field, so without this the typed text would stay.
+      input.value = String(shownTextStyle().fontSize);
       return;
     }
     controller.restyle({ fontSize: size });
@@ -171,12 +172,12 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   useNativeChange(outlineWidthInput, (input) => {
     // Empty reverts like every slider field's rule (SPEC §6, owner decision
     // 2026-11-23): it never means 0, which would silently remove the outline.
-    const raw = input.value.trim();
-    const width = raw === "" ? NaN : Number(raw);
+    const width = enteredOf(input.value);
     const problem = outlineWidthProblem(width);
     if (problem) {
       controller.say(problem);
-      input.value = String(shownTextStyle().outline?.width ?? 0); // refused: back to the value it held (SPM-91)
+      // Refused: back to the value it held (SPM-91), for the same reason as the size field above.
+      input.value = String(shownTextStyle().outline?.width ?? 0);
       return;
     }
     // The colour the picker shows rides along, so width first, colour

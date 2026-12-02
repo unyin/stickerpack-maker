@@ -42,6 +42,9 @@ export interface TextEditHandlers {
   parks?(target: EventTarget | null): boolean;
 }
 
+/** The typing overlay's class: how the stage tells it from any other textarea (SPM-90). */
+export const TEXT_EDIT_CLASS = "editor-text-edit";
+
 export class TextEditOverlay {
   private textarea: HTMLTextAreaElement | null = null;
   /** The open overlay's commit/cancel decision, so a view-driven commit ends it the same way. */
@@ -81,7 +84,7 @@ export class TextEditOverlay {
   open(request: TextEditRequest, handlers: TextEditHandlers): void {
     this.close();
     const area = document.createElement("textarea");
-    area.className = "editor-text-edit";
+    area.className = TEXT_EDIT_CLASS;
     area.value = request.text;
     area.spellcheck = false;
     area.setAttribute("aria-label", "Text");

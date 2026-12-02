@@ -180,12 +180,12 @@ export function nextEffectBasis(basis: EffectBasis, doc: Doc, selection: readonl
 }
 
 /**
- * Whether an Esc press ends an Outline/Glow tool (SPM-92, owner decision
- * 2026-12-02, replacing CMT-243's "a deselect is a discard"): with an effect
- * tool active, Esc discards ONLY the effect (back to Move) and the layer
- * selection stays; the next Esc, with no effect left, clears the selection as
- * usual. Every other tool (Warp, Erase, Restore) keeps today's Esc: the
- * selection clears, the tool stays.
+ * Whether an Esc press ends the tool: true for Outline and Glow (SPM-92,
+ * owner decision 2026-12-02, replacing CMT-243's "a deselect is a discard"
+ * and the 2026-11-23 "nothing selected changes nothing"), whatever the
+ * selection. The caller then goes back to Move and keeps the layer selection;
+ * the next Esc, with no effect left, clears it. False for every other tool,
+ * whose Esc is the plain selection clear.
  */
 export function escDiscardsEffect(tool: CanvasTool): boolean {
   return effectKindOf(tool) !== null;

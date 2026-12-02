@@ -882,10 +882,10 @@ pass.
     work the same way. Every Editor number field that refuses an entry does the same
     (SPM-91, owner decision 2026-12-02): at Enter or blur the field goes back to the
     value it last held — the current one, nothing changed — instead of keeping the
-    refused text, and the refusal message shows as before. This covers the Text tab's
-    Size and Outline width, Brush, Tolerance and the effect sliders' number boxes; the
-    free-resize side-length field is the one exception, its typed text never being
-    rewritten (§Crop and sizing). Nothing reverts while typing.
+    refused text, and the fields that give a refusal message still show it. This covers
+    the Text tab's Size and Outline width, Brush, Tolerance and the effect sliders'
+    number boxes; the free-resize side-length field is the one exception, its typed text
+    never being rewritten (§Crop and sizing). Nothing reverts while typing.
   - Every colour picker in the Editor (outline, glow and text) has an eyedropper beside
     it (owner decision 2026-11-23; canvas-only per CMT-296: the browser EyeDropper API
     ships in WebView2 but its sampler does not work in the embedded runtime): clicking it
@@ -893,13 +893,13 @@ pass.
     pointer, showing the zoomed pixels and the #rrggbb under it — and a click samples the
     composited pixel as shown (every layer and a visible effect preview included; the
     guides, rings and the loupe excluded) and applies it exactly as typing it into the
-    picker would, so the tool and its preview stay, recoloured. A pick made while a text
-    edit is open (the Text tab's two eyedroppers) keeps that edit open: the colour
+    picker would, so the tool and its preview stay, recoloured. A pick made while a
+    text edit is open (the Text tab's two eyedroppers) keeps that edit open: the colour
     restyles it live and focus returns to the text box with the caret where it was
-    (SPM-90, SPM-87). Wheel zoom and middle-drag
-    pan keep working during the pick; a fully transparent spot refuses, saying so in the
-    message line, and the pick stays for another try; Esc, switching tools or ending the
-    session cancels the pick.
+    (SPM-90, SPM-87). Wheel zoom and middle-drag pan keep working during the pick; a
+    fully transparent spot refuses, saying so in the message line, and the pick stays
+    for another try (an open text edit stays open too); Esc, switching tools or ending
+    the session cancels the pick.
   - The unapplied preview (owner decision 2026-11-22) exists only until Apply: switching
     tool (or **Cancel**), picking another layer as the target (in the Layers list;
     re-picking the layer that is already the target, such as the base image while
@@ -910,11 +910,13 @@ pass.
     the undo history. An **Esc** with an Outline or Glow preview active is a discard of the
     effect ONLY (SPM-92, owner decision 2026-12-02, replacing the 2026-11-23 rule that a
     deselecting Esc was the discard): back to Move, and the layer selection stays; the
-    next Esc, with no effect left, clears the selection as usual. Re-picking the
-    already-target layer is not a discard (owner decision 2026-11-23). Every discard also returns to the Move tool (owner decision
-    2026-11-22). An unapplied preview alone does not make the document dirty, so closing
-    warns only about applied, unsaved changes. Settings keep their latest values until the
-    app closes (never saved; each app start uses the defaults).
+    next Esc, with no effect left, clears the selection as usual. This also holds with
+    nothing selected: Esc then returns to Move (it replaces the 2026-11-23 rule that Esc
+    with nothing selected changes nothing). Re-picking the already-target layer is not
+    a discard (owner decision 2026-11-23). Every discard also returns to the Move tool
+    (owner decision 2026-11-22). An unapplied preview alone does not make the document
+    dirty, so closing warns only about applied, unsaved changes. Settings keep their
+    latest values until the app closes (never saved; each app start uses the defaults).
   - The effect grows the layer: an outline or glow reaching past the layer's edge makes
     the layer larger (its top-left moves out), not clipped; the save still clips to the
     canvas. Sizes are in on-screen document px, so a scaled layer looks the same.

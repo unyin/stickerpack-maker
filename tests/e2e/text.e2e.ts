@@ -144,6 +144,18 @@ e2e("[#30] with an edit open: font, size, colour, outline colour, outline width 
   await e.field("Font size").press("Enter");
   await stays("size");
   expect((await style()).size).toBe("120px");
+  // a refused size mid-edit reverts to the edit's pending value, keeps the edit open and shows the message
+  await e.field("Font size").fill("30");
+  await e.field("Font size").press("Enter");
+  await stays("size 30");
+  await e.field("Font size").fill("5000");
+  await e.field("Font size").press("Enter");
+  expect(await e.field("Font size").inputValue(), "refused size reverts to the pending value").toBe("30");
+  expect(await overlayOpen(e), "refused size: edit stays open").toBe(true);
+  expect(await e.say()).toBe("The font size must be a whole number of pixels from 1 to 1000.");
+  await e.field("Font size").fill("120");
+  await e.field("Font size").press("Enter");
+  await stays("size back to 120");
   // colour
   await colour(e, "Text colour").fill("#0000ff");
   await stays("colour");
@@ -155,6 +167,11 @@ e2e("[#30] with an edit open: font, size, colour, outline colour, outline width 
   const pending = () => e.page.evaluate(() => JSON.parse(JSON.stringify((globalThis as any).__spmController.editStyle)));
   expect((await pending()).outline, "outline width is live in the pending style").toMatchObject({ width: 5 });
   expect(await e.field("Text outline width").inputValue()).toBe("5");
+  await e.field("Text outline width").fill("500");
+  await e.field("Text outline width").press("Enter");
+  expect(await e.field("Text outline width").inputValue(), "refused width reverts to the pending value").toBe("5");
+  expect(await overlayOpen(e), "refused width: edit stays open").toBe(true);
+  expect(await e.say()).toBe("The outline width must be a whole number of pixels from 0 to 100 (0 for no outline).");
   await colour(e, "Text outline colour").fill("#ff00ff");
   await stays("outline colour");
   expect((await pending()).outline, "outline colour is live in the pending style").toMatchObject({ width: 5, color: "#ff00ff" });
@@ -179,6 +196,20 @@ e2e("[#30b] both eyedroppers keep the edit open, restyle it and give focus back 
   expect(await caret()).toEqual([3, 3]);
   // the square fixture's quadrants: (100,100) and (400,400) hold different colours
   const picked: string[] = [];
+  // a click outside the image is a fully transparent spot: refused, the edit stays open and the pick stays
+  await e.page.locator('.editor-field:has(.editor-cap:text("Text colour")) button.editor-eyedropper').click();
+  await e.clickDoc(-15, -15);
+  await e.idle();
+  expect(await e.say(), "a transparent spot refuses with its reason").toContain("Nothing to pick there");
+  expect(await overlayOpen(e), "refused pick: edit stays open").toBe(true);
+  // the pick stayed: a click on the image applies the colour with no second eyedropper press
+  const textColour = e.page.locator('.editor-field:has(.editor-cap:text("Text colour")) input[type=color]');
+  expect(await textColour.inputValue()).toBe("#000000");
+  await e.clickDoc(100, 100);
+  await e.idle();
+  expect(await textColour.inputValue(), "the still-active pick applied the colour").not.toBe("#000000");
+  expect(await overlayOpen(e), "edit still open after the pick").toBe(true);
+  expect(await activeIsOverlay(e), "focus back in the textarea").toBe(true);
   for (const [cap, at] of [["Text colour", [100, 100]], ["Outline colour", [400, 400]]] as const) {
     if (cap === "Outline colour") await e.field("Text outline width").fill("6"), await e.field("Text outline width").press("Enter");
     await e.page.locator(`.editor-field:has(.editor-cap:text("${cap}")) button.editor-eyedropper`).click();
