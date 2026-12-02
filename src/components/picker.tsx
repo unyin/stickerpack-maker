@@ -114,7 +114,7 @@ export function Picker<T>({
       </Tip>
       <div
         hidden={!open}
-        className={`absolute top-full left-0 z-30 mt-1 rounded-lg border border-input bg-popover shadow-lg ${
+        className={`absolute top-full left-0 z-30 mt-1 overflow-hidden rounded-lg border border-input bg-popover shadow-lg ${
           kind === "font" ? "w-[300px]" : "w-full"
         }`}
         data-picker-popup={kind}
@@ -130,7 +130,10 @@ export function Picker<T>({
               value={keyOf(item)}
               // cmdk writes data-selected on EVERY item ("false" on the rest), so the
               // highlight matches the value: one item is painted, not the whole list.
-              className="cursor-pointer data-[selected=true]:shadow-[inset_3px_0_var(--accent-ink)]"
+              // The rows are flush with the popup's sides (owner, 2026-12-02, SPM-102): square ends, and
+              // the popup's own rounded corners (overflow-hidden above) trim the first and last row.
+              // The save dialog is a dialog-content, whose rule rounds every command item: beaten here.
+              className="cursor-pointer rounded-none! in-data-[slot=dialog-content]:rounded-none! data-[selected=true]:shadow-[inset_3px_0_var(--accent-ink)]"
               onSelect={() => {
                 dismiss();
                 if (value === null || itemKey(value) !== itemKey(item)) onPick(item);

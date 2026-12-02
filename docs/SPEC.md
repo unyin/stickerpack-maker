@@ -150,7 +150,10 @@ dragged straight out of the app or from the explorer.
     `openDialog`/`confirmChoice` take React bodies while `dialogOpen()` stays what the
     keyboard guards poll; the pickers (the fonts, the target pack of Save and Send to pack)
     are the Command-based `src/components/picker.tsx`, keeping the old combobox's
-    type-to-search, arrow keys, Enter/click pick, and the blur and Esc revert; and every
+    type-to-search, arrow keys, Enter/click pick, and the blur and Esc revert; the list's rows
+    are **flush with the dropdown's sides** — square ends, no side inset, the highlight spanning
+    the full width — and only the popup's own rounded corners trim the first and last row (owner
+    finding, 2026-12-02, SPM-102); and every
     control's tooltip renders through `src/components/Tip.tsx` (shadcn Tooltip, one
     `TooltipProvider` per React root, 500ms). A disabled control keeps the native `title`:
     Chromium suppresses its mouse events, so a styled tooltip could never open there and the

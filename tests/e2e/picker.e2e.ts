@@ -192,3 +192,65 @@ e2e("[SPM-98] the font picker (the same Picker): arrow keys move its one highlig
     expect(line.entryHeight, `${line.text}: a single line of text`).toBeLessThan(28);
   }
 });
+
+/** What the owner sees of a list's rows: their ends against the list's inner edges, their rounding, the popup's clip. */
+async function rowEnds(popup: Locator) {
+  return popup.evaluate((el) => {
+    const list = el.querySelector("[cmdk-list]") as HTMLElement;
+    const listLeft = list.getBoundingClientRect().left + list.clientLeft;
+    const listRight = listLeft + list.clientWidth;
+    const popupBox = el.getBoundingClientRect();
+    const border = parseFloat(getComputedStyle(el).borderLeftWidth);
+    const rows = [...el.querySelectorAll("[cmdk-item]")] as HTMLElement[];
+    return {
+      popupInnerLeft: popupBox.left + border,
+      popupInnerRight: popupBox.right - border,
+      listLeft,
+      listRight,
+      popupOverflow: getComputedStyle(el).overflow,
+      popupRadius: getComputedStyle(el).borderTopLeftRadius,
+      rows: rows.map((r) => {
+        const b = r.getBoundingClientRect();
+        const cs = getComputedStyle(r);
+        return {
+          left: b.left,
+          right: b.right,
+          radii: [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius],
+        };
+      }),
+    };
+  });
+}
+
+function expectFlush(ends: Awaited<ReturnType<typeof rowEnds>>, what: string): void {
+  expect(ends.rows.length, `${what}: rows are listed`).toBeGreaterThan(2);
+  expect(ends.popupOverflow, `${what}: the popup clips its square rows to its own rounded corners`).toBe("hidden");
+  expect(parseFloat(ends.popupRadius), `${what}: the popup keeps its rounded corners`).toBeGreaterThan(0);
+  expect(Math.abs(ends.listLeft - ends.popupInnerLeft), `${what}: no inset between the popup's frame and the list`).toBeLessThan(0.5);
+  expect(Math.abs(ends.listRight - ends.popupInnerRight), `${what}: the list reaches the popup's right frame`).toBeLessThan(0.5);
+  for (const [i, row] of ends.rows.entries()) {
+    expect(Math.abs(row.left - ends.listLeft), `${what}: row ${i} starts at the list's left edge`).toBeLessThan(0.5);
+    expect(Math.abs(row.right - ends.listRight), `${what}: row ${i} ends at the list's right edge`).toBeLessThan(0.5);
+    expect(row.radii, `${what}: row ${i} is square`).toEqual(["0px", "0px", "0px", "0px"]);
+  }
+}
+
+e2e("[SPM-102] the pickers' rows are flush with the dropdown's sides: square, no side inset, the highlight spans the full width, the accent bar stays", async (e) => {
+  await openPackList(e);
+  const items = packItems(e);
+  expectFlush(await rowEnds(packPopup(e)), "pack picker");
+  // the highlighted row's fill is the full row, and its inset accent bar is still drawn
+  await press(e, "ArrowDown");
+  const [index] = await highlight(items);
+  const shadow = await items.nth(index).evaluate((el) => getComputedStyle(el).boxShadow);
+  expect(shadow, "the highlighted row keeps its inset accent bar").toMatch(/inset/);
+});
+
+e2e("[SPM-102] the font picker (the same Picker) has the same flush, square rows", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.toolTab("Text");
+  await e.fontPicker.input.click();
+  await e.fontPicker.options.first().waitFor();
+  await e.settle();
+  expectFlush(await rowEnds(e.fontPicker.popup), "font picker");
+});

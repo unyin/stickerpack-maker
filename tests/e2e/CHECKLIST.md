@@ -158,6 +158,8 @@ the Windows system menu.
 - [SPM-98] Enter picks the highlighted pack: the field shows its Title, the list closes, Save enables.
 - [SPM-98] One line per pack in the four old columns, a long Title ellipsizes, the list is the field's width.
 - [SPM-98] The font picker (the same Picker): arrow keys move its one highlight, its entries are one line.
+- [SPM-102] The pack picker's rows are flush with the dropdown's sides (SPEC §2): row edges equal the list's inner edges, which equal the popup's inner frame; every row's computed border-radius is 0; the popup clips to its own rounded corners; the highlighted row keeps its inset accent bar.
+- [SPM-102] The font picker (the same Picker) has the same flush, square rows.
 
 `panel-jump.e2e.ts` (SPM-102, the side panels' tab switching; SPEC §6 Layout; runs in a Chromium that draws classic scrollbars, as WebView2 does):
 
