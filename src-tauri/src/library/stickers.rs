@@ -682,7 +682,7 @@ pub fn send_to_pack(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::files::{is_temp, sticker_file_name};
+    use crate::library::files::{fault, is_temp, sticker_file_name};
     use crate::library::packs::{create_pack, pack_dir};
     use crate::library::schema::{load_pack, load_sticker, load_stickers, Pack};
     use rusqlite::params;
@@ -804,7 +804,14 @@ mod tests {
     /// The shared fixture (src/shared/emoji-count-cases.json) is also run
     /// against the webview's counter (tests/emoji-count.test.ts). A case may
     /// pin a known `rustCount` that differs from the expected `count`.
-    fn emoji_cases() -> Vec<(String, String, usize, Option<usize>)> {
+    struct Case {
+        name: String,
+        text: String,
+        count: usize,
+        rust_count: Option<usize>,
+    }
+
+    fn emoji_cases() -> Vec<Case> {
         let doc: serde_json::Value =
             serde_json::from_str(include_str!("../../../src/shared/emoji-count-cases.json")).unwrap();
         doc["cases"]
@@ -815,7 +822,7 @@ mod tests {
                 let name = c["name"].as_str().unwrap().to_string();
                 let text = c["text"].as_str().unwrap().repeat(c["repeat"].as_u64().unwrap_or(1) as usize);
                 let count = c["count"].as_u64().unwrap() as usize;
-                (name, text, count, c["rustCount"].as_u64().map(|n| n as usize))
+                Case { name, text, count, rust_count: c["rustCount"].as_u64().map(|n| n as usize) }
             })
             .collect()
     }
@@ -824,14 +831,14 @@ mod tests {
     fn emoji_count_matches_the_shared_cases() {
         let cases = emoji_cases();
         assert!(cases.len() > 40);
-        for (name, text, count, rust_count) in cases {
+        for Case { name, text, count, rust_count } in cases {
             assert_eq!(emoji_count(&text), rust_count.unwrap_or(count), "case {name:?}");
         }
     }
 
     #[test]
     fn pinned_rust_differences_still_differ_from_the_expected_count() {
-        for (name, _, count, rust_count) in emoji_cases() {
+        for Case { name, count, rust_count, .. } in emoji_cases() {
             if let Some(pinned) = rust_count {
                 assert_ne!(pinned, count, "case {name:?} no longer differs; drop its rustCount");
             }
@@ -1406,11 +1413,10 @@ mod tests {
             let failing_source = lib.dir_of(src.id).join(&s[failing - 1].file_name);
             let target_dir = lib.dir_of(dst.id);
             let target_before: Vec<_> = fs::read_dir(&target_dir).unwrap().map(|e| e.unwrap().file_name()).collect();
-            let _reset = crate::library::files::fault::Reset;
-            crate::library::files::fault::fail_nth_copy(failing);
+            let _reset = fault::Reset;
+            fault::fail_nth_copy(failing);
             let failure = send_to_pack(&mut lib.conn, lib.dir.path(), &[s[0].id, s[1].id, s[2].id], dst.id, true)
                 .unwrap_err();
-            crate::library::files::fault::reset();
             assert_eq!(failure.file_errors.len(), 1, "failing copy {failing}");
             assert_eq!(failure.file_errors[0].path, failing_source);
             assert!(lib.tags(dst.id).is_empty());
@@ -1431,10 +1437,11 @@ mod tests {
         let s = lib.seed(src.id, &["A", "B", "C"]);
         // Copies land in dst; the source folder refuses the delete renames.
         let src_dir = lib.dir_of(src.id);
-        let _reset = crate::library::files::fault::Reset;
-        crate::library::files::fault::block(&src_dir);
-        let result = send_to_pack(&mut lib.conn, lib.dir.path(), &[s[0].id], dst.id, true);
-        crate::library::files::fault::reset();
+        let result = {
+            let _reset = fault::Reset;
+            fault::block(&src_dir);
+            send_to_pack(&mut lib.conn, lib.dir.path(), &[s[0].id], dst.id, true)
+        };
         let report = result.unwrap();
         assert_eq!(report.copied.len(), 1);
         assert_eq!(lib.tags(dst.id), some(&["A"]));

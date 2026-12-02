@@ -289,9 +289,10 @@ pub(crate) fn apply_plan_with_fault(
     Ok(())
 }
 
-/// The engine's file moves go through these two wrappers so tests can make
-/// them fail on every OS (see `fault`); outside tests they are plain `fs`.
-fn engine_rename(from: &Path, to: &Path) -> std::io::Result<()> {
+/// File and folder moves and deletes (here and in `packs`) go through these
+/// wrappers so tests can make them fail on every OS (see `fault`); outside
+/// tests they are plain `fs`.
+pub(crate) fn engine_rename(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(test)]
     fault::check_blocked(from)?;
     fs::rename(from, to)
@@ -301,6 +302,12 @@ fn engine_remove_file(path: &Path) -> std::io::Result<()> {
     #[cfg(test)]
     fault::check_blocked(path)?;
     fs::remove_file(path)
+}
+
+pub(crate) fn engine_remove_dir_all(dir: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    fault::check_blocked(dir)?;
+    fs::remove_dir_all(dir)
 }
 
 /// Phase 1: move every step's source (if present) to its deterministic
@@ -710,7 +717,7 @@ mod tests {
     /// A recovery interrupted at each of its own steps must itself be
     /// recoverable: replaying it lands on the committed state (ADR-0004).
     /// Interrupting after the vacate pass or before the first placement is
-    /// safe today; the ignored test below is the case that is not.
+    /// safe today; the ignored SPM-100 tests below are the cases that are not.
     #[test]
     fn an_interrupted_recovery_that_has_not_placed_anything_replays_cleanly() {
         for point in [FaultPoint::AfterPhase1, FaultPoint::Phase2Step(0)] {
@@ -763,6 +770,39 @@ mod tests {
         // Recovery dies after placing step 1 (001.png's content now sits at 002.png).
         roll_forward_with_fault(&h.conn, h.path(), 1, &|p| {
             if p == FaultPoint::Phase2Step(1) {
+                Err("recovery crash".to_string())
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap_err();
+        let replay = recover(&h.conn, h.path(), 1);
+        assert!(replay.is_ok(), "the replay of an interrupted recovery failed: {replay:?}");
+        assert_rotation_final(&h);
+    }
+
+    /// SPM-100, the last-step case: recovery places every file but dies
+    /// before `clear_journal`. Phase is still 0, so the next replay vacates
+    /// the already-placed final files and permutes them a second time,
+    /// leaving filenames that hold the wrong sticker bytes.
+    #[test]
+    #[ignore = "SPM-100: roll_forward re-permutes after recovery dies before clearing the journal"]
+    fn a_recovery_interrupted_after_every_placement_replays_to_the_committed_state() {
+        let mut h = four_files();
+        let steps = rotation_plan();
+        let Harness { dir, conn } = &mut h;
+        apply_plan_with_fault(conn, dir.path(), 1, &steps, rotation_mutate, &|p| {
+            if p == FaultPoint::AfterCommit {
+                Err("simulated crash".to_string())
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap_err();
+        // Recovery dies right after its last placement (step 3), before the journal is cleared.
+        let last = steps.len() - 1;
+        roll_forward_with_fault(&h.conn, h.path(), 1, &|p| {
+            if p == FaultPoint::Phase2Step(last) {
                 Err("recovery crash".to_string())
             } else {
                 Ok(())

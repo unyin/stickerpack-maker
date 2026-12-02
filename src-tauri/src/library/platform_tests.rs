@@ -2,10 +2,9 @@
 //! behaviour (exclusive file locks, drive letters, case-insensitive names), so
 //! they run only in CI on those runners (.github/workflows/rust-tests.yml) and
 //! compile to nothing elsewhere. Where a result could not be confirmed
-//! beforehand, the assertion states what must hold either way, and a comment
-//! says what was observed.
-
-#![allow(dead_code, unused_imports)]
+//! beforehand, the assertion states what must hold either way, and the test
+//! prints an `SPM-103 observed:` line saying which outcome the OS gave; the
+//! workflow runs those tests with --nocapture so the CI log shows it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,11 +12,21 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use super::desync::{open_pack, PresenceMemo};
-use super::packs::{create_pack, delete_pack, pack_dir, set_short_name};
-use super::schema::{load_pack, load_stickers, Pack};
-use super::stickers::{add_stickers, delete_stickers, reorder_sticker, NewSticker};
+use super::packs::{create_pack, pack_dir, set_short_name};
+use super::schema::{load_stickers, Pack};
+use super::stickers::{add_stickers, reorder_sticker, NewSticker};
 use super::test_images::png;
-use super::{create_fresh, files, open};
+use super::{create_fresh, open};
+
+// Used only by the Windows-only modules below.
+#[cfg(windows)]
+use super::packs::delete_pack;
+#[cfg(windows)]
+use super::schema::load_pack;
+#[cfg(windows)]
+use super::stickers::delete_stickers;
+#[cfg(windows)]
+use super::files;
 
 /// A Library at `dir` plus a folder of source images.
 struct Lib {
@@ -57,7 +66,6 @@ impl Lib {
 /// A sticker file renamed `001.png` -> `001.PNG` outside the app is the same
 /// file on a case-insensitive volume: it must not read as Missing, and the
 /// engine must still move it.
-#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn a_file_renamed_only_in_case_is_still_found_and_still_movable() {
     let root = tempfile::tempdir().unwrap();
@@ -81,7 +89,6 @@ fn a_file_renamed_only_in_case_is_still_found_and_still_movable() {
 
 /// A case-only Short Name change ("cats" -> "Cats") renames the pack folder
 /// itself: the folder listing must show the new case and nothing is pending.
-#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn a_case_only_short_name_change_renames_the_folder() {
     let root = tempfile::tempdir().unwrap();
@@ -146,6 +153,12 @@ mod locked_file {
         let edited = set_short_name(&lib.conn, &lib.dir, pack.id, "after").unwrap();
         assert_eq!(edited.short_name, "after");
         let renamed_now = lib.dir.join("after").is_dir();
+        // Print the branch taken; the workflow runs this test with
+        // --nocapture so the OS's behaviour shows in the CI log.
+        eprintln!(
+            "SPM-103 observed: renaming a folder with an open file inside {}",
+            if renamed_now { "SUCCEEDED (rename went through)" } else { "was REFUSED (marker stays pending)" }
+        );
         if renamed_now {
             assert_eq!(edited.folder_rename_from, None);
             assert!(!old_dir.exists());
@@ -177,9 +190,8 @@ mod locked_file {
 
     #[test]
     fn a_delete_while_a_file_is_held_open_commits_and_finishes_after_release() {
-        let mut lib;
         let root = tempfile::tempdir().unwrap();
-        lib = Lib::at(&root.path().join("Lib"));
+        let mut lib = Lib::at(&root.path().join("Lib"));
         let pack = lib.pack_with("busy", &["A", "B", "C"]);
         let stickers = load_stickers(&lib.conn, pack.id).unwrap();
         let held = lock(&pack_dir(&lib.dir, &pack).join("001.png"));

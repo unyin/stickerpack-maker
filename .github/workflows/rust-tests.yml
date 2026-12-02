@@ -4,7 +4,8 @@ name: Tests
 # Linux, and the frontend tests and type-check, on every pull request and on
 # pushes to main. Windows and macOS are the point: the Library's file-system
 # behaviour (locked files, drive letters, case-insensitive names, the Documents
-# folder) can only be exercised on those OSes (src-tauri/src/library/platform_tests.rs).
+# folder) can only be exercised on those OSes (src-tauri/src/library/platform_tests.rs,
+# and the Documents tests in src-tauri/src/commands.rs).
 # Linux is the cheap third check. Nothing here builds an installer: see
 # windows-installer.yml for that.
 
@@ -55,8 +56,23 @@ jobs:
       # --lib: the unit tests, which hold the Library core's tests. The desktop
       # binary has none, and linking it would need a built frontend.
       - name: Run the Rust tests
+        if: runner.os == 'Linux'
         working-directory: src-tauri
         run: cargo test --lib
+
+      # The OS-specific platform_tests module (Windows and macOS only) is
+      # skipped here and run once in the next step, with its output shown.
+      - name: Run the Rust tests (all but the OS-specific ones)
+        if: runner.os != 'Linux'
+        working-directory: src-tauri
+        run: cargo test --lib -- --skip platform_tests
+
+      # Tests that record what the OS did print an "SPM-103 observed:" line;
+      # captured output is hidden on success, so show it here.
+      - name: Run the OS-specific tests, showing what the OS did
+        if: runner.os != 'Linux'
+        working-directory: src-tauri
+        run: cargo test --lib platform_tests -- --nocapture
 
   frontend:
     name: Frontend tests and build

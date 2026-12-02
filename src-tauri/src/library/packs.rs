@@ -296,20 +296,6 @@ pub fn set_short_name(
     }
 }
 
-/// Pack-folder rename and delete go through these two wrappers so tests can
-/// make them fail on every OS (`files::fault`); outside tests they are plain `fs`.
-fn folder_rename(from: &Path, to: &Path) -> std::io::Result<()> {
-    #[cfg(test)]
-    files::fault::check_blocked(from)?;
-    fs::rename(from, to)
-}
-
-fn folder_remove_all(dir: &Path) -> std::io::Result<()> {
-    #[cfg(test)]
-    files::fault::check_blocked(dir)?;
-    fs::remove_dir_all(dir)
-}
-
 /// Complete a pending folder rename (left by an interrupted or blocked
 /// Short Name edit) and return the settled pack. Idempotent; runs on pack
 /// open/refresh and before any operation touching the pack's files.
@@ -331,7 +317,7 @@ pub fn settle_pack_folder(conn: &Connection, library_dir: &Path, pack_id: i64) -
                 new_dir.display()
             ))
         }
-        (true, false) => folder_rename(&library_dir.join(&old), &new_dir).map_err(|e| {
+        (true, false) => files::engine_rename(&library_dir.join(&old), &new_dir).map_err(|e| {
             format!(
                 "cannot rename pack folder {} to {}: {e}; close any window using it and refresh",
                 library_dir.join(&old).display(),
@@ -505,7 +491,7 @@ pub fn delete_pack(
     let mut leftover = None;
     for folder in folders {
         let dir = library_dir.join(folder);
-        match folder_remove_all(&dir) {
+        match files::engine_remove_dir_all(&dir) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
@@ -1126,10 +1112,11 @@ mod tests {
         // hook stands in for a folder held open by Explorer on Windows.
         // (The commit is simulated before the block is applied.)
         commit_rename_without_moving(&lib, pack.id, "before", "after");
-        let _reset = files::fault::Reset;
-        files::fault::block(lib.path());
-        let blocked = settle_pack_folder(&lib.conn, lib.path(), pack.id);
-        files::fault::reset();
+        let blocked = {
+            let _reset = files::fault::Reset;
+            files::fault::block(lib.path());
+            settle_pack_folder(&lib.conn, lib.path(), pack.id)
+        };
         assert!(blocked.unwrap_err().contains("close any window"));
         let pending = load_pack(&lib.conn, pack.id).unwrap();
         assert_eq!(pending.short_name, "after");
@@ -1439,7 +1426,6 @@ mod tests {
         let _reset = files::fault::Reset;
         files::fault::block(&dir);
         let outcome = lib.delete(pack.id);
-        files::fault::reset();
         let leftover = outcome.unwrap().expect("leftover folder must be reported");
         assert_eq!(leftover.path, dir);
         assert!(!leftover.reason.is_empty());

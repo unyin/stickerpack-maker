@@ -113,12 +113,12 @@ pub fn default_library_path(app: tauri::AppHandle) -> Result<String, String> {
     Ok(default_library_folder_in(&documents))
 }
 
+const DEFAULT_LIBRARY_FOLDER: &str = "Stickerpack Library";
+
 /// The suggested Library folder inside the OS Documents folder.
 fn default_library_folder_in(documents: &Path) -> String {
     documents.join(DEFAULT_LIBRARY_FOLDER).to_string_lossy().into_owned()
 }
-
-const DEFAULT_LIBRARY_FOLDER: &str = "Stickerpack Library";
 
 /// First run / settings: create a fresh Library in a new or empty folder,
 /// then persist its path in the app config.
@@ -711,7 +711,6 @@ mod tests {
         let documents = Path::new("Documents");
         let folder = default_library_folder_in(documents);
         assert_eq!(PathBuf::from(&folder), documents.join("Stickerpack Library"));
-        assert!(folder.ends_with("Stickerpack Library"));
     }
 
     /// The Documents folder the app builds its default from (`dirs`, which
