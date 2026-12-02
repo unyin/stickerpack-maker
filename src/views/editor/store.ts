@@ -1,7 +1,8 @@
 // The Editor's controller store as React hooks, shared by every component that
 // re-renders from controller state. The mutable-snapshot pattern (contract
 // #4): the version number is the snapshot, and the controller's fields are
-// read directly when the component renders.
+// read directly when the component renders. It also holds the number fields'
+// commit helpers (useNativeChange, enteredOf).
 import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
 import { editorController as controller } from "../../editor/app/editor-controller";
 
@@ -22,6 +23,11 @@ export function useControllerVersion(): number {
 /** The canvas zoom, on the controller's view channel: pan and zoom frames re-render only the caller. */
 export function useControllerZoom(): number {
   return useSyncExternalStore(subscribeView, zoomSnapshot, zoomSnapshot);
+}
+
+/** A number field's text as a number; NaN when empty, so the *Problem validators refuse it (an empty entry never means 0). */
+export function enteredOf(text: string): number {
+  return text.trim() === "" ? NaN : Number(text);
 }
 
 /**

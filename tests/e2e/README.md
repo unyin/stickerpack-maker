@@ -67,7 +67,7 @@ without it a single-file run still works (the next run kills a stale server thro
   black disc, so the wand and the eyedroppers have regions to find.
 - Each test gets a fresh page (the Editor controller is a module singleton, so a reload is the only
   clean session). A test fails on any uncaught page error.
-- Tests of known app bugs use `e2eKnownBug`: they pass while the bug reproduces, and fail with a
+- A test of a known app bug can use `e2eKnownBug` (none today): it passes while the bug reproduces, and fails with a
   "bug no longer reproduces" message once it is fixed, so the note cannot go stale.
 
 ## What it cannot cover

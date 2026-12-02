@@ -254,6 +254,14 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   expect(await brushNow(), "invalid size refused").toBe(77);
   expect(await brush.inputValue()).toBe("77");
   expect(await e.say()).toContain("brush");
+  await brush.fill("");
+  await brush.press("Enter");
+  expect(await brush.inputValue(), "empty reverts to the current value (SPM-91)").toBe("77");
+  await brush.fill("0");
+  await e.page.locator(".editor-tool-section:not([hidden]) .editor-tool-section-title").click();
+  await e.settle(100);
+  expect(await brush.inputValue(), "refused on blur reverts (SPM-91)").toBe("77");
+  await brush.click();
   await brush.fill("12");
   await e.page.locator(".editor-tool-section:not([hidden]) .editor-tool-section-title").click(); // blur commits
   expect(await brushNow()).toBe(12);
@@ -271,6 +279,15 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   await tol.press("Enter");
   expect(await tolNow()).toBe(44);
   expect(await tol.inputValue()).toBe("44");
+  await tol.fill("");
+  await tol.press("Enter");
+  expect(await tol.inputValue(), "empty reverts to the current value (SPM-91)").toBe("44");
+  await tol.fill("-5");
+  await e.page.locator(".editor-tool-section:not([hidden]) .editor-tool-section-title").click();
+  await e.settle(100);
+  expect(await tol.inputValue(), "refused on blur reverts (SPM-91)").toBe("44");
+  expect(await tolNow()).toBe(44);
+  await tol.click();
   // leaving the field commits too
   await tol.fill("55");
   expect(await tolNow()).toBe(44);

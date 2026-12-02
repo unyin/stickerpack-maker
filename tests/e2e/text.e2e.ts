@@ -1,6 +1,6 @@
 // Checklist "Text tab, no edit open" (27-29) and "Text edits" (30-36, the SPM-87 rules).
 import { expect } from "bun:test";
-import { e2e, e2eKnownBug } from "./harness/test";
+import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
 
 const overlay = (e: Ed) => e.page.locator("textarea.editor-text-edit");
@@ -105,6 +105,19 @@ e2e("[#29] the Size and Outline width fields commit on Enter or leaving the fiel
     await e.page.keyboard.type(key === "fontSize" ? "5000" : "500");
     await field.press("Enter");
     expect(await read()).toBe(17);
+    expect(await field.inputValue(), `${label}: a refused entry reverts to the current value (SPM-91)`).toBe("17");
+    // refused on blur reverts too; empty counts as refused
+    await field.fill(key === "fontSize" ? "0" : "-3");
+    await e.page.locator(".editor-tool-section:not([hidden]) .editor-tool-section-title").click();
+    await e.settle(100);
+    expect(await field.inputValue(), `${label}: refused on blur reverts`).toBe("17");
+    await field.click();
+    await field.fill("");
+    await field.press("Enter");
+    expect(await field.inputValue(), `${label}: empty reverts`).toBe("17");
+    expect(await read()).toBe(17);
+    await field.fill(key === "fontSize" ? "5000" : "500");
+    await field.press("Enter");
     expect(await e.say(), `${label}: the exact refusal`).toBe(
       key === "fontSize"
         ? "The font size must be a whole number of pixels from 1 to 1000."
@@ -131,6 +144,18 @@ e2e("[#30] with an edit open: font, size, colour, outline colour, outline width 
   await e.field("Font size").press("Enter");
   await stays("size");
   expect((await style()).size).toBe("120px");
+  // a refused size mid-edit reverts to the edit's pending value, keeps the edit open and shows the message
+  await e.field("Font size").fill("30");
+  await e.field("Font size").press("Enter");
+  await stays("size 30");
+  await e.field("Font size").fill("5000");
+  await e.field("Font size").press("Enter");
+  expect(await e.field("Font size").inputValue(), "refused size reverts to the pending value").toBe("30");
+  expect(await overlayOpen(e), "refused size: edit stays open").toBe(true);
+  expect(await e.say()).toBe("The font size must be a whole number of pixels from 1 to 1000.");
+  await e.field("Font size").fill("120");
+  await e.field("Font size").press("Enter");
+  await stays("size back to 120");
   // colour
   await colour(e, "Text colour").fill("#0000ff");
   await stays("colour");
@@ -142,6 +167,11 @@ e2e("[#30] with an edit open: font, size, colour, outline colour, outline width 
   const pending = () => e.page.evaluate(() => JSON.parse(JSON.stringify((globalThis as any).__spmController.editStyle)));
   expect((await pending()).outline, "outline width is live in the pending style").toMatchObject({ width: 5 });
   expect(await e.field("Text outline width").inputValue()).toBe("5");
+  await e.field("Text outline width").fill("500");
+  await e.field("Text outline width").press("Enter");
+  expect(await e.field("Text outline width").inputValue(), "refused width reverts to the pending value").toBe("5");
+  expect(await overlayOpen(e), "refused width: edit stays open").toBe(true);
+  expect(await e.say()).toBe("The outline width must be a whole number of pixels from 0 to 100 (0 for no outline).");
   await colour(e, "Text outline colour").fill("#ff00ff");
   await stays("outline colour");
   expect((await pending()).outline, "outline colour is live in the pending style").toMatchObject({ width: 5, color: "#ff00ff" });
@@ -156,18 +186,48 @@ e2e("[#30] with an edit open: font, size, colour, outline colour, outline width 
   expect(t.outline).toMatchObject({ width: 5, color: "#ff00ff" });
 });
 
-// OBSERVED (headless Chromium): the colour pick is applied in the canvas's mousedown, whose handler
-// calls overlay.refocus(); the browser's own mousedown focus step then blurs the textarea (relatedTarget
-// null), which commits the edit. So a canvas eyedropper pick ENDS the edit instead of keeping it open.
-e2eKnownBug("[#30b] both eyedroppers keep the edit open and give focus back to the textarea", "a canvas pick ends the edit (refocus is undone by the mousedown's own focus step)", /eyedropper: edit stays open/, async (e) => {
+// SPM-90: a canvas colour pick keeps an open edit open (the mousedown's own focus step is cancelled).
+e2e("[#30b] both eyedroppers keep the edit open, restyle it and give focus back to the textarea with the caret kept", async (e) => {
   await e.openImage(FIX.square);
   await startEdit(e, "style");
+  await e.page.keyboard.press("ArrowLeft");
+  await e.page.keyboard.press("ArrowLeft");
+  const caret = () => overlay(e).evaluate((a: HTMLTextAreaElement) => [a.selectionStart, a.selectionEnd]);
+  expect(await caret()).toEqual([3, 3]);
+  // the square fixture's quadrants: (100,100) and (400,400) hold different colours
+  const picked: string[] = [];
+  // a click outside the image is a fully transparent spot: refused, the edit stays open and the pick stays
+  await e.page.locator('.editor-field:has(.editor-cap:text("Text colour")) button.editor-eyedropper').click();
+  await e.clickDoc(-15, -15);
+  await e.idle();
+  expect(await e.say(), "a transparent spot refuses with its reason").toContain("Nothing to pick there");
+  expect(await overlayOpen(e), "refused pick: edit stays open").toBe(true);
+  // the pick stayed: a click on the image applies the colour with no second eyedropper press
+  const textColour = e.page.locator('.editor-field:has(.editor-cap:text("Text colour")) input[type=color]');
+  expect(await textColour.inputValue()).toBe("#000000");
+  await e.clickDoc(100, 100);
+  await e.idle();
+  expect(await textColour.inputValue(), "the still-active pick applied the colour").not.toBe("#000000");
+  expect(await overlayOpen(e), "edit still open after the pick").toBe(true);
+  expect(await activeIsOverlay(e), "focus back in the textarea").toBe(true);
   for (const [cap, at] of [["Text colour", [100, 100]], ["Outline colour", [400, 400]]] as const) {
+    if (cap === "Outline colour") await e.field("Text outline width").fill("6"), await e.field("Text outline width").press("Enter");
     await e.page.locator(`.editor-field:has(.editor-cap:text("${cap}")) button.editor-eyedropper`).click();
     await e.clickDoc(...at);
+    await e.idle();
     expect(await overlayOpen(e), `${cap} eyedropper: edit stays open`).toBe(true);
     expect(await activeIsOverlay(e), `${cap} eyedropper: focus back in the textarea`).toBe(true);
+    expect(await caret(), `${cap} eyedropper: caret kept`).toEqual([3, 3]);
+    picked.push(await e.page.locator(`.editor-field:has(.editor-cap:text("${cap}")) input[type=color]`).inputValue());
   }
+  expect(picked[0], "the two quadrants gave different colours").not.toBe(picked[1]);
+  // typing continues in the same edit, which commits with both picks as ONE step
+  await e.page.keyboard.type("!");
+  await e.page.keyboard.press("Enter");
+  await settled(e);
+  const t = (await textLayers(e))[0];
+  expect(t).toMatchObject({ text: "sty!le", color: picked[0] });
+  expect(t.outline).toMatchObject({ color: picked[1] });
 });
 
 e2e("[#31] a press on blank space in the Text tab, a caption or the Size / Outline label rows leaves the edit open and the caret where it was", async (e) => {
@@ -333,19 +393,19 @@ e2e("[#34] Tab out of a style control commits; a middle-button pan while typing 
   expect((await textLayers(e))[0]).toMatchObject({ text: "tabbed" });
 });
 
-// OBSERVED (headless Chromium on Linux): a right-click on the canvas or on the Text panel moves focus off the
-// textarea (relatedTarget null) and commits the edit. The SPM-87 note says only the primary button commits.
-// Whether WebView2 on Windows behaves the same is for the owner to check.
-e2eKnownBug("[#34b] a right-click while typing keeps the edit open", "right-click blurs the textarea and commits (Chromium/Linux; unverified on WebView2)", /right-click on the (canvas|panel)/, async (e) => {
+// Owner 2026-12-02 (checked on Windows): a right-click on the canvas ends the edit like any press elsewhere;
+// a right-click on the edit field itself keeps it open.
+e2e("[#34b] a right-click on the canvas ends the edit; a right-click on the text box keeps it open", async (e) => {
   await e.openImage(FIX.photo);
   await startEdit(e, "tabbed");
+  await overlay(e).click({ button: "right" });
+  await e.idle();
+  expect(await overlayOpen(e), "right-click on the textarea keeps the edit open").toBe(true);
+  expect(await activeIsOverlay(e), "and its focus").toBe(true);
   await e.page.mouse.click(...(await clientOf(e, 40, 40)), { button: "right" });
   await e.idle();
-  expect(await overlayOpen(e), "right-click on the canvas").toBe(true);
-  await startEdit(e, "again");
-  const sec = (await e.page.locator("#editor-tool-panel-text").boundingBox())!;
-  await e.page.mouse.click(sec.x + 6, sec.y + sec.height - 6, { button: "right" });
-  expect(await overlayOpen(e), "right-click on the panel").toBe(true);
+  expect(await overlayOpen(e), "right-click on the canvas commits").toBe(false);
+  expect((await textLayers(e))[0]).toMatchObject({ text: "tabbed" });
 });
 
 e2e("[#35] ending an edit leaves the left panel on Text", async (e) => {

@@ -151,18 +151,14 @@ export function EditorApp() {
         if (reason) controller.say(reason);
         else void controller.run(() => controller.cutSelection());
       }
-      // Esc drops the cut selection first, then the layer selection. In
-      // Outline and Glow an Esc that deselects is a discard (CMT-243, restored
-      // by the owner 2026-11-23): back to Move whatever layer was selected,
-      // the base image included — nextEffectBasis's re-pick shortcut must not
-      // swallow it. Esc with nothing selected does nothing (the tool and its
-      // preview stay), and Warp/Erase/Restore keep today's Esc.
+      // Esc drops the cut selection first, then an effect preview, then the
+      // layer selection. In Outline and Glow the Esc is a discard only (SPM-92,
+      // owner 2026-12-02): back to Move, the layer selection stays, and the
+      // next Esc deselects. Warp/Erase/Restore keep today's Esc.
       else if (e.key === "Escape") {
         if (escapeTarget(current.region) === "region") current.clearRegion();
-        else if (escDiscardsEffect(controller.tool, current.selection)) {
-          controller.setTool("move"); // first, so the clearSelection's pass finds no basis to re-decide
-          current.clearSelection();
-        } else current.clearSelection();
+        else if (escDiscardsEffect(controller.tool)) controller.setTool("move");
+        else current.clearSelection();
       }
       else if (e.key === "Delete") controller.deletePressed();
       else return;
