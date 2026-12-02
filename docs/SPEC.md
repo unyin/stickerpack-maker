@@ -55,13 +55,24 @@ dragged straight out of the app or from the explorer.
   - **Measured boundaries** (the faithful mapping fails 3:1, owner decisions 2026-12-01):
     `--input` is `#7d8f9f` light and `#5d7184` dark; the default button's border is
     `--accent-ink`, the destructive button's `--danger-border`, the outline button's
-    `--input`; a checked checkbox's border is `--accent-ink`; inactive tab text is
-    `text-muted-foreground`. `--border` keeps the app's value and stays for decorative
-    separators and frames (about 1.1 to 1.5:1; a dialog's frame is separated by its backdrop),
-    as today.
+    `--input`. When later tasks add them (T2-T4): a checked checkbox's border is
+    `--accent-ink` (from the prototype sheet, not the owner's listed fixes) and inactive
+    tab text is `text-muted-foreground`. `--border` keeps the app's value for decorative
+    separators and panel dividers, as today (about 1.1 to 1.5:1); the owner accepted dialog
+    frames at about 1.1 to 1.3:1, the backdrop separating them (2026-12-01).
+  - **Focus ring as drawn**: full-opacity `ring-ring` (`--accent-ink`), with no alpha
+    modifier on any focus or invalid ring or border colour and no focus border override that
+    lowers a variant's rest border; a test scans `src/components/ui` for violations.
+  - **App selectors reach shadcn components**: the app's unlayered element selectors (for
+    example `button { font: inherit }`, `button:disabled { opacity: .6 }` and
+    `button:has(> .icon)` in `styles.css`) beat every layered Tailwind utility, so they also
+    style shadcn components. T2-T4 scope them away from shadcn components (for example
+    `:not([data-slot])`) as each surface is adopted.
   - **Contrast rule**: every text pair, control boundary and focus ring below is at least
-    3:1 in both themes, asserted by `tests/shadcn-contrast.test.ts` (which also prints this
-    table with `SHADCN_CONTRAST_TABLE=1`); `--border` is reported but exempt.
+    3:1 in both themes. `tests/shadcn-contrast.test.ts` is the source of truth: it asserts
+    the pairs and that this table equals the computed ratios; print the table with
+    `SHADCN_CONTRAST_TABLE=1 bun test tests/shadcn-contrast.test.ts`. `--border` is reported
+    but exempt.
 
     | Pair | Light | Dark |
     | --- | --- | --- |
@@ -92,8 +103,8 @@ dragged straight out of the app or from the explorer.
     | success border / card | 3.50 | 4.76 |
     | warning border / background | 3.57 | 4.49 |
     | warning border / card | 3.82 | 4.05 |
-    | ring / background | 5.16 | 7.01 |
-    | ring / card | 5.51 | 6.33 |
+    | ring (focus, full opacity) / background | 5.16 | 7.01 |
+    | ring (focus, full opacity) / card | 5.51 | 6.33 |
     | border (decorative, exempt) / background | 1.24 | 1.53 |
     | border (decorative, exempt) / card | 1.32 | 1.38 |
 - Difficult implementation choices get ADRs and detailed task breakdowns.

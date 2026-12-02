@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 // SPM-53: the app's colours mapped into shadcn's variables (src/shadcn.css)
 // are measured, light and dark. Every pair below must reach 3:1 (WCAG 1.4.11
@@ -22,8 +23,9 @@ function declarations(css: string, selector: RegExp): Vars {
   return vars;
 }
 
-const appCss = readFileSync("src/styles.css", "utf8");
-const shadcnCss = readFileSync("src/shadcn.css", "utf8");
+const root = join(import.meta.dir, "..");
+const appCss = readFileSync(join(root, "src", "styles.css"), "utf8");
+const shadcnCss = readFileSync(join(root, "src", "shadcn.css"), "utf8");
 const LIGHT = /^:root$/;
 const DARK = /^:root\[data-theme="dark"\]$/;
 
@@ -63,7 +65,7 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-export function contrast(a: string, b: string): number {
+function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
 }
@@ -97,8 +99,8 @@ const PAIRS: ReadonlyArray<readonly [string, string, string, boolean]> = [
   ["success border / card", "--success-border", "--card", true],
   ["warning border / background", "--warn-border", "--background", true],
   ["warning border / card", "--warn-border", "--card", true],
-  ["ring / background", "--ring", "--background", true],
-  ["ring / card", "--ring", "--card", true],
+  ["ring (focus, full opacity) / background", "--ring", "--background", true],
+  ["ring (focus, full opacity) / card", "--ring", "--card", true],
   ["border (decorative, exempt) / background", "--border-sx", "--background", false],
   ["border (decorative, exempt) / card", "--border-sx", "--card", false],
 ];
@@ -126,9 +128,40 @@ describe("shadcn variables carry the app colours at >= 3:1", () => {
     }
   }
 
-  test("the table", () => {
-    const rows = table();
-    if (process.env.SHADCN_CONTRAST_TABLE) console.log(rows.join("\n"));
-    expect(rows.length).toBe(PAIRS.length + 2);
+  test("docs/SPEC.md section 2 table equals the computed ratios", () => {
+    if (process.env.SHADCN_CONTRAST_TABLE) console.log(table().join("\n"));
+    const spec = readFileSync(join(root, "docs", "SPEC.md"), "utf8");
+    const documented = new Map<string, string>();
+    for (const m of spec.matchAll(/^\s*\| (.+?) \| (\d+\.\d\d) \| (\d+\.\d\d) \|\s*$/gm)) {
+      documented.set(m[1]!, `${m[2]} | ${m[3]}`);
+    }
+    const computed = new Map<string, string>();
+    for (const row of table().slice(2)) {
+      const m = /^\| (.+?) \| (\S+) \| (\S+) \|$/.exec(row)!;
+      computed.set(m[1]!, `${m[2]} | ${m[3]}`);
+    }
+    expect(Object.fromEntries(documented)).toEqual(Object.fromEntries(computed));
+  });
+
+  // Focus and invalid states are drawn at full opacity: an alpha modifier on
+  // a ring or border colour (ring-ring/50, border-destructive/40) lowers it
+  // below the 3:1 the table above measures, so no component may use one.
+  // ALPHA: ring-ring/50 and ring-[var(--ring)]/50 alike. FOCUS_BORDER: any
+  // focus-visible:border-<colour> override (it would replace the variant's
+  // rest border); border widths (border-2, border-t-2) are not colours.
+  const ALPHA = /\b(?:ring|border)-(?:[a-z][\w-]*|\[[^\]]*\])\/\d+/;
+  const FOCUS_BORDER = /focus-visible:border-(?![xytblrse]?-?\d)/;
+  test("no opacity modifier on ring or border colours in focus-visible: or aria-invalid: variants", () => {
+    const dir = join(root, "src", "components", "ui");
+    const offenders: string[] = [];
+    for (const file of readdirSync(dir).filter((f) => /\.(tsx?|jsx?)$/.test(f))) {
+      const src = readFileSync(join(dir, file), "utf8");
+      for (const m of src.matchAll(/[\w:\-\[\]()&>*.]*(?:focus-visible|aria-invalid):[^\s"'`]*/g)) {
+        if (ALPHA.test(m[0]) || (/focus-visible:/.test(m[0]) && FOCUS_BORDER.test(m[0]))) {
+          offenders.push(`${file}: ${m[0]}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });

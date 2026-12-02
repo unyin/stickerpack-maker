@@ -26,7 +26,7 @@ Pin model AND effort variant explicitly on every `review-cycle` spawn — a bare
 
 ### E2E findings are fixed and reviewed on Claude
 
-When an automated e2e run (`bun run e2e`) finds problems, the fixes and their review-cycle rounds run on Claude models, whichever models built or reviewed the original task. This overrides the OpenCode pins above and any Vibe pins. Use the Claude Code review-cycle row: reviewers on Opus at medium effort, the fixer on Sonnet at medium effort. (Owner, 2026-12-02.)
+When an automated e2e run (`bun run e2e`) finds problems, the fixes and their review-cycle rounds run on Claude models, whichever models built or reviewed the original task. This overrides the OpenCode pins above and any Vibe pins. Reviewers (both axes, every round) run on Claude Opus at medium effort, the fixer on Claude Sonnet at medium effort. (Owner, 2026-12-02.)
 
 ### Icons
 

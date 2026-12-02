@@ -47,14 +47,6 @@
   --color-warning: var(--warning);
   --color-warning-bg: var(--warn-bg);
   --color-warning-border: var(--warn-border);
-  --color-sidebar: var(--card);
-  --color-sidebar-foreground: var(--foreground);
-  --color-sidebar-primary: var(--primary);
-  --color-sidebar-primary-foreground: var(--primary-foreground);
-  --color-sidebar-accent: var(--accent-sx);
-  --color-sidebar-accent-foreground: var(--foreground);
-  --color-sidebar-border: var(--border-sx);
-  --color-sidebar-ring: var(--ring);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -89,7 +81,8 @@
   /* Decorative separators and frames only (exempt from 3:1, as today). */
   --border-sx: var(--border);
   /* Control boundaries (inputs, outline buttons): the app's --border is
-     1.3:1, so controls get a measured 3:1 value (tests/shadcn-contrast). */
+     1.3:1, so controls get a measured 3:1 value (tests/shadcn-contrast).
+     Light: 3.12:1 on --bg, 3.33:1 on --panel; dark: 3.58:1 / 3.23:1. */
   --input: #7d8f9f;
   --ring: var(--accent-ink);
   /* shadcn has no success/warning; these are the app's tones. */
@@ -123,9 +116,4 @@
   :where([data-slot] svg) {
     display: block;
   }
-}
-
-/* Custom utility from shadcn's own globals.css that components @apply. */
-@utility no-scrollbar {
-  scrollbar-width: none;
 }
