@@ -64,12 +64,13 @@ dragged straight out of the app or from the explorer.
     not on a `.dark` class or the OS setting.
   - **Nova style**: 36px default controls, radius 0.625rem (owner pick, 2026-12-02,
     SPM-95: the rendered sheet's variant (b), replacing the 2026-12-01 32px default). The
-    raise is x1.125 on the heights and on the default and compact side paddings, rounded to whole
-    pixels (owner, 2026-12-02) — radius, colours and type are unchanged — and it lives in the components' size variants
-    as Tailwind utilities — the side paddings as explicit arbitrary values
-    (`px-[11px]`, `px-[5px]`), the heights as standard classes
-    (`h-7`, `h-8`, `h-9`, `h-10`, `size-9`, `min-h-18`), the checkbox's 18px as the standard `size-4.5` step — never
-    a global override: default `h-9` (36px) with `px-[11px]`, lg 40px, sm 32px, xs
+    sizes are the owner's chosen whole-pixel values (owner ruling, 2026-12-02, SPM-95): heights
+    xs 28, sm 32, default 36, lg 40, the default and compact side paddings 11px and 5px, and
+    the default's 9px icon-side padding —
+    radius, colours and type are unchanged — and they live in the components' size variants
+    as Tailwind utilities, standard classes on Tailwind's 0.25 spacing scale (`h-7`, `h-8`, `h-9`, `h-10`,
+    `px-2.75`, `px-1.25`, `pr-2.25`/`pl-2.25`, `size-9`, `min-h-18`, the checkbox's 18px `size-4.5`) — never
+    a global override: default `h-9` (36px) with `px-2.75`, lg 40px, sm 32px, xs
     28px, the icons 36 / 32 / 28 / 40, Input, NativeSelect and the InputGroup 36px (the sm
     select 32px), Textarea 72px (`min-h-18`) and Checkbox 18px. Where a surface's own limits
     need a smaller control it takes a VARIANT of the same component, never a fork (SPM-56): the

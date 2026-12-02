@@ -10,11 +10,11 @@
 // (tauri.conf.json), which is the first viewport: at 1100x600 the left Select
 // body spills (363px of content in 332px) while the right panel's three tabs all
 // fit, because their boxes give way (measured on this tree: the Actions box
-// ends at 278.9px of its 545px cap, the Layers box keeps its 216px cap). The
+// is 278.4px tall of its 545px cap, the Layers box keeps its 216px cap). The
 // second case drops the height to reach the right panel's own spill: measured
 // thresholds on this tree, the body's client height is the window height minus
-// 268px, so Emoji (172px of content) spills below a ~439px window, Layers
-// (109px) below a ~376px window and Actions (54px) below a ~321px window.
+// 268px, so Emoji (172px of content) spills below a ~440px window, Layers
+// (109px) below a ~377px window and Actions (54px) below a ~322px window.
 // The 360px height is BELOW the production window's 600px minimum
 // (tauri.conf.json minHeight), reached only through the harness: at the floor
 // itself the right panel's boxes give way, so its body spills only below it.
