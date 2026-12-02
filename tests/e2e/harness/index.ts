@@ -156,10 +156,9 @@ export async function openApp(viewport = { width: 1280, height: 860 }): Promise<
 }
 
 /**
- * The active tab is the shadcn "default" variant Button (bg-primary); inactive
- * tabs are ghost. The markup carries no other active hook (no aria/data attr).
+ * The active tab carries data-active (set only on it in src/shell.tsx).
  */
-export const ACTIVE_TAB = "button.nav-btn.bg-primary";
+export const ACTIVE_TAB = "button.nav-btn[data-active]";
 
 export async function closeApp(app: App): Promise<void> {
   await app.page.context().close();
