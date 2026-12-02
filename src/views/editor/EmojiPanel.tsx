@@ -6,8 +6,10 @@
 // The textarea is UNCONTROLLED on purpose (focus preservation): never give it
 // a `value` prop. A layout effect after every render syncs it from the
 // session's box, under the same activeElement guard the old refresh() had, so
-// a re-render never clobbers half-typed input.
+// a re-render never clobbers half-typed input. SPM-56: it is the shadcn
+// Textarea; the fixed five-row height stays the app's own (.editor-emoji-input).
 import { useLayoutEffect, useRef } from "react";
+import { Textarea } from "../../components/ui/textarea";
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { blockedTitle } from "./titles";
 
@@ -39,7 +41,7 @@ export function EmojiPanel() {
       <label className="editor-emoji-label" htmlFor="editor-emoji-input">
         {EMOJI_STEM}
       </label>
-      <textarea
+      <Textarea
         ref={input}
         className="editor-emoji-input"
         id="editor-emoji-input"

@@ -78,7 +78,7 @@ e2e("[#11] Fit / Cover / Long side / Resize are enabled exactly when their block
     expect(await e.btn("Resize").isEnabled(), `${w}x${h} Resize empty`).toBe(false);
     // typed values drive Resize, in both side modes
     for (const [kind, entered] of [["longest", Math.max(w, h)], ["longest", 100], ["shortest", Math.min(w, h)], ["shortest", 100]] as const) {
-      await e.page.selectOption('select[aria-label="Long side"], select.editor-side-kind', kind);
+      await e.page.selectOption('select[aria-label="Long side"], select[data-slot=native-select]', kind);
       const input = e.page.locator("input.editor-side-input[type=number]").first();
       await input.fill(String(entered));
       const w2 = expectedSizing(w, h, entered, kind);
@@ -385,14 +385,15 @@ e2e("[#16] an app-tab round trip keeps the left-panel category, a half-typed sid
   await e.openImage(FIX.photo);
   await e.toolTab("Effects");
   const input = e.page.locator("input.editor-side-input[type=number]").first();
-  await e.page.selectOption("select.editor-side-kind", "shortest");
+  // SPM-56: the side-kind choice is the shadcn NativeSelect (its own data-slot).
+  await e.page.selectOption("select[data-slot=native-select]", "shortest");
   await input.click();
   await e.page.keyboard.type("25");
   await e.tab("Pack Manager");
   await e.tab("Editor");
   expect(await e.activeToolTab()).toBe("Effects");
   expect(await input.inputValue()).toBe("25");
-  expect(await e.page.locator("select.editor-side-kind").inputValue()).toBe("shortest");
+  expect(await e.page.locator("select[data-slot=native-select]").inputValue()).toBe("shortest");
   // and again for another category
   await e.toolTab("Text");
   await e.tab("Settings");

@@ -1,8 +1,11 @@
 // The Layers tab's content (S10, SPM-50): the layer list in its listbox, the
 // Layer-actions cells below the box, and the hint line. Ported line by line
 // from renderLayers and the layer-button lines of refresh() (editor.ts at
-// 11bacb6); the three pure blocker functions are the model's own.
+// 11bacb6); the three pure blocker functions are the model's own. SPM-56: the
+// grid's five cells are shadcn Buttons; the list rows, the box and the grid
+// itself are the app's own layout.
 import { useLayoutEffect, useRef } from "react";
+import { Button } from "../../components/ui/button";
 import { editorController as controller, type RightTab } from "../../editor/app/editor-controller";
 import { layerIndex } from "../../editor/model/document";
 import {
@@ -105,24 +108,30 @@ export function LayersPanel({ rightTab }: { rightTab: RightTab }) {
     buttons = (
       <>
         {/* The ellipsis marks the image picker dialog it opens (SPEC §6 Layout, D3). */}
-        <button
-          className="primary editor-cell-add"
+        <Button
+          variant="default"
+          size="xs"
+          className="editor-cell-add"
           disabled={busy}
           title={ADD_TITLE}
           onClick={() => void controller.run(async () => { await controller.addImageAsLayer(); })}
         >
           Add image as layer…
-        </button>
-        <button
-          className="secondary editor-cell-delete"
+        </Button>
+        <Button
+          variant="outline"
+          size="xs"
+          className="editor-cell-delete"
           disabled={busy || deleteReason !== null}
           title={blockedTitle(DELETE_STEM, deleteReason, deleteTitle)}
           onClick={() => controller.deletePressed()}
         >
           Delete
-        </button>
-        <button
-          className="secondary editor-cell-up"
+        </Button>
+        <Button
+          variant="outline"
+          size="xs"
+          className="editor-cell-up"
           disabled={busy || !single || atTop}
           title={blockedTitle(
             UP_STEM,
@@ -132,9 +141,11 @@ export function LayersPanel({ rightTab }: { rightTab: RightTab }) {
           onClick={() => controller.moveSelected(+1)}
         >
           Move up
-        </button>
-        <button
-          className="secondary editor-cell-down"
+        </Button>
+        <Button
+          variant="outline"
+          size="xs"
+          className="editor-cell-down"
           disabled={busy || !single || index === 0}
           title={blockedTitle(
             DOWN_STEM,
@@ -144,15 +155,17 @@ export function LayersPanel({ rightTab }: { rightTab: RightTab }) {
           onClick={() => controller.moveSelected(-1)}
         >
           Move down
-        </button>
-        <button
-          className="secondary editor-cell-merge"
+        </Button>
+        <Button
+          variant="outline"
+          size="xs"
+          className="editor-cell-merge"
           disabled={busy || mergeReason !== null}
           title={blockedTitle(MERGE_STEM, mergeReason, MERGE_TITLE)}
           onClick={() => void controller.run(() => controller.mergeSelected())}
         >
           Merge selected
-        </button>
+        </Button>
       </>
     );
     // Explain disabled actions only once something is selected.

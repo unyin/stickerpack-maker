@@ -15,9 +15,10 @@
 // StatusStrip). S12 (SPM-52) deleted the last hand-built view (the confirm* dialog
 // bodies still build their markup with the el helper).
 //
-// What stays here: the lazy builder of the effect settings island
-// (EffectControls), the hook layer the shell and the Pack Manager call, and the
-// dialogs the commands ask through the controller.
+// What stays here: the lazy builder of the effect settings store
+// (EffectControls, ported to React controls in SPM-56), the hook layer the shell
+// and the Pack Manager call, and the dialogs the commands ask through the
+// controller.
 import "../editor/editor.css";
 import { IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
 import { editorController, type EditorNav } from "../editor/app/editor-controller";
@@ -48,9 +49,10 @@ editorController.attachDialogs({
 });
 
 /**
- * The Editor-level island, built once and cached: EffectControls (the React
- * ToolsPanel embeds its blocks). The font picker and eyedroppers are embedded
- * by TextControls, not held here.
+ * The Editor-level store, built once and cached: EffectControls, the effect
+ * tools' settings (the React EffectControls panel in the tools panel reads and
+ * writes them). The font picker and eyedroppers are embedded by TextControls
+ * and the effect panel itself, not held here.
  */
 interface EditorParts {
   /** The effect tools' settings island: one instance per app run, so a remount keeps the typed values. */
@@ -58,7 +60,7 @@ interface EditorParts {
 }
 
 /**
- * The lazy builder of the Editor-level island (EffectControls); built
+ * The lazy builder of the Editor-level store (EffectControls); built
  * once and reused so the settings it holds survive tab switches. No mount side
  * effect, and the hook layer below works before it ever runs: the Editor
  * itself mounts as `EditorApp`, which calls this. Opening a file calls it too,

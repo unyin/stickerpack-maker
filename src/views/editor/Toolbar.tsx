@@ -1,10 +1,17 @@
 // The Editor's top row (S09, SPM-49): Undo, Redo | the sizing tools | the
 // free-resize sentence | Guide, Crop to {size} | spacer | Save…, Close. A
-// port of the el() build it replaces, line by line: every class, title
+// port of the el() build it replaces, line by line: every title
 // (blocked-title reasons included) and disabled rule is today's. It renders
 // from the controller's mutable snapshot and calls its commands; it holds no
-// state of its own besides the free-resize field's typed text.
+// state of its own besides the free-resize field's typed text. SPM-56 put its
+// controls on shadcn components in the T1 style (SPEC §2): the buttons carry
+// the outline/primary/destructive variants in the row's `compact` size, and the
+// row's own layout — the groups, the 8px rules and the flexible spacer — stays
+// in editor.css.
 import { memo, useRef, useState } from "react";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { NativeSelect } from "../../components/ui/native-select";
 import { IMPORT_MAX_SIDE } from "../../editor/api";
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { fillToBox, fitToBox, scaleLongestSide, type ResizeSide } from "../../editor/model/document";
@@ -106,8 +113,9 @@ export const Toolbar = memo(function Toolbar() {
   return (
     <div className="editor-toolbar" hidden={session === null}>
       <span className="editor-tool-group" role="group" aria-label="Session">
-        <button
-          className="secondary"
+        <Button
+          variant="outline"
+          size="compact"
           disabled={busy || !(session?.canUndoAny ?? false)}
           title={blockedTitle(undoStem, session?.canUndoAny ? null : "Nothing to step back to yet", undoTitle)}
           onClick={() => {
@@ -116,9 +124,10 @@ export const Toolbar = memo(function Toolbar() {
           }}
         >
           Undo
-        </button>
-        <button
-          className="secondary"
+        </Button>
+        <Button
+          variant="outline"
+          size="compact"
           disabled={busy || !(session?.canRedoAny ?? false)}
           title={blockedTitle(redoStem, session?.canRedoAny ? null : "Nothing to step forward to yet", redoTitle)}
           onClick={() => {
@@ -127,13 +136,14 @@ export const Toolbar = memo(function Toolbar() {
           }}
         >
           Redo
-        </button>
+        </Button>
       </span>
       <Rule />
       <span className="editor-tool-group" role="group" aria-label="Size">
         {/* The sizing handlers read controller.constraints at click time, as the old el() handlers did; deliberate, not a stale-render duplicate. */}
-        <button
-          className="secondary"
+        <Button
+          variant="outline"
+          size="compact"
           disabled={fit.disabled}
           title={fit.title}
           onClick={() =>
@@ -141,10 +151,11 @@ export const Toolbar = memo(function Toolbar() {
           }
         >
           {fitName}
-        </button>
+        </Button>
         {/* Sizing tool 4 (SPEC §6): Cover is to Fit what CSS cover is to contain. */}
-        <button
-          className="secondary"
+        <Button
+          variant="outline"
+          size="compact"
           disabled={fill.disabled}
           title={fill.title}
           onClick={() =>
@@ -152,9 +163,10 @@ export const Toolbar = memo(function Toolbar() {
           }
         >
           {fillName}
-        </button>
-        <button
-          className="secondary"
+        </Button>
+        <Button
+          variant="outline"
+          size="compact"
           disabled={longest.disabled}
           title={longest.title}
           onClick={() =>
@@ -164,14 +176,13 @@ export const Toolbar = memo(function Toolbar() {
           }
         >
           {longestName}
-        </button>
+        </Button>
       </span>
       <Rule />
       <span className="editor-tool-group" role="group" aria-label="Free resize">
         {/* The free-resize side-kind choice (CMT-152): "[Long/Short] side [N] px Resize" (SPEC §6). */}
         <span className="editor-side">
-          <select
-            className="editor-side-kind"
+          <NativeSelect
             aria-label={sideKindStem}
             title={`${sideKindStem} — The entered size applies to the image's longest side (Short side: its shortest)`}
             disabled={busy}
@@ -180,9 +191,9 @@ export const Toolbar = memo(function Toolbar() {
           >
             <option value="longest">Long</option>
             <option value="shortest">Short</option>
-          </select>
+          </NativeSelect>
           {" side"}
-          <input
+          <Input
             ref={sideInput}
             className="editor-side-input"
             type="number"
@@ -205,35 +216,44 @@ export const Toolbar = memo(function Toolbar() {
           />
           {" px"}
         </span>
-        <button className="secondary" disabled={resize.disabled} title={resize.title} onClick={() => controller.freeResize(enteredNow())}>
+        <Button
+          variant="outline"
+          size="compact"
+          disabled={resize.disabled}
+          title={resize.title}
+          onClick={() => controller.freeResize(enteredNow())}
+        >
           Resize
-        </button>
+        </Button>
       </span>
       <Rule />
       <span className="editor-tool-group" role="group" aria-label="Crop">
-        <button
-          className="secondary"
+        <Button
+          variant="outline"
+          size="compact"
           aria-pressed={controller.showBox}
           title="Guide — Show or hide the crop guide"
           onClick={() => controller.toggleBox()}
         >
           Guide
-        </button>
+        </Button>
         {/* Labelled with the actual box size: it is capped at the canvas. */}
-        <button
-          className="secondary"
+        <Button
+          variant="outline"
+          size="compact"
           disabled={busy || cropReason !== null}
           title={blockedTitle(cropName, cropReason, cropBoxTitle)}
           onClick={() => void controller.run(() => controller.cropToBox())}
         >
           {cropName}
-        </button>
+        </Button>
       </span>
       <span className="editor-spacer" />
       <Rule />
       <span className="editor-session-actions" role="group" aria-label="Session actions">
-        <button
-          className="primary"
+        <Button
+          variant="default"
+          size="compact"
           disabled={busy || saveReason !== null}
           // While the model downloads (the one long busy wait), the disabled Save says the
           // download's progress instead of its idle title (SPEC §2); the note comes first.
@@ -241,16 +261,17 @@ export const Toolbar = memo(function Toolbar() {
           onClick={() => void controller.run(() => controller.saveSession())}
         >
           Save…
-        </button>
+        </Button>
         {/* Close ends the session, so it carries the app's danger treatment (SPEC §6). */}
-        <button
-          className="danger"
+        <Button
+          variant="destructive"
+          size="compact"
           disabled={busy}
           title="Close — End the editing session; asks first while there are unsaved changes"
           onClick={() => void controller.run(async () => void (await controller.closeSession()))}
         >
           Close
-        </button>
+        </Button>
       </span>
     </div>
   );

@@ -8,8 +8,11 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "border-accent-ink bg-primary text-primary-foreground hover:bg-[var(--accent-hover)]",
+        /* aria-pressed paints a pressed toggle (the Editor's Guide and its tool
+           buttons): the accent-ink boundary and label, the state look the app
+           carried in editor.css until SPM-56. */
         outline:
-          "border-input bg-card hover:bg-background aria-expanded:bg-background",
+          "border-input bg-card hover:bg-background aria-expanded:bg-background aria-pressed:border-accent-ink aria-pressed:text-accent-ink",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-background aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:
@@ -17,12 +20,17 @@ const buttonVariants = cva(
         destructive: "tone-danger tone-surface",
         success: "tone-success tone-surface",
         link: "text-accent-ink underline underline-offset-4",
+        leaf: "justify-start border-border bg-background text-muted-foreground hover:text-foreground aria-selected:bg-secondary aria-selected:text-secondary-foreground aria-selected:font-semibold",
       },
       size: {
         default:
           "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
         sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
+        /* The Editor's one-row toolbar spacing (SPM-56): ten text actions
+           have to sit on one line at the window's 1100px floor, which the Nova
+           default's 10px side padding cannot do (measured: see SPEC §2). */
+        compact: "h-8 gap-1 px-1 has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1",
         lg: "h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         icon: "size-8",
         "icon-xs":

@@ -3,7 +3,10 @@
 // unsaved-changes dot on the right, in that order. Placement only: every
 // behaviour is today's. The zoom label has its own store channel (the
 // controller's view subscription), so pan and zoom frames re-render only it.
+// SPM-56: Reset view is a shadcn Button and the off readout takes the shared
+// danger tone (SPEC §2); the strip's own layout stays in editor.css.
 import { memo } from "react";
+import { Button } from "../../components/ui/button";
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { readoutStatus } from "../../editor/model/constraints";
 import { useControllerVersion, useControllerZoom } from "./store";
@@ -23,19 +26,20 @@ export const StatusStrip = memo(function StatusStrip() {
 
   return (
     <div className="editor-status" hidden={session === null}>
-      <span className={status && !status.ok ? "editor-readout off" : "editor-readout"} aria-live="polite">
+      <span className={status && !status.ok ? "editor-readout tone-danger tone-text" : "editor-readout"} aria-live="polite">
         {status?.text ?? ""}
       </span>
       <span className="editor-status-right" role="group" aria-label="View status">
         <ZoomLabel />
-        <button
-          className="secondary"
+        <Button
+          variant="outline"
+          size="sm"
           disabled={controller.busy}
           title="Reset view — Zoom and centre the canvas in view (changes the view only)"
           onClick={() => controller.stage?.fit()}
         >
           Reset view
-        </button>
+        </Button>
         <span className="editor-dirty" hidden={!(session?.isDirty ?? false)}>
           ● Unsaved changes
         </span>

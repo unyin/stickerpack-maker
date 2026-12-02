@@ -14,7 +14,9 @@ import { newDocument } from "../src/editor/model/document";
 import { showStickerLink } from "../src/editor/save";
 import { SessionEmoji } from "../src/editor/model/emoji";
 import { EditorSession } from "../src/editor/model/session";
+import { EffectControls } from "../src/editor/view/effect-controls";
 import { originNow } from "../src/editor/view/save-dialog";
+import { appMarkup } from "./shadcn-markup";
 
 // The Tauri webview binding is not loadable outside the app (its effect never runs here).
 // It counts live drag-drop registrations: a registration is live until its unlisten runs.
@@ -28,11 +30,11 @@ mock.module("@tauri-apps/api/webview", () => ({
     },
   }),
 }));
-// The lazy el() build needs a document; the root only needs its parts as opaque nodes.
-const node = {};
+// The lazy build's one part is the effect settings' store (SPM-56): its values
+// with the Editor's handlers stubbed, as the panel only reads and writes them.
 mock.module("../src/views/editor", () => ({
   renderEditor: () => ({
-    effectControls: { warpBlock: node, outlineBlock: node, glowBlock: node, actions: node },
+    effectControls: new EffectControls({ change: () => {}, pick: () => {}, apply: () => {}, cancel: () => {} }),
   }),
   isSaveShortcut: () => false,
 }));
@@ -44,9 +46,9 @@ const { EditorApp } = await import("../src/views/editor/EditorApp");
 const RIGHT_PANEL =
   '<aside class="editor-layers" aria-label="Layers, actions and emoji" hidden="">' +
   '<div class="editor-tabrow" role="tablist" aria-label="Layers, actions and emoji">' +
-  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-layers" aria-selected="true" aria-controls="editor-layer-panel-layers" title="Layers — The layer stack, base at the bottom; click a row to select a layer (Ctrl-click toggles)">Layers</button>' +
-  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-actions" aria-selected="false" aria-controls="editor-layer-panel-actions" title="Actions — Every undoable action this session, oldest first (read-only for now)">Actions</button>' +
-  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-emoji" aria-selected="false" aria-controls="editor-layer-panel-emoji" title="Emoji — The sticker&#x27;s Emoji String; 1–20 emoji, empty allowed">Emoji</button>' +
+  '<button type="button" tabindex="0" data-slot="button" role="tab" id="editor-layer-tab-layers" aria-selected="true" aria-controls="editor-layer-panel-layers" title="Layers — The layer stack, base at the bottom; click a row to select a layer (Ctrl-click toggles)" class="editor-tool-tab">Layers</button>' +
+  '<button type="button" tabindex="0" data-slot="button" role="tab" id="editor-layer-tab-actions" aria-selected="false" aria-controls="editor-layer-panel-actions" title="Actions — Every undoable action this session, oldest first (read-only for now)" class="editor-tool-tab">Actions</button>' +
+  '<button type="button" tabindex="0" data-slot="button" role="tab" id="editor-layer-tab-emoji" aria-selected="false" aria-controls="editor-layer-panel-emoji" title="Emoji — The sticker&#x27;s Emoji String; 1–20 emoji, empty allowed" class="editor-tool-tab">Emoji</button>' +
   "</div>" +
   '<div class="editor-tools-body">' +
   '<section class="editor-tabpanel" role="tabpanel" id="editor-layer-panel-layers" aria-labelledby="editor-layer-tab-layers">' +
@@ -58,7 +60,7 @@ const RIGHT_PANEL =
   '<p class="editor-note muted">Read-only for now: jumping to an earlier step is planned.</p></section>' +
   '<section class="editor-tabpanel" role="tabpanel" id="editor-layer-panel-emoji" aria-labelledby="editor-layer-tab-emoji" hidden="">' +
   '<label class="editor-emoji-label" for="editor-emoji-input">Emoji String</label>' +
-  '<textarea class="editor-emoji-input" id="editor-emoji-input" rows="5" spellCheck="false" aria-label="Emoji String" disabled="" title="Emoji String — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed"></textarea>' +
+  '<textarea data-slot="textarea" class="editor-emoji-input" id="editor-emoji-input" rows="5" spellCheck="false" aria-label="Emoji String" disabled="" title="Emoji String — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed"></textarea>' +
   '<p class="editor-hint muted">1–20 emoji — a warning shows past 20; empty is allowed. The box holds five rows and never resizes.</p></section>' +
   "</div></aside>";
 
@@ -69,11 +71,11 @@ beforeEach(() => {
 });
 
 test("renders today's DOM order: toolbar, message, empty state, workspace(tools, canvas, right panel), status strip", () => {
-  const html = renderToStaticMarkup(<EditorApp />);
+  const html = appMarkup(renderToStaticMarkup(<EditorApp />));
   // The toolbar, tools panel and status strip are React's own markup now (S09); the right panel's markup is RightPanel's (S10).
   const landmarks = [
     '<section class="view editor"><div class="editor-toolbar" hidden="">',
-    '<p class="message editor-message" role="alert"></p>',
+    '<p class="editor-message tone-danger tone-text" role="alert"></p>',
     '<div class="editor-empty">',
     '<div class="editor-workspace" hidden=""><aside class="editor-tools" aria-label="Tools" hidden="">',
     `</aside>${""}<div class="editor-canvas"></div>${RIGHT_PANEL}</div>`,
@@ -90,7 +92,7 @@ test("renders today's DOM order: toolbar, message, empty state, workspace(tools,
 
 test("visibility derives from session presence: a session hides the empty state and shows the workspace", () => {
   editorController.session = new EditorSession(newDocument({ width: 2, height: 2, pixels: new Uint8ClampedArray(16) }, "image", startCanvas(STICKER)));
-  const html = renderToStaticMarkup(<EditorApp />);
+  const html = appMarkup(renderToStaticMarkup(<EditorApp />));
   expect(html).toContain('<div class="editor-empty" hidden="">');
   expect(html).toContain('<div class="editor-workspace">');
 });
@@ -104,10 +106,12 @@ test("the message row renders the controller's text, tone and links (a SavedLink
   const sticker = { id: 7, packId: 3, position: 2, fileName: "a.png", format: "png", emojiString: "" } as const;
   const link = { kind: "sticker", sticker, packTitle: "Cats", generation: 0 } as const;
   editorController.message = { text: "Saved. ", tone: "note", links: [link, " tail"] };
-  const html = renderToStaticMarkup(<EditorApp />);
+  const html = appMarkup(renderToStaticMarkup(<EditorApp />));
   const { text, label } = showStickerLink(sticker, "Cats");
+  // The saved-note link stays the app's own button.editor-link (SPEC §2: one
+  // shared rule with the Pack Manager's in-message links).
   const button = `<button type="button" class="editor-link" aria-label="${label}" title="${label}">${text}</button>`;
-  expect(html).toContain(`<p class="message editor-message is-note" role="alert">Saved. ${button} tail</p>`);
+  expect(html).toContain(`<p class="editor-message is-note" role="alert">Saved. ${button} tail</p>`);
 });
 
 test("a view mounted after a Library re-point shows the disabled Emoji box and the other-Library Replace refusal at once", async () => {

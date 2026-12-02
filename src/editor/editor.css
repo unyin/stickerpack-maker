@@ -12,9 +12,10 @@
 /* The top row (SPEC §6 Layout): one line from the window's 1100px minimum
    up, with the groups divided by 1px rules whose 8px margins own all the
    spacing between groups. The window cannot go narrower (tauri.conf.json's
-   minWidth is 1100), so the row never needs to wrap. The row's buttons are
-   compact at the app's 14px type so eleven text actions fit (owner,
-   2026-11-25; the measured design). */
+   minWidth is 1100), so the row never needs to wrap. Its buttons are the
+   Button `compact` size — 32px tall, 4px of side padding — which is what keeps
+   the row on one line at that floor (owner, 2026-11-25; measured in SPM-56,
+   SPEC §2). */
 .editor-toolbar {
   display: flex;
   align-items: center;
@@ -45,16 +46,6 @@
   background: var(--border);
 }
 
-/* The row's own buttons: compact at the app's 14px type. The .view.editor
-   prefix out-specifies button.primary/.secondary/.danger whatever the
-   stylesheet order, so the row's padding is the announced one. */
-.view.editor .editor-toolbar button {
-  padding: 9px 4px;
-  font-size: 14px;
-  line-height: 17px;
-  white-space: nowrap;
-}
-
 .editor-side {
   display: inline-flex;
   align-items: center;
@@ -63,25 +54,12 @@
   white-space: nowrap;
 }
 
+/* A number field beside its control: the shadcn Input's look, the row's own
+   width and padding, so a four-digit entry clears the spinner and the field
+   sits inside the row's 32px height (SPM-56). */
 .editor-side-input {
   width: 72px;
   padding: 6px 8px;
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font: inherit;
-}
-
-/* The free-resize side-kind choice (CMT-152), styled like the field it names. */
-.editor-side-kind {
-  padding: 5px 3px;
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font: inherit;
-  font-size: 14px;
 }
 
 /* The flexible spacer: Save… and Close stay anchored to the right edge. */
@@ -115,6 +93,7 @@
   margin: 0;
   min-height: 22px;
   line-height: 20px;
+  font-size: 14px;
 }
 
 /* A neutral note (e.g. after Crop converted text), not an error. */
@@ -154,32 +133,25 @@
   padding-left: 5px;
 }
 
+/* A tab leaf's SHAPE only (SPM-56): its fill, boundary and label colour are
+   the Button `leaf` variant's (background and muted text when resting, panel
+   and full-contrast text when selected), so one variant edit moves both
+   panels' leaves. The height is padding-driven on purpose — the active leaf
+   is taller than the resting ones, which is what makes it a leaf. */
 .editor-tool-tab {
+  height: auto;
   padding: 4px 6px;
-  font-size: 12.5px;
-  line-height: 16px;
-  color: var(--muted);
-  background: var(--bg);
-  border: 1px solid var(--border);
   border-bottom: 0;
   border-radius: 8px 8px 0 0;
-  cursor: pointer;
 }
 
-.editor-tool-tab:hover {
-  color: var(--text);
-}
-
-/* The active leaf merges into the body: no bottom border, panel background,
-   and its 1px overlap swallows the body's top border. */
+/* The active leaf merges into the body: no bottom border, and its 1px
+   overlap swallows the body's top border. */
 .editor-tool-tab[aria-selected="true"] {
   position: relative;
   z-index: 1;
   margin-bottom: -1px;
   padding: 7px 6px 8px;
-  background: var(--panel);
-  color: var(--text);
-  font-weight: 600;
 }
 
 .editor-tools-body {
@@ -231,8 +203,10 @@
 }
 
 /* Tool buttons: a full-width list, because the categories read as lists in
-   the narrow panel. A pressed tool carries the app's state look here (the
-   toolbar's own rule is scoped to .editor-toolbar). */
+   the narrow panel. The rule below carries the list's own metrics on top of
+   the Button `sm` size (its height and radius) — the full width, the compact
+   6px/10px padding, the 13.5px type and the left-aligned label. A pressed tool
+   takes the outline variant's aria-pressed look, not a rule here. */
 .editor-tool-list {
   display: flex;
   flex-direction: column;
@@ -247,14 +221,9 @@
   text-align: left;
 }
 
-.editor-tool-list button[aria-pressed="true"] {
-  border-color: var(--accent-ink);
-  color: var(--accent-ink);
-}
-
-/* A labelled field row in the narrow panel. Every row shares one left inset:
-   the Feather checkbox's own 4px UA margin is the source, so the rows that
-   carry fields take the same 4px (the mockup's measured convention). */
+/* A labelled field row in the narrow panel. Every row takes the same 4px left
+   inset through .editor-field-indent (the mockup's measured convention), the
+   Feather row included. */
 .editor-field {
   display: flex;
   flex-wrap: wrap;
@@ -506,8 +475,8 @@
   align-items: stretch;
 }
 
-/* Compact cells at the panel's narrow width; the .view.editor prefix
-   out-specifies button.primary/.secondary whatever the stylesheet order. */
+/* Compact cells at the panel's narrow width: the same kind of surface metric
+   as the tool list's, on top of the Button `xs` size (its height and radius). */
 .view.editor .editor-layer-actions button {
   padding: 4px 6px;
   font-size: 12.5px;
@@ -517,9 +486,11 @@
 
 /* The tall add button's label wraps to two lines and reads left-justified
    inside its square-ish cell; it is a picker command, so its ellipsis is
-   part of the copy. */
+   part of the copy. Its height comes from the two grid rows it spans, not from
+   the Button size's fixed height (SPM-56). */
 .view.editor .editor-layer-actions .editor-cell-add {
   grid-area: 1 / 1 / 3 / 2;
+  height: auto;
   text-align: left;
   white-space: normal;
 }
@@ -639,15 +610,8 @@
   font-family: var(--font-emoji);
   font-size: 22px;
   background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
   resize: none;
   overflow-y: auto;
-}
-
-.editor-emoji-input:disabled {
-  opacity: 0.6;
 }
 
 .view.editor [hidden] {
@@ -659,10 +623,6 @@
 .editor-readout {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
-}
-
-.editor-readout.off {
-  color: var(--danger-text);
 }
 
 /* The bottom status strip (SPEC §6 Layout, owner 2026-11-25): the readout on
@@ -684,18 +644,6 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-}
-
-/* A compact button keeps the strip one line (out-specifying button.secondary
-   whatever the stylesheet order, like the row's own rule). */
-.view.editor .editor-status button {
-  padding: 4px 10px;
-}
-
-/* The Guide toggle shows its state. */
-.editor-toolbar button[aria-pressed="true"] {
-  border-color: var(--accent-ink);
-  color: var(--accent-ink);
 }
 
 /* The text-editing overlay (SPM-9): a textarea laid over the canvas where
@@ -777,25 +725,15 @@
   padding-inline: 16px;
 }
 
-/* Fixed width, so a slider's row does not jump while its value changes. */
+/* A slider's typed value (owner decision 2026-11-23): the shadcn Input's look,
+   narrow and tabular so the row does not jump while its value changes, with
+   the unit still beside it. 24px tall on purpose: it sets the slider row's own
+   height in the 192px panel, where the component's 32px default would make
+   every row taller than the slider it belongs to. */
 .editor-effect-value {
-  display: inline-block;
-  min-width: 52px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* A slider's typed value (owner decision 2026-11-23): small and tabular,
-   with the unit still beside it. */
-.editor-effect-entry {
-  min-width: 0;
   width: 44px;
-  padding: 2px 4px;
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font: inherit;
-  font-size: 14px;
+  height: 24px;
+  padding-inline: 4px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -820,13 +758,10 @@
   gap: 4px;
 }
 
-/* The icon-only eyedropper button: compact, matching the side inputs. */
+/* The icon-only eyedropper button: compact, beside a swatch or a colour
+   field. It is still the imperative button of eyedropper.ts. */
 .editor-eyedropper {
   padding: 4px 6px;
-}
-
-.editor-effect-target.is-blocked {
-  color: var(--danger-text);
 }
 
 /* The save dialog's PNG / WEBP choice (SPEC §6 Save, owner 2026-11-25): ONE

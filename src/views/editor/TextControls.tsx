@@ -11,7 +11,11 @@
 // and while a text edit is open restyle that edit live without ending it
 // (SPM-87). The edit-keeping guards for presses and blurs live in
 // ./text-overlay (bindTextEditGuards), bound here while this is mounted.
+// SPM-56: the two actions are shadcn Buttons, the two number fields Inputs and
+// the swatches the native colour input the Editor's pickers use (SPEC §2).
 import { memo, useLayoutEffect, useRef, type RefObject } from "react";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { TEXT_FONT_SIZE, TEXT_OUTLINE_WIDTH } from "../../editor/model/constraints";
 import { textStyleOf } from "../../editor/model/document";
@@ -246,18 +250,20 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   return (
     <>
       <div className="editor-tool-list">
-        <button
+        <Button
           ref={textButton}
-          className="secondary"
+          variant="outline"
+          size="sm"
           disabled={disabled}
           title={blockedTitle(addTextStem, textReason, addTextTitle)}
           onClick={() => editText(null)}
         >
           Add text
-        </button>
-        <button
+        </Button>
+        <Button
           ref={editTextButton}
-          className="secondary"
+          variant="outline"
+          size="sm"
           disabled={busy || editReason !== null}
           title={blockedTitle(editTextStem, editReason, editTextTitle)}
           onClick={() => {
@@ -266,12 +272,12 @@ export const TextControls = memo(function TextControls({ section }: { section: R
           }}
         >
           Edit text
-        </button>
+        </Button>
       </div>
       <ImperativeNode node={fontPicker.element} />
       <label className="editor-field editor-field-indent" onClick={keepEditOnLabelClick(fontSizeInput)}>
         {"Size "}
-        <input
+        <Input
           ref={fontSizeInput}
           className="editor-side-input"
           type="number"
@@ -317,7 +323,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
       </div>
       <label className="editor-field editor-field-indent" onClick={keepEditOnLabelClick(outlineWidthInput)}>
         {"Outline "}
-        <input
+        <Input
           ref={outlineWidthInput}
           className="editor-side-input"
           type="number"

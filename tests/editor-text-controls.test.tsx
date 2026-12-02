@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import "./editor-embed-stubs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { editorController as controller } from "../src/editor/app/editor-controller";
+import { cls, tagOf } from "./shadcn-markup";
 import type { EditorStage } from "../src/editor/view/stage";
 import type { TextEditOverlay } from "../src/editor/view/text-edit";
 const { TextControls } = await import("../src/views/editor/TextControls");
@@ -24,29 +25,52 @@ beforeEach(() => {
   controller.editStyle = null;
 });
 
-test("the controls keep the el() build's classes, order, names and tooltips", () => {
+test("the controls keep the section's order, names and tooltips, on shadcn components (SPM-56)", () => {
   const html = markup();
-  const marks = [
-    '<div class="editor-tool-list"><button class="secondary" title="Add text — Type a new text layer in the chosen font, size and colour (Enter to finish, Shift+Enter for a new line)">Add text</button>',
-    '<button class="secondary" title="Edit text — Edit the selected text layer&#x27;s text (or double-click it)">Edit text</button></div>',
-    '<label class="editor-field editor-field-indent">Size <input class="editor-side-input" type="number" min="1" max="1000" step="1" aria-label="Font size" title="Font size — The size of the next text in px (1–1000)"',
-    '<span class="editor-cap">Text colour</span><input class="editor-color-input" type="color" aria-label="Text colour" title="Text colour — The colour of the next text"',
-    '<span class="editor-cap">Outline colour</span><input class="editor-color-input" type="color" aria-label="Text outline colour" title="Text outline colour — The outline colour of the next text"',
-    '<label class="editor-field editor-field-indent">Outline <input class="editor-side-input" type="number" min="0" max="100" step="1" aria-label="Text outline width" title="Text outline width — The outline width of the next text in px (0 for no outline)"',
+  // Order: the two actions, the font picker's host, the four fields and swatches
+  // in the el() build's order.
+  const order = [
+    'title="Add text — Type a new text layer in the chosen font, size and colour (Enter to finish, Shift+Enter for a new line)"',
+    'title="Edit text — Edit the selected text layer&#x27;s text (or double-click it)"',
+    'aria-label="Font size" title="Font size — The size of the next text in px (1–1000)"',
+    'aria-label="Text colour" title="Text colour — The colour of the next text"',
+    'aria-label="Text outline colour" title="Text outline colour — The outline colour of the next text"',
+    'aria-label="Text outline width" title="Text outline width — The outline width of the next text in px (0 for no outline)"',
   ];
   let at = 0;
-  for (const mark of marks) {
+  for (const mark of order) {
     const found = html.indexOf(mark, at);
     expect(found).toBeGreaterThanOrEqual(at);
     at = found;
   }
+  // The actions are outline Buttons; the two number fields are Inputs that keep
+  // the panel's own class and their own range; the swatches stay the app's
+  // native colour input (SPEC §2).
+  expect(html).toContain('<div class="editor-tool-list">');
+  expect(cls(tagOf(html, 'title="Add text —'))).toContain("border-input");
+  const size = tagOf(html, 'aria-label="Font size"');
+  expect(size).toStartWith("<input");
+  expect(size).toContain('type="number"');
+  expect(size).toContain('min="1" max="1000"');
+  expect(cls(size)).toContain("editor-side-input");
+  const colour = tagOf(html, 'aria-label="Text colour"');
+  expect(colour).toStartWith('<input class="editor-color-input"');
+  expect(colour).toContain('type="color"');
+  expect(html).toContain('<span class="editor-cap">Text colour</span>');
+  expect(html).toContain('<span class="editor-cap">Outline colour</span>');
+  // The two number rows keep the panel's field-row wrappers (the 4px column).
+  expect(html).toContain('<label class="editor-field editor-field-indent">Size ');
+  expect(html).toContain('<label class="editor-field editor-field-indent">Outline ');
+  expect(tagOf(html, 'aria-label="Text outline width"')).toContain('min="0" max="100"');
 });
 
 test("while the fonts are loading or missing every control says why, name stem kept", () => {
   controller.fonts = null;
   const html = markup();
-  expect(html).toContain('<button class="secondary" disabled="" title="Add text — Looking for the installed fonts…">Add text</button>');
-  expect(html).toContain('aria-label="Font size" title="Font size — Looking for the installed fonts…" disabled=""');
+  expect(tagOf(html, 'title="Add text — Looking for the installed fonts…"')).toContain('disabled=""');
+  const size = tagOf(html, 'aria-label="Font size" title="Font size — Looking for the installed fonts…"');
+  expect(size).toContain('disabled=""');
+  expect(cls(size)).toContain("editor-side-input");
 });
 
 test("the open edit's pending style names the target in the tooltips (SPM-87)", () => {
@@ -57,8 +81,8 @@ test("the open edit's pending style names the target in the tooltips (SPM-87)", 
 test("busy disables the controls but not the Edit text rule's own reason", () => {
   controller.busy = true;
   const html = markup();
-  expect(html).toContain('<button class="secondary" disabled="" title="Add text —');
-  expect(html).toContain('aria-label="Text colour" title="Text colour — The colour of the next text" disabled=""');
+  expect(tagOf(html, 'title="Add text —')).toContain('disabled=""');
+  expect(tagOf(html, 'aria-label="Text colour" title="Text colour — The colour of the next text"')).toContain('disabled=""');
 });
 
 // ---- The SPM-87 guards ----
