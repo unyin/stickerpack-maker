@@ -14,7 +14,7 @@
 // 2026-11-25; editor.css carries the same note). The active tab is controller
 // state (SPM-47): a tab click, setTool or opening text editing writes it, and
 // this panel only renders it, so a remount lands on the same tab.
-import { memo, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { memo, useLayoutEffect, useRef, type RefObject } from "react";
 import { cancelBackgroundDownload } from "../../editor/api";
 import { editorController as controller, type ToolsPanelTab } from "../../editor/app/editor-controller";
 import { backgroundTarget } from "../../editor/model/background";
@@ -27,10 +27,8 @@ import type { CanvasTool } from "../../editor/model/tools";
 import type { EffectControls } from "../../editor/view/effect-controls";
 import { cutBlocker } from "../../editor/view/geometry";
 import { ImperativeNode } from "../../react/ImperativeNode";
+import { useControllerVersion } from "./store";
 import { blockedTitle, toolTitle } from "./titles";
-
-const subscribe = (listener: () => void): (() => void) => controller.subscribe(listener);
-const snapshot = (): number => controller.version;
 
 const TABS: readonly ToolsPanelTab[] = ["select", "paint", "effects", "text"];
 const TAB_LABELS: Record<ToolsPanelTab, string> = { select: "Select", paint: "Paint", effects: "Effects", text: "Text" };
@@ -112,7 +110,7 @@ export const ToolsPanel = memo(function ToolsPanel({
   /** The el()-built Text section, embedded whole until S11 ports it. */
   textSection: HTMLElement;
 }) {
-  useSyncExternalStore(subscribe, snapshot, snapshot);
+  useControllerVersion();
   const toleranceInput = useRef<HTMLInputElement>(null);
   const brushInput = useRef<HTMLInputElement>(null);
   useNativeChange(toleranceInput, (input) => {

@@ -30,7 +30,6 @@ mock.module("../src/views/editor", () => ({
   renderEditor: () => ({
     textSection: node,
     effectControls: { warpBlock: node, outlineBlock: node, glowBlock: node, actions: node },
-    layersPanel: node,
     refresh: () => {},
   }),
   isSaveShortcut: () => false,
@@ -39,7 +38,29 @@ mock.module("../src/views/editor", () => ({
 }));
 const { EditorApp } = await import("../src/views/editor/EditorApp");
 
-const HOST = '<div style="display:contents"></div>';
+// The right panel's markup with no session (S10): hidden, Layers shown, as
+// built by tabSet in editor.ts at 11bacb6. (React's
+// server markup spells the one attribute `spellCheck`; the DOM lowercases it.)
+const RIGHT_PANEL =
+  '<aside class="editor-layers" aria-label="Layers, actions and emoji" hidden="">' +
+  '<div class="editor-tabrow" role="tablist" aria-label="Layers, actions and emoji">' +
+  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-layers" aria-selected="true" aria-controls="editor-layer-panel-layers" title="Layers — The layer stack, base at the bottom; click a row to select a layer (Ctrl-click toggles)">Layers</button>' +
+  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-actions" aria-selected="false" aria-controls="editor-layer-panel-actions" title="Actions — Every undoable action this session, oldest first (read-only for now)">Actions</button>' +
+  '<button class="editor-tool-tab" type="button" role="tab" id="editor-layer-tab-emoji" aria-selected="false" aria-controls="editor-layer-panel-emoji" title="Emoji — The sticker&#x27;s Emoji String; 1–20 emoji, empty allowed">Emoji</button>' +
+  "</div>" +
+  '<div class="editor-tools-body">' +
+  '<section class="editor-tabpanel" role="tabpanel" id="editor-layer-panel-layers" aria-labelledby="editor-layer-tab-layers">' +
+  '<div class="editor-listbox editor-layers-box"><ol class="editor-layers-list"></ol></div>' +
+  '<div class="editor-layer-actions" role="group" aria-label="Layer actions"></div>' +
+  '<p class="editor-hint muted"></p></section>' +
+  '<section class="editor-tabpanel" role="tabpanel" id="editor-layer-panel-actions" aria-labelledby="editor-layer-tab-actions" hidden="">' +
+  '<div class="editor-listbox editor-actions-box"><ol class="editor-actions-list" aria-label="Action history"></ol></div>' +
+  '<p class="editor-note muted">Read-only for now: jumping to an earlier step is planned.</p></section>' +
+  '<section class="editor-tabpanel" role="tabpanel" id="editor-layer-panel-emoji" aria-labelledby="editor-layer-tab-emoji" hidden="">' +
+  '<label class="editor-emoji-label" for="editor-emoji-input">Emoji String</label>' +
+  '<textarea class="editor-emoji-input" id="editor-emoji-input" rows="5" spellCheck="false" aria-label="Emoji String" disabled="" title="Emoji String — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed"></textarea>' +
+  '<p class="editor-hint muted">1–20 emoji — a warning shows past 20; empty is allowed. The box holds five rows and never resizes.</p></section>' +
+  "</div></aside>";
 const SPAN_HOST = '<span style="display:contents"></span>';
 
 beforeEach(() => {
@@ -48,15 +69,15 @@ beforeEach(() => {
   editorController.message = { text: "", tone: "error", links: [] };
 });
 
-test("renders today's DOM order: toolbar, message, empty state, workspace(tools, canvas, layers), status strip", () => {
+test("renders today's DOM order: toolbar, message, empty state, workspace(tools, canvas, right panel), status strip", () => {
   const html = renderToStaticMarkup(<EditorApp />);
-  // The toolbar, tools panel and status strip are React's own markup now (S09); the layers panel is still an embed host.
+  // The toolbar, tools panel and status strip are React's own markup now (S09); the right panel's markup is RightPanel's (S10).
   const landmarks = [
     '<section class="view editor"><div class="editor-toolbar" hidden="">',
     '<p class="message editor-message" role="alert"></p>',
     '<div class="editor-empty">',
     '<div class="editor-workspace" hidden=""><aside class="editor-tools" aria-label="Tools" hidden="">',
-    `</aside>${""}<div class="editor-canvas"></div>${HOST}</div>`,
+    `</aside>${""}<div class="editor-canvas"></div>${RIGHT_PANEL}</div>`,
     '<div class="editor-status" hidden="">',
   ];
   let at = 0;
@@ -94,7 +115,7 @@ test("the message row renders the controller's text, tone and links (each node e
 // The stub replaces React's private hook dispatcher (internals `.H`) and was
 // written against react 19.3.1. A new hook used by EditorApp must be added to
 // the stub below; an unknown hook throws, naming it.
-const EFFECT_COUNT = 3; // EditorApp's OWN effects: the interim refresh driver, the document listeners, the drag-drop registration. The dispatcher stand-in runs only EditorApp's function, so the React children (Toolbar, ToolsPanel, CanvasPanel, StatusStrip) are never rendered and their effects are not counted
+const EFFECT_COUNT = 3; // EditorApp's OWN effects: the interim refresh driver, the document listeners, the drag-drop registration. The dispatcher stand-in runs only EditorApp's function, so the React children (Toolbar, ToolsPanel, CanvasPanel, RightPanel, StatusStrip) are never rendered and their effects are not counted
 type Effect = () => void | (() => void);
 function mountEditor(): { unmount: () => void; effectCount: number } {
   const internals = (React as unknown as { __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown } })

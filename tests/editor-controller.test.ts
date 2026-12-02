@@ -12,7 +12,7 @@ import {
   TOOL_PANEL,
   type EffectControlsPort,
 } from "../src/editor/app/editor-controller";
-import { startCanvas, STICKER } from "../src/editor/model/constraints";
+import { startCanvas, STICKER, THUMBNAIL } from "../src/editor/model/constraints";
 import { addRasterLayer, centeredPlacement, IDENTITY, newDocument, type RgbaImage } from "../src/editor/model/document";
 import { SessionEmoji } from "../src/editor/model/emoji";
 import { EditorSession } from "../src/editor/model/session";
@@ -57,7 +57,6 @@ test("setTool notifies once, with its tab write nested inside it", () => {
   expect(notifies()).toBe(1);
   expect(controller.tool).toBe("rect");
   expect(controller.leftTab).toBe("select"); // the tool's category
-  expect(controller.leftTabShows).toBe(1); // one write, for the render pass to show
 });
 
 // SPM-88 (owner decision 2026-11-30): Move is the one tool that never surfaces
@@ -74,7 +73,6 @@ test("setTool(\"move\") moves the tool and leaves the left tab where it is", () 
   expect(notifies()).toBe(1);
   expect(controller.tool).toBe("move");
   expect(controller.leftTab).toBe("effects"); // still Effects, not Select
-  expect(controller.leftTabShows).toBe(1); // no write, so no re-show
 });
 
 test("setTool(\"move\") leaves the Text tab alone too", () => {
@@ -129,7 +127,6 @@ test("openTextEditing notifies once for the pair: Move, then the Text tab", () =
   expect(notifies()).toBe(1); // setTool and surfaceLeftTab are nested in it
   expect(controller.tool).toBe("move");
   expect(controller.leftTab).toBe("text"); // the editing surface's tab wins the pass
-  expect(controller.leftTabShows).toBe(1); // Move writes no tab, so only Text is shown
 });
 
 test("a left tab click notifies once and writes the tab", () => {
@@ -456,4 +453,41 @@ test("dialogs throws by name until the view registers the port, then is that por
   controller.attachDialogs(port);
   expect(notifies()).toBe(0); // registration only
   expect(controller.dialogs).toBe(port);
+});
+
+// The right panel's Emoji-leaf rule (S10): recomputed from the session's mode in
+// the pre-notify step, guarded on a session.
+test("the Emoji leaf rule hides the leaf in Thumbnail mode and sends the panel back to Layers", () => {
+  const { controller } = started();
+  controller.surfaceRightTab("actions");
+  expect(controller.emojiLeafHidden).toBe(false); // the first notify with a session settles it
+  expect(controller.rightTab).toBe("layers"); // null -> false counts as a change, as refresh() had it
+  controller.surfaceRightTab("actions");
+  expect(controller.rightTab).toBe("actions"); // no change of the set: the tab stays
+  controller.constraints = THUMBNAIL;
+  controller.surfaceRightTab("actions");
+  expect(controller.emojiLeafHidden).toBe(true);
+  expect(controller.rightTab).toBe("layers"); // the visible set changed: back to Layers
+});
+
+test("a click on the shown tab is one notify and changes nothing else", () => {
+  const { controller } = started();
+  controller.surfaceRightTab("actions");
+  const notifies = counter(controller);
+  controller.surfaceRightTab("actions");
+  expect(notifies()).toBe(1);
+  expect(controller.rightTab).toBe("actions");
+});
+
+test("closing a Thumbnail session never moves the right tab (the rule is guarded on a session)", () => {
+  const { controller } = started();
+  controller.constraints = THUMBNAIL;
+  controller.surfaceRightTab("layers"); // settles the leaf as hidden
+  controller.surfaceRightTab("actions");
+  expect(controller.rightTab).toBe("actions");
+  expect(controller.emojiLeafHidden).toBe(true);
+  controller.endSession(); // constraints reset to STICKER inside the command
+  expect(controller.session).toBeNull();
+  expect(controller.emojiLeafHidden).toBe(true); // unchanged across the Close
+  expect(controller.rightTab).toBe("actions");
 });

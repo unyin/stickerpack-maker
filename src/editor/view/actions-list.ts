@@ -17,8 +17,8 @@
 // The rendered list is always ACTION_LIST_ROWS lines tall: real lines first,
 // blank striped rows filling the rest (owner, from the test, 2026-11-25), so
 // a fresh session reads as lined paper rather than a bare box. The present
-// row is kept in view on every render (terminal-tail style).
-import { el } from "../../ui";
+// row is kept in view on every render (terminal-tail style). The list's JSX
+// is src/views/editor/ActionsList.tsx; this module is its model.
 import type { ActionTrail } from "../model/history";
 import type { Contribution, PolyContribution, Region } from "../model/region";
 import type { SelectionTrail } from "../model/session";
@@ -107,39 +107,6 @@ function polygonName(contribution: PolyContribution): string {
       return p.x === next.x || p.y === next.y;
     });
   return box ? "rectangle region" : "lasso region";
-}
-
-/** Fill the tab's list: one row per label, the present marked, the selection nested under Select,
- * blank striped rows up to ACTION_LIST_ROWS (decoration: hidden from assistive tech). */
-export function renderActionList(list: HTMLElement, model: ActionListModel): void {
-  const items: HTMLElement[] = [];
-  let sub: HTMLElement | null = null;
-  for (const row of model.rows) {
-    const item = el("li", {}, row.text);
-    if (row.current) {
-      item.classList.add("is-current");
-      item.setAttribute("aria-current", "step");
-      item.append(el("span", { class: "editor-actions-badge" }, "current"));
-    }
-    if (row.select) {
-      sub = el("ol", { class: "editor-actions-sub" });
-      item.append(sub);
-    } else if (row.nested) {
-      sub?.append(item); // the model always places a Select row first
-      continue;
-    }
-    items.push(item);
-  }
-  if (model.empty) items.push(el("li", { class: "editor-actions-empty muted" }, "No actions yet."));
-  // Top up to the Actions list's row count; the nested steps count as lines too,
-  // since they are what the user sees. The blanks carry no text or listener:
-  // the CSS gives them a line box and the same zebra as a real row.
-  const lines = model.rows.length + (model.empty ? 1 : 0);
-  for (let i = lines; i < ACTION_LIST_ROWS; i++) {
-    items.push(el("li", { class: "editor-actions-fill", "aria-hidden": "true" }));
-  }
-  list.replaceChildren(...items);
-  revealCurrentAction(list);
 }
 
 /**

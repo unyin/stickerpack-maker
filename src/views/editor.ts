@@ -11,45 +11,39 @@
 //
 // SPM-47 splits this view in two: every piece of state and every command now
 // lives in the EditorController singleton (src/editor/app/), and this file
-// keeps the el() DOM build and the handlers that own DOM (the tab sets, the
-// text controls).
+// keeps the el() DOM build and the handlers that own DOM (the text
+// controls).
 //
 // S08 (SPM-48) mounts the Editor as a React root (src/views/editor/): the
 // canvas half, the message row, the empty state, the keyboard ladder and the
 // drag-drop registration are React's now. This file is the lazy builder of the
-// not-yet-ported el() pieces (the Text section, the layers panel),
-// which EditorApp embeds through ImperativeNode and keeps current from its
-// interim driver (`refresh()` below, run on every controller version).
+// not-yet-ported el() pieces (the Text section), which EditorApp embeds through
+// ImperativeNode and keeps current from its interim driver (`refresh()` below,
+// run on every controller version).
 //
 // S09 (SPM-49) ports the toolbar, the tools panel and the status strip to JSX
 // (src/views/editor/Toolbar.tsx, ToolsPanel.tsx, StatusStrip.tsx); the Text
 // section and EffectControls stay here and are embedded by ToolsPanel.
+//
+// S10 (SPM-50) ports the right panel (RightPanel.tsx).
 import "../editor/editor.css";
 import { IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
 import { editorController, type EditorNav } from "../editor/app/editor-controller";
 import { TEXT_FONT_SIZE, TEXT_OUTLINE_WIDTH } from "../editor/model/constraints";
-import { layerIndex, textStyleOf } from "../editor/model/document";
-import type { EditorSession } from "../editor/model/session";
+import { textStyleOf } from "../editor/model/document";
 import { isHexColor, fontSizeProblem, outlineWidthProblem, DEFAULT_OUTLINE_COLOR, type NextStyle } from "../editor/model/text";
 import { EXHAUSTED_TITLE } from "../editor/save";
 import { megabytes } from "../editor/view/download-text";
-import { actionList, renderActionList, revealCurrentAction } from "../editor/view/actions-list";
 import { EffectControls } from "../editor/view/effect-controls";
 import { EYEDROPPER_STEM, EYEDROPPER_TITLE, eyedropperButton } from "../editor/view/eyedropper";
 import { FontPicker } from "../editor/view/font-picker";
 import {
-  cutBlocker,
   editTextBlocker,
   fontChoices,
-  layerHint as layerHintText,
-  mergeBlocker,
-  selectedLayerSize,
-  selectModeFor,
   textBlocker,
   textOverlayPlacement,
   type ViewTransform,
 } from "../editor/view/geometry";
-import { revealRow } from "../editor/view/reveal";
 import { confirmChoice } from "../dialog";
 import { el } from "../ui";
 import { blockedTitle } from "./editor/titles";
@@ -76,22 +70,22 @@ editorController.attachDialogs({
 
 /**
  * The still-el() pieces of the Editor, built once and cached: the Text
- * section (S11 ports it), the right panel (S10), EffectControls (an island
- * the React ToolsPanel embeds the blocks of), and the interim driver that
- * keeps the el() pieces current between controller notifies.
+ * section (S11 ports it), EffectControls (an island the React ToolsPanel
+ * embeds the blocks of), and the interim driver that keeps the el() pieces
+ * current between controller notifies.
  */
 export interface EditorParts {
   /** The Text tab's section, embedded whole in the tools panel until S11. */
   readonly textSection: HTMLElement;
   /** The effect tools' settings island: one instance per app run, so a remount keeps the typed values. */
   readonly effectControls: EffectControls;
-  readonly layersPanel: HTMLElement;
   /** The surviving sections of the old refresh(): EditorApp runs it on every controller version. */
   refresh(): void;
 }
 
 /**
- * The lazy builder of the Editor's el() pieces; built once and reused so the
+ * The lazy builder of the Editor's el() pieces (only the Text section and
+ * EffectControls survive); built once and reused so the
  * panels (and the settings they hold) survive tab switches. No mount side
  * effect, and the hook layer below works before it ever runs: the Editor
  * itself mounts as `EditorApp`, which calls this. Opening a file calls it too,
@@ -108,21 +102,6 @@ function buildEditor(): EditorParts {
   // lives there, so the view only renders what it says and calls its methods.
   const controller = editorController;
 
-  const layersList = el("ol", { class: "editor-layers-list" });
-  const layerHint = el("p", { class: "editor-hint muted" });
-
-  // The ellipsis marks the image picker dialog it opens (SPEC §6 Layout, D3).
-  const addButton = button("Add image as layer…", () => controller.run(async () => { await controller.addImageAsLayer(); }), "primary");
-  addButton.title = "Add image as layer… — Pick an image and place it on top of the canvas at its native pixel size";
-  const upButton = button("Move up", () => controller.moveSelected(+1));
-  const downButton = button("Move down", () => controller.moveSelected(-1));
-  const mergeButton = button("Merge selected", () => controller.run(() => controller.mergeSelected()));
-  const mergeStem = "Merge selected";
-  const mergeTitle = `${mergeStem} — Merge the selected layers into one`;
-  const deleteButton = button("Delete", () => controller.deletePressed());
-  // Delete names its shortcut: with a selection drawn it erases pixels, with
-  // none it deletes the selected layers (owner decision 2026-11-24).
-  const deleteStem = "Delete (Delete key)";
   // Cut selection tools and paste (SPM-9).
   const effectControls = new EffectControls({
     change: () => controller.effectSettingsChanged(),
@@ -292,91 +271,6 @@ function buildEditor(): EditorParts {
   const editTextStem = "Edit text";
   const editTextTitle = `${editTextStem} — Edit the selected text layer's text (or double-click it)`;
 
-  const upStem = "Move up";
-  const upTitle = `${upStem} — Move the selected layer up the stack`;
-  const downStem = "Move down";
-  const downTitle = `${downStem} — Move the selected layer down the stack`;
-  upButton.title = upTitle;
-  downButton.title = downTitle;
-  // ---- The tab set (SPEC §6 Layout, SPM-15) ----
-  //
-  // Shared by both side panels until S10 ports the right one; the left tools
-  // panel is ToolsPanel's now (S09), which renders its tabs straight from the
-  // controller's `leftTab`. The right panel's tab click, setTool-style writes
-  // and refresh()'s show() once per write work as before.
-  type TabGroup<K extends string> = {
-    readonly buttons: Record<K, HTMLButtonElement>;
-    /** The tablist row, ready to mount. */
-    readonly row: HTMLElement;
-    /** A section for one tab, wired to its leaf; call show() once all exist. */
-    readonly section: (name: K, ...children: HTMLElement[]) => HTMLElement;
-    readonly show: (name: K) => void;
-    /** Work that needs the shown panel laid out, run after any successful show. */
-    readonly afterShow: Partial<Record<K, () => void>>;
-  };
-
-  /**
-   * One tab system's leaves and panels, shared by both side panels (SPM-15):
-   * same leaves, same aria wiring, same one-visible-category rule. Only the
-   * group names its ids ("editor-tool-…" / "editor-layer-…") and chooses its
-   * section class; the left panel's browser-style leaves are the common CSS.
-   * `onClick` writes the active tab in the controller (it is a command).
-   */
-  function tabSet<K extends string>(
-    group: "tool" | "layer",
-    names: readonly K[],
-    labels: Record<K, string>,
-    tablistLabel: string,
-    onClick: (name: K) => void,
-  ): TabGroup<K> {
-    const buttons = {} as Record<K, HTMLButtonElement>;
-    const sections = {} as Record<K, HTMLElement>;
-    const afterShow: Partial<Record<K, () => void>> = {};
-    const show = (name: K): void => {
-      for (const tab of names) {
-        buttons[tab].setAttribute("aria-selected", String(tab === name));
-        sections[tab].hidden = tab !== name;
-      }
-      afterShow[name]?.();
-    };
-    for (const name of names) {
-      buttons[name] = el(
-        "button",
-        {
-          class: "editor-tool-tab",
-          type: "button",
-          role: "tab",
-          id: `editor-${group}-tab-${name}`,
-          "aria-selected": "false",
-          "aria-controls": `editor-${group}-panel-${name}`,
-          onclick: () => onClick(name),
-        },
-        labels[name],
-      ) as HTMLButtonElement;
-    }
-    const row = el(
-      "div",
-      { class: "editor-tabrow", role: "tablist", "aria-label": tablistLabel },
-      ...names.map((name) => buttons[name]),
-    );
-    const section = (name: K, ...children: HTMLElement[]): HTMLElement => {
-      const panel = el(
-        "section",
-        {
-          class: group === "tool" ? "editor-tool-section" : "editor-tabpanel",
-          role: "tabpanel",
-          id: `editor-${group}-panel-${name}`,
-          "aria-labelledby": `editor-${group}-tab-${name}`,
-          hidden: true,
-        },
-        ...children,
-      );
-      sections[name] = panel;
-      return panel;
-    };
-    return { buttons, row, section, show, afterShow };
-  }
-
   // Text: the two text actions and the six style controls. The two colour
   // rows gain small visible captions because an unlabelled swatch is
   // ambiguous once it leaves a labelled toolbar row; inputs, aria-labels and
@@ -432,115 +326,6 @@ function buildEditor(): EditorParts {
    */
   const withinTextSection = (target: EventTarget | null): boolean =>
     target instanceof Node && textSection.contains(target) && !textButton.contains(target) && !editTextButton.contains(target);
-
-  // ---- The right tabbed panel (SPEC §6 Layout, SPM-15 D3) ----
-  //
-  // The same browser-style tab leaves stuck on the panel's top edge as the
-  // tools panel (owner decision 2026-11-25): Layers is the default, Actions
-  // is a read-only history, Emoji is the session's Emoji String box. The
-  // Emoji leaf is the ONE place the modes' geometry differs — it hides in
-  // Thumbnail mode, because that mode has no sticker to hold the string
-  // (owner decision 2026-11-25). The Editor view is built once and cached,
-  // so that visibility is recomputed from `constraints.mode` on EVERY
-  // refresh(), never set once; a Thumbnail session handing off to a Sticker
-  // session must bring the leaf back (owner's live-test note). The panel
-  // goes back to Layers whenever the visible tab set changes.
-  const rightTabs = tabSet(
-    "layer",
-    ["layers", "actions", "emoji"] as const,
-    { layers: "Layers", actions: "Actions", emoji: "Emoji" },
-    "Layers, actions and emoji",
-    (name) => controller.surfaceRightTab(name),
-  );
-  rightTabs.buttons.layers.title =
-    "Layers — The layer stack, base at the bottom; click a row to select a layer (Ctrl-click toggles)";
-  rightTabs.buttons.actions.title = "Actions — Every undoable action this session, oldest first (read-only for now)";
-  rightTabs.buttons.emoji.title = "Emoji — The sticker's Emoji String; 1–20 emoji, empty allowed";
-  const rightSection = rightTabs.section;
-
-  // Layers: the list in its bounding box, the actions BELOW the box's bottom
-  // edge and outside it (owner decision 2026-11-25), then the hint. The grid
-  // cells are the owner's r6 split: Add (a tall, picker-opening cell across
-  // rows 1–2) over Delete on the left, Move up / Move down / Merge selected
-  // in the right column (editor.css owns the placement).
-  addButton.classList.add("editor-cell-add");
-  deleteButton.classList.add("editor-cell-delete");
-  upButton.classList.add("editor-cell-up");
-  downButton.classList.add("editor-cell-down");
-  mergeButton.classList.add("editor-cell-merge");
-  const layersSection = rightSection(
-    "layers",
-    el("div", { class: "editor-listbox editor-layers-box" }, layersList),
-    el(
-      "div",
-      { class: "editor-layer-actions", role: "group", "aria-label": "Layer actions" },
-      addButton,
-      deleteButton,
-      upButton,
-      downButton,
-      mergeButton,
-    ),
-    layerHint,
-  );
-  // The list reveals the focused layer on every render (see renderLayers);
-  // while the tab is hidden there is no layout to scroll, so the SHOW path
-  // does it too — the same pattern as the Actions tab below (owner, second
-  // test, 2026-11-25).
-  rightTabs.afterShow.layers = () => revealSelectedLayer(layersList, controller.session?.selection.at(-1) ?? null);
-
-  // Actions: a READ-ONLY list of the document trail with the selection's
-  // steps nested under Select (see src/editor/view/actions-list.ts).
-  const actionsList = el("ol", { class: "editor-actions-list", "aria-label": "Action history" });
-  const actionsSection = rightSection(
-    "actions",
-    el("div", { class: "editor-listbox editor-actions-box" }, actionsList),
-    el("p", { class: "editor-note muted" }, "Read-only for now: jumping to an earlier step is planned."),
-  );
-  // The list is re-rendered on every session change even while its tab is
-  // hidden, where there is no layout to scroll; the reveal runs on the tab
-  // SHOW path, so any route that lands on Actions — a click today, a
-  // programmatic show later — finds the present row (owner, from the test,
-  // 2026-11-25).
-  rightTabs.afterShow.actions = () => revealCurrentAction(actionsList);
-
-  // Emoji: the session's Emoji String in a fixed five-row box (SPEC §6
-  // Layout). It never resizes; its internal scrollbar is the overflow
-  // safety valve only. Validation is warn-only and lands in the message row.
-  const emojiStem = "Emoji String";
-  const emojiLabel = el("label", { class: "editor-emoji-label", for: "editor-emoji-input" }, emojiStem);
-  const emojiInput = el("textarea", {
-    class: "editor-emoji-input",
-    id: "editor-emoji-input",
-    rows: "5",
-    spellcheck: "false",
-    "aria-label": emojiStem,
-  }) as HTMLTextAreaElement;
-  emojiInput.addEventListener("keydown", (e) => {
-    // Enter commits and gives up focus, so the editor's shortcuts work at
-    // once (the house rule); a textarea must never take a newline here.
-    if (e.key !== "Enter" || e.shiftKey) return;
-    e.preventDefault();
-    emojiInput.blur(); // the blur handler commits
-  });
-  emojiInput.addEventListener("blur", () => void controller.commitEmoji(emojiInput.value));
-  const emojiSection = rightSection(
-    "emoji",
-    emojiLabel,
-    emojiInput,
-    el(
-      "p",
-      { class: "editor-hint muted" },
-      "1–20 emoji — a warning shows past 20; empty is allowed. The box holds five rows and never resizes.",
-    ),
-  );
-
-  const layersPanel = el(
-    "aside",
-    { class: "editor-layers", "aria-label": "Layers, actions and emoji" },
-    rightTabs.row,
-    el("div", { class: "editor-tools-body" }, layersSection, actionsSection, emojiSection),
-  );
-  rightTabs.show("layers");
 
   // ---- The parked edit (SPM-87) ----
   //
@@ -611,70 +396,11 @@ function buildEditor(): EditorParts {
   }
 
   /**
-   * Scroll the layers list so the selected row is in view (owner, second
-   * test, 2026-11-25): the stack jumps to whichever layer is focused, so a
-   * layer added past seven rows scrolls into view, and selecting an
-   * out-of-view row scrolls to it. The LAST selection is the focused one
-   * (Ctrl-click appends); no selection is a no-op, and a hidden tab's
-   * zero-size rects make it one too — the panel's afterShow hook runs it when
-   * Layers comes back.
-   */
-  function revealSelectedLayer(list: HTMLElement, id: string | null): void {
-    if (id === null) return;
-    for (const row of list.children) {
-      if (row instanceof HTMLElement && row.dataset.layerId === id) {
-        revealRow(list, row);
-        return;
-      }
-    }
-  }
-
-  function renderLayers(current: EditorSession): void {
-    const doc = current.doc;
-    // The single selected layer's current size, live (CMT-152); null with
-    // no or several layers selected, so nothing is appended.
-    const size = selectedLayerSize(doc, current.selection);
-    layersList.replaceChildren(
-      // Bottom-first, in the model's own bottom-to-top order: the base image
-      // is the BOTTOM row of the box (nearest the action grid), each newer
-      // layer stacks above it, the newest at the content's top edge. The
-      // list's CSS packs the rows to the box's bottom, so a new layer fills
-      // fresh space ABOVE (owner, from the test, 2026-11-25); the reveal
-      // below then scrolls that focused row into view.
-      ...doc.layers.map((layer) => {
-        const item = el(
-          "li",
-          {
-            class: current.selection.includes(layer.id) ? "selected" : "",
-            "data-layer-id": layer.id,
-          },
-          el("span", { class: "editor-layer-kind" }, layer.kind === "raster" ? "Image" : "Text"),
-          el("span", { class: "editor-layer-name" }, layer.name),
-        );
-        // No muted colour here: the span lives only on the selected row, whose
-        // accent background drops --muted below any readable contrast (owner,
-        // from the test, 2026-11-23); it inherits the row's full-contrast text
-        // like the kind label at full opacity.
-        if (size && layer.id === current.selection[0]) {
-          item.append(el("span", { class: "editor-layer-size" }, size));
-        }
-        item.addEventListener("click", (e) => current.select(layer.id, selectModeFor(e)));
-        return item;
-      }),
-    );
-    revealSelectedLayer(layersList, current.selection.at(-1) ?? null);
-  }
-
-  // What this DOM last showed each tab set from, so a tab write shows its tab
-  // once and a pass without a write shows nothing (SPM-47 step 5).
-  let rightShows = 0;
-
-  /**
    * The interim driver (S08): the surviving sections of the old render pass,
    * run by EditorApp's layout effect on every controller version. The message
    * row, the empty state, the workspace's visibility, the zoom label, the
-   * stage setters (S08) and the toolbar, tools panel and status strip (S09)
-   * are React's now; what is left drives the still-el() right panel and Text
+   * stage setters (S08), the toolbar, tools panel and status strip (S09) and
+   * the right panel (S10) are React's now; what is left drives the still-el() Text
    * section, which React never re-diffs.
    */
   function refresh(): void {
@@ -682,93 +408,10 @@ function buildEditor(): EditorParts {
     // under a synchronous pass).
     const current = controller.session;
     const busy = controller.busy;
-    const constraints = controller.constraints;
     const fonts = controller.fonts;
     const fontsProblem = controller.fontsProblem;
-    const emoji = controller.emoji;
-    // The right panel: Layers, Actions and Emoji all describe a session.
-    layersPanel.hidden = current === null;
-    if (!current) {
-      layersList.replaceChildren();
-      actionsList.replaceChildren();
-      return;
-    }
-    // The effect-basis discard is the controller's pre-notify step now
-    // (SPM-47 step 2), so this pass always sees `tool` already settled.
-    renderLayers(current);
-    // The tab sets: a write (a click, the T shortcut, a tool activation,
-    // opening text editing) shows its tab once, so show() and its afterShow
-    // reveal run as today's direct calls did — and a pass without a write
-    // shows nothing. The Emoji-leaf rule below still overrides a write in the
-    // same pass, as today's direct show did.
-    if (controller.rightTabShows !== rightShows) {
-      rightShows = controller.rightTabShows;
-      rightTabs.show(controller.rightTab);
-    }
-    // The right panel's tab set (SPEC §6 Layout): the Emoji leaf hides in
-    // Thumbnail mode, recomputed on EVERY refresh from the session's mode —
-    // the view is built once and cached, so a Thumbnail session handing off
-    // to a Sticker session must bring the leaf back (owner's live-test
-    // note). The panel goes back to Layers whenever the set changes.
-    const emojiHidden = constraints.mode === "thumbnail";
-    if (emojiHidden !== controller.emojiLeafHidden) {
-      controller.emojiLeafHidden = emojiHidden;
-      rightTabs.buttons.emoji.hidden = emojiHidden;
-      controller.rightTab = "layers";
-      rightTabs.show("layers");
-    }
-    // The Actions tab: the document trail and the live selection trail,
-    // rendered read-only on every change (SPM-15 D3).
-    renderActionList(actionsList, actionList(current.actionTrail(), current.selectionTrail()));
-    // The Emoji tab: what the session's box holds now. A blocked box (a gone
-    // or other-Library origin) stays visible, disabled with its reason as
-    // the tooltip (§2). The typed text wins while the box has focus.
-    const emojiBox = emoji;
-    const emojiBlock = emojiBox?.blocked ?? null;
-    emojiInput.disabled = busy || emojiBox === null || emojiBlock !== null;
-    emojiInput.title = blockedTitle(
-      emojiStem,
-      emojiBlock?.message || null,
-      `${emojiStem} — Enter or leaving the box commits it; 1–20 emoji (a warning shows past 20), empty allowed`,
-    );
-    if (emojiBox && document.activeElement !== emojiInput) emojiInput.value = emojiBox.value;
-    // A just-committed string wins over the box's own value and is dropped
-    // here: today's commit wrote it straight into the input, unguarded.
-    if (controller.emojiDraft !== null) {
-      emojiInput.value = controller.emojiDraft;
-      controller.emojiDraft = null;
-    }
+    if (!current) return;
     const doc = current.doc;
-    const single = current.selection.length === 1 ? current.selection[0] : null;
-    const index = single ? layerIndex(doc, single) : -1;
-    const blocker = mergeBlocker(current.selection);
-    // With a selection drawn Delete erases its pixels; with none it deletes
-    // the selected layers (owner decision 2026-11-24).
-    const deleteReason = controller.deleteReasonOf(current);
-    addButton.disabled = busy;
-    // The stack's ends and the one-layer rule are the two blockers here
-    // (SPEC §2): each disabled arrow says which one is in the way.
-    const atTop = index === doc.layers.length - 1;
-    upButton.disabled = busy || !single || atTop;
-    upButton.title = blockedTitle(
-      upStem,
-      !single ? "Select one layer to move it" : atTop ? "The layer is already at the top" : null,
-      upTitle,
-    );
-    downButton.disabled = busy || !single || index === 0;
-    downButton.title = blockedTitle(
-      downStem,
-      !single ? "Select one layer to move it" : index === 0 ? "The layer is already at the bottom" : null,
-      downTitle,
-    );
-    mergeButton.disabled = busy || blocker !== null;
-    mergeButton.title = blockedTitle(mergeStem, blocker, mergeTitle);
-    deleteButton.disabled = busy || deleteReason !== null;
-    const deleteTitle = current.region
-      ? `${deleteStem} — Erase the selection's pixels`
-      : `${deleteStem} — Remove the selected layers`;
-    deleteButton.title = blockedTitle(deleteStem, deleteReason, deleteTitle);
-    const cutReason = cutBlocker(doc, current.selection, current.region);
     // Text tool (SPM-9): the controls show the open edit's pending style
     // (SPM-87 — mid-edit changes live there, so they must not snap back to
     // the committed layer), else the first selected text layer's style, else
@@ -822,18 +465,11 @@ function buildEditor(): EditorParts {
     // one says the same fonts blocker (SPEC §2).
     textEyedropper.title = blockedTitle(EYEDROPPER_STEM, textReason, EYEDROPPER_TITLE);
     outlineEyedropper.title = blockedTitle(EYEDROPPER_STEM, textReason, EYEDROPPER_TITLE);
-    // Explain disabled actions only once something is selected.
-    layerHint.textContent = layerHintText(doc, current.selection, current.region, {
-      merge: blocker,
-      delete: deleteReason,
-      cut: cutReason,
-      editText: editReason,
-    });
   }
 
   void controller.loadFonts();
 
-  return { textSection, effectControls, layersPanel, refresh };
+  return { textSection, effectControls, refresh };
 }
 
 /**

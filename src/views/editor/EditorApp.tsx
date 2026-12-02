@@ -1,16 +1,16 @@
 // The Editor as a React root (S08, SPM-48): the view the mount registry mounts
 // for the Editor tab. It renders, in today's DOM order, the toolbar, the
-// message row, the empty state, the workspace (tools panel, canvas, layers
+// message row, the empty state, the workspace (tools panel, canvas, right
 // panel) and the status strip. The canvas half is React's (CanvasPanel), and
-// since S09 so are the toolbar, the tools panel and the status strip; the
-// right panel and the Text section are still the el()-built nodes of
-// src/views/editor.ts, embedded through ImperativeNode and kept up to date by
-// the interim driver below until S10-S11 port them.
+// since S09 and S10 so are the toolbar, the tools panel, the right panel and
+// the status strip; the Text section is still the el()-built node of
+// src/views/editor.ts, embedded through ImperativeNode (inside ToolsPanel) and
+// kept up to date by the interim driver below until S11 ports it.
 //
 // The document-level keyboard ladder and the drag-drop registration live here
 // as mount effects: they exist exactly while the Editor is mounted, so the old
 // `view.isConnected` checks are gone and nothing else about the ladder changed.
-import { useLayoutEffect, useEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { dialogOpen } from "../../dialog";
 import { IMPORT_MAX_SIDE } from "../../editor/api";
@@ -23,13 +23,11 @@ import { cutBlocker, escapeTarget, isCutShortcut } from "../../editor/view/geome
 import { ImperativeNode } from "../../react/ImperativeNode";
 import { isSaveShortcut, renderEditor } from "../editor";
 import { CanvasPanel } from "./CanvasPanel";
+import { RightPanel } from "./RightPanel";
+import { useControllerVersion } from "./store";
 import { StatusStrip } from "./StatusStrip";
 import { Toolbar } from "./Toolbar";
 import { ToolsPanel } from "./ToolsPanel";
-
-/** The controller's store, bound: useSyncExternalStore needs a stable subscribe. */
-const subscribe = (listener: () => void): (() => void) => controller.subscribe(listener);
-const snapshot = (): number => controller.version;
 
 /** Where a file dragged over the window would land: the empty state, or the canvas of the open session. */
 type DropTarget = "empty" | "canvas" | null;
@@ -44,24 +42,22 @@ function isTextTarget(target: EventTarget | null): boolean {
 }
 
 export function EditorApp() {
-  // The lazy el() build: the toolbar, panels and strip nodes, built once and
-  // cached for the page's life (it also registers the effects port and loads
+  // The lazy el() build: only the Text section and EffectControls, built once
+  // and cached for the page's life (it also registers the effects port and loads
   // the fonts). Pure of mounting, so rendering it here is stable.
   const parts = renderEditor();
   // Mutable-snapshot pattern (contract #4): the version is the snapshot, the
   // controller's fields are read below when this renders.
-  // The third argument (server snapshot) exists only for the server-render test.
-  const version = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const version = useControllerVersion();
   const [dropTarget, setDropTarget] = useState<DropTarget>(null);
 
   const session = controller.session;
   const said = controller.message;
 
   // The interim refresh driver: ImperativeNode never re-diffs its embedded
-  // nodes, so the surviving sections of the old refresh() (the right panel and
-  // the Text section) re-run here on every
-  // version. It calls no command. Each port session (S10-S11) removes its own
-  // section; S12 deletes the rest.
+  // nodes, so the one surviving section of the old refresh() (the Text
+  // section) re-runs here on every version. It calls no command. S11 ports
+  // that section and removes the driver.
   useLayoutEffect(() => {
     parts.refresh();
   }, [version]);
@@ -249,7 +245,7 @@ export function EditorApp() {
       <div className="editor-workspace" hidden={session === null}>
         <ToolsPanel effectControls={parts.effectControls} textSection={parts.textSection} />
         <CanvasPanel session={session} version={version} dropTarget={dropTarget === "canvas"} />
-        <ImperativeNode node={parts.layersPanel} />
+        <RightPanel />
       </div>
       <StatusStrip />
     </section>

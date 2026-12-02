@@ -337,8 +337,6 @@ export abstract class EditorCommands {
   declare message: EditorMessage;
   declare leftTab: ToolsPanelTab;
   declare rightTab: RightTab;
-  declare leftTabShows: number;
-  declare rightTabShows: number;
   declare emojiDraft: string | null;
   declare toleranceValue: number | null;
   declare cancelDownloadShown: boolean;
@@ -663,8 +661,6 @@ export abstract class EditorCommands {
       this.origin = null;
       this.thumbnailOrigin = null;
       this.emoji = null;
-      // Back to the default set: the toolbar's labels and rules read it.
-      this.constraints = STICKER;
       // The text overlay is the view's (SPM-47): its handler closes it here,
       // where today's close() ran, before the stage goes. An open edit goes
       // with it, pending style and all (SPM-87): that handler closes the
@@ -675,8 +671,15 @@ export abstract class EditorCommands {
       // The stage goes from the controller at once; CanvasPanel's cleanup
       // destroys the instance once this command's notify has rendered.
       this.viewTransform = null;
-      this.detachStage();
+      // The session goes before the stage detaches: detachStage's nested
+      // notify runs the pre-notify step, whose Emoji-leaf rule is guarded on a
+      // session and must not see the reset constraints with one still open.
       this.session = null;
+      // Back to the default set: the toolbar's labels and rules read it. Reset
+      // only once the session is gone, so a command a session-end listener
+      // fires synchronously cannot recompute the Emoji leaf against STICKER.
+      this.constraints = STICKER;
+      this.detachStage();
       this.tool = "move";
       // The no-session UI shows at once: the effect bar hides and no tool
       // button stays pressed (SPM-8). run()'s closing notify covers the
@@ -1016,22 +1019,23 @@ export abstract class EditorCommands {
   /**
    * Surface one left tools category: a tab click, the T shortcut, `setTool`
    * (every non-Move tool), the tool shortcuts' Move exception and opening text
-   * editing all write it. Each write bumps the tab-show counter, so the render
-   * pass runs the set's own show() (and its afterShow reveal) once per write,
-   * never on a pass without one.
+   * editing all write it; ToolsPanel renders the tab straight from `leftTab`.
    */
   surfaceLeftTab(name: ToolsPanelTab): void {
     this.command(() => {
       this.leftTab = name;
-      this.leftTabShows++;
     });
   }
 
-  /** Surface one right panel tab; the same counter rule as surfaceLeftTab. */
+  /**
+   * Surface one right panel tab: a tab click writes it (one notify, even for
+   * the tab already shown). RightPanel renders `rightTab`, and its lists reveal
+   * on every render and on a switch; the Emoji-leaf rule can override it in the
+   * pre-notify step.
+   */
   surfaceRightTab(name: RightTab): void {
     this.command(() => {
       this.rightTab = name;
-      this.rightTabShows++;
     });
   }
 

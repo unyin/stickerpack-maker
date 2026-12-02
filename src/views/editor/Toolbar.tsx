@@ -4,16 +4,14 @@
 // (blocked-title reasons included) and disabled rule is today's. It renders
 // from the controller's mutable snapshot and calls its commands; it holds no
 // state of its own besides the free-resize field's typed text.
-import { memo, useRef, useSyncExternalStore, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { IMPORT_MAX_SIDE } from "../../editor/api";
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { fillToBox, fitToBox, scaleLongestSide, type ResizeSide } from "../../editor/model/document";
 import { saveBlocker } from "../../editor/save";
 import { sizeToolBlocker, type SizeTool } from "../../editor/view/geometry";
+import { useControllerVersion } from "./store";
 import { blockedTitle } from "./titles";
-
-const subscribe = (listener: () => void): (() => void) => controller.subscribe(listener);
-const snapshot = (): number => controller.version;
 
 /**
  * The free-resize field's text, kept across a remount (the old view's input
@@ -57,7 +55,7 @@ const cropTitle = (size: string): string =>
 const Rule = () => <span className="editor-sep" aria-hidden="true" />;
 
 export const Toolbar = memo(function Toolbar() {
-  useSyncExternalStore(subscribe, snapshot, snapshot);
+  useControllerVersion();
   const [, setTyping] = useState(0);
   const sideInput = useRef<HTMLInputElement>(null);
 

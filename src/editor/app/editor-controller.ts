@@ -1,14 +1,16 @@
 // The Editor's state bridge (SPM-47, plan.md contract #4): the module-level
 // singleton that holds the state the el()-built view used to keep in
 // buildEditor()'s closure, and notifies its subscribers once per command. No
-// React, no DOM: EditorApp reads `version` through useSyncExternalStore and its
-// views read these fields when they render; the commands themselves live in
+// React, no DOM: every Editor component reads `version` through
+// useControllerVersion / useControllerZoom (src/views/editor/store.ts) and
+// reads these fields when they render; the commands themselves live in
 // ./commands. Handlers a view registers (keydown, drag-drop, stage callbacks)
 // are event paths and may call commands; nothing here is effect-driven.
 //
 // The store is the accepted mutable-snapshot shape: a command writes its
 // fields, bumps `version` and notifies once, at its end.
-// useSyncExternalStore(subscribe, () => controller.version) reads it (S08).
+// useSyncExternalStore(subscribe, () => controller.version) reads it, wrapped
+// by useControllerVersion / useControllerZoom in src/views/editor/store.ts.
 import { loadPackView, setEmojiString } from "../../pack-manager/api";
 import type { StickerOrigin } from "../../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../../shared/thumbnail-origin";
@@ -168,9 +170,6 @@ export class EditorController extends EditorCommands {
   leftTab: ToolsPanelTab = "select";
   /** The active right panel tab. */
   rightTab: RightTab = "layers";
-  /** How often each tab set was written: the render pass shows it once per write. */
-  leftTabShows = 0;
-  rightTabShows = 0;
   /** A committed Emoji String waiting for the box to show it, else null. */
   emojiDraft: string | null = null;
   /** A wand drag's tolerance waiting for the field to show it, else null. */
@@ -286,6 +285,21 @@ export class EditorController extends EditorCommands {
    */
   private preNotify(): void {
     const current = this.session;
+    // The Emoji leaf's rule (S10, from refresh() at 11bacb6): the leaf hides in
+    // Thumbnail mode and is recomputed on EVERY notify from the session's
+    // mode, never set once, so a Thumbnail session handing off to a Sticker
+    // session brings it back. The panel goes back to Layers whenever the
+    // visible tab set changes. Guarded on a session: at 11bacb6 the rule ran only
+    // after refresh()'s no-session return, and endSession resets `constraints`
+    // to STICKER, so an unguarded recompute would flip the leaf on Close and
+    // send a reopened Thumbnail session from Actions to Layers.
+    if (current) {
+      const emojiHidden = this.constraints.mode === "thumbnail";
+      if (emojiHidden !== this.emojiLeafHidden) {
+        this.emojiLeafHidden = emojiHidden;
+        this.rightTab = "layers";
+      }
+    }
     const basis = this.basis;
     if (!current || !basis) return;
     const next = nextEffectBasis(basis, current.doc, current.selection);
