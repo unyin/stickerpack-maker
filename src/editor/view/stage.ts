@@ -399,7 +399,15 @@ export class EditorStage {
     this.stage.on("mousedown touchstart", (e) => {
       if (e.evt instanceof MouseEvent && e.evt.button !== 0) return;
       // A colour pick owns the left button in every tool (SPM-8, CMT-296).
-      if (this.pick) return this.pressPick();
+      if (this.pick) {
+        this.pressPick();
+        // A pick that restyled an open text edit has handed focus back to its
+        // textarea (SPM-90): the press's own default focus step would blur it
+        // again and end the edit, so it is cancelled. Any other pick keeps the
+        // default (the canvas press releases the eyedropper button's focus).
+        if (document.activeElement instanceof HTMLTextAreaElement) e.evt.preventDefault();
+        return;
+      }
       this.pickConsumedClick = false; // a fresh press: its own click is not the pick's
       // Modifiers are read from the event itself (SPM-8: Shift sets a warp
       // drag's strength; SPM-22: Shift adds a wand click's region, Alt
