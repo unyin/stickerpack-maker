@@ -151,9 +151,15 @@ export async function openApp(viewport = { width: 1280, height: 860 }): Promise<
   await page.goto(BASE_URL);
   await page.waitForFunction(() => (window as any).__e2e !== undefined);
   await page.evaluate(() => (window as any).__e2e.ready);
-  await page.waitForSelector("button.nav-btn[data-view=editor].active");
+  await page.waitForSelector(`${ACTIVE_TAB}[data-view=editor]`);
   return { page, errors };
 }
+
+/**
+ * The active tab is the shadcn "default" variant Button (bg-primary); inactive
+ * tabs are ghost. The markup carries no other active hook (no aria/data attr).
+ */
+export const ACTIVE_TAB = "button.nav-btn.bg-primary";
 
 export async function closeApp(app: App): Promise<void> {
   await app.page.context().close();

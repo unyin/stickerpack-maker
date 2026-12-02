@@ -3,6 +3,7 @@
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
+import { ACTIVE_TAB } from "./harness";
 
 const MID_STROKE =
   "Save is blocked: an Erase, Restore or Warp operation is still in progress. Finish the operation first, then save.";
@@ -157,10 +158,10 @@ async function midGestureRoundTrip(e: Ed, press: [number, number], to: [number, 
   await e.page.mouse.down();
   await e.page.mouse.move(b.x, b.y, { steps: 5 });
   await e.page.evaluate(() => (document.querySelector('button.nav-btn[data-view="pack-manager"]') as HTMLElement).click());
-  await e.page.waitForSelector("button.nav-btn.active:has-text('Pack Manager')");
+  await e.page.waitForSelector(`${ACTIVE_TAB}:has-text('Pack Manager')`);
   await e.settle(200);
   await e.page.evaluate(() => (document.querySelector('button.nav-btn[data-view="editor"]') as HTMLElement).click());
-  await e.page.waitForSelector("button.nav-btn.active:has-text('Editor')");
+  await e.page.waitForSelector(`${ACTIVE_TAB}:has-text('Editor')`);
   await e.settle(300);
 }
 
