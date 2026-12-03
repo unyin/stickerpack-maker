@@ -137,9 +137,9 @@ async fn first_session(
     // Kill in the middle of the delete: the commit lands, the moves do not.
     env.arm_crash("AfterCommit");
     select_and_delete(app, 1).await?;
-    // The crash hook consumed the directive; the app is dead. Wait for the
-    // consumption, then the files must still be in their pre-move places.
-    h::wait_disk(&env.crash, 30, |file| !file.exists()).await?;
+    // The app is dead only once the crash hook consumed the directive.
+    confirm_delete_and_crash(app, env).await?;
+    // The files must still be in their pre-move places.
     assert_eq!(
         sticker_names(&pack_dir),
         ["001.png", "002.png", "003.png"],
@@ -148,8 +148,8 @@ async fn first_session(
     Ok(())
 }
 
-/// Click sticker tile #position, then Delete in the panel, then the
-/// confirmation's Delete sticker button.
+/// Click sticker tile #position, then Delete in the panel: the confirmation
+/// ("Delete sticker #n?") is up, nothing is deleted yet.
 async fn select_and_delete(app: &h::App, position: u32) -> h::R {
     h::click_unique(
         &app.client,
@@ -158,8 +158,27 @@ async fn select_and_delete(app: &h::App, position: u32) -> h::R {
     )
     .await?;
     h::click_unique(&app.client, h::by_text("button", "Delete"), 30).await?;
-    h::click_unique(&app.client, h::by_text("button", "Delete sticker"), 30).await?;
     Ok(())
+}
+
+/// Press the confirmation's Delete sticker button with the crash hook
+/// armed, and prove the app died there: the crash file is consumed. The
+/// click's own answer is NOT the proof — the app exits inside the delete,
+/// a few milliseconds after the page handled the click, so the driver may
+/// lose the answer (a transport error that says nothing about the app).
+/// The file is: consumed means the delete reached the fault point.
+async fn confirm_delete_and_crash(app: &h::App, env: &h::TestEnv) -> h::R {
+    let clicked = h::click_unique(&app.client, h::by_text("button", "Delete sticker"), 30).await;
+    let consumed = h::wait_disk(&env.crash, 30, |file| !file.exists()).await;
+    match (consumed, clicked) {
+        (Ok(()), _) => Ok(()),
+        (Err(unconsumed), Ok(())) => Err(format!(
+            "the delete did not crash the app at the armed fault point ({unconsumed})"
+        )),
+        (Err(unconsumed), Err(problem)) => Err(format!(
+            "the confirmation click failed and the app never crashed: {problem} ({unconsumed})"
+        )),
+    }
 }
 
 /// The relaunch: recovery happens on the pack's OPEN, not at startup. Right
@@ -247,10 +266,10 @@ async fn held_file_session(
         h::open_pack(&app, TITLE).await?;
         env.arm_crash("AfterCommit");
         select_and_delete(&app, 1).await?;
+        confirm_delete_and_crash(&app, env).await?;
         Ok(())
     })
     .await?;
-    h::wait_disk(&env.crash, 30, |file| !file.exists()).await?;
     drop(app);
 
     // Hold the file the pending plan must move: nobody can rename or delete

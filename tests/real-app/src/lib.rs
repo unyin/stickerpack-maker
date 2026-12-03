@@ -818,10 +818,14 @@ pub async fn create_pack(app: &App, title: &str, short_name: &str) -> R {
     click_unique(&app.client, by_text("button", "Create"), 30).await?;
     // The app OPENS the new Draft pack: its view is up when the toolbar
     // offers Add images… and the header's Title field reads the new title.
+    // The header's Title is a TEXTAREA (pack-view.tsx `<Textarea
+    // aria-label="Title">`, a one-row field so a long Title wraps), not
+    // the dialog's `<input>`: the old wait on `input[aria-label='Title']`
+    // could never match once the dialog had closed.
     wait_for(&app.client, by_text("button", "Add images…"), 30).await?;
     wait_input_value(
         &app.client,
-        Locator::Css("input[aria-label='Title']"),
+        Locator::Css("textarea[aria-label='Title']"),
         title,
         30,
     )
