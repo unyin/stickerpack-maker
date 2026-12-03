@@ -369,7 +369,7 @@ pub fn set_status(conn: &Connection, pack_id: i64, status: PackStatus) -> Result
 /// same-name overwrite (or a PNG→WEBP change) lands cleanly through the
 /// crash-safe engine (ADR-0004), like every file change.
 pub fn set_thumbnail(conn: &mut Connection, library_dir: &Path, pack_id: i64, source: &Path) -> Result<Pack, String> {
-    set_thumbnail_with_fault(conn, library_dir, pack_id, source, &|_| Ok(()))
+    set_thumbnail_with_fault(conn, library_dir, pack_id, source, &files::production_fault)
 }
 
 /// `set_thumbnail` with the engine's crash-simulation seam (tests).
@@ -410,7 +410,7 @@ pub(crate) fn set_thumbnail_with_fault(
 /// Delete a pack's thumbnail (SPM-12): the DB row and the file. Nothing to
 /// delete (no thumbnail) is fine: the pack comes back unchanged.
 pub fn delete_thumbnail(conn: &mut Connection, library_dir: &Path, pack_id: i64) -> Result<Pack, String> {
-    delete_thumbnail_with_fault(conn, library_dir, pack_id, &|_| Ok(()))
+    delete_thumbnail_with_fault(conn, library_dir, pack_id, &files::production_fault)
 }
 
 /// `delete_thumbnail` with the engine's crash-simulation seam (tests).

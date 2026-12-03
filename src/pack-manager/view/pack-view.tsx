@@ -13,7 +13,7 @@
 // survive a tab switch, as today's cached DOM did.
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
+import { openNativePicker } from "../../dialog-seam";
 import { Tip } from "../../components/Tip";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -541,7 +541,7 @@ export class PackViewStore {
    * Returns null when cancelled.
    */
   private async pickImageFile(title: string): Promise<string | null> {
-    const selected = await open({
+    const selected = await openNativePicker({
       directory: false,
       multiple: false,
       title,

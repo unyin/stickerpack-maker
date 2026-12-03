@@ -33,6 +33,11 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::Manager;
 
+/// Test seams for the real-app e2e suite: picker answers and crash points,
+/// compiled only with the `e2e-seams` feature (SPM-110, W5).
+#[cfg(feature = "e2e-seams")]
+mod e2e_seams;
+
 /// Shared app state: the persisted configuration, guarded by a mutex because
 /// Tauri commands may run on different threads. (Named SharedConfig, not
 /// AppState, to avoid colliding with the UI-facing AppStateDto / TS AppState.)
@@ -130,6 +135,10 @@ pub fn run() {
             pack_commands::thumbnail_image,
             drag_commands::drag_sticker,
             drag_commands::drag_thumbnail,
+            #[cfg(feature = "e2e-seams")]
+            e2e_seams::e2e_seam_enabled,
+            #[cfg(feature = "e2e-seams")]
+            e2e_seams::e2e_dialog_open,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
