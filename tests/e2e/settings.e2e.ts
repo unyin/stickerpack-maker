@@ -29,10 +29,13 @@ e2e("[ST-01] Appearance: Light and Dark flip the theme and the choice survives a
   expect(await pm.theme()).toBe("light");
 
   // A reload is a real app start: the preference is stored outside the fake's Library.
+  // Dark, not Light: the OS here is light, so a lost override would reload as light.
+  await pm.themeSelect.selectOption("dark");
+  await pm.settle(150);
   await pm.reload();
   await pm.showSettings();
-  expect(await pm.theme()).toBe("light");
-  expect(await pm.themeSelect.inputValue()).toBe("light");
+  expect(await pm.theme()).toBe("dark");
+  expect(await pm.themeSelect.inputValue()).toBe("dark");
 
   // Back to Follow system: the stored override is gone and the OS setting decides again.
   await pm.themeSelect.selectOption("system");
@@ -109,13 +112,24 @@ e2e("[ST-03] Emoji font: a wrong suffix and a file the web engine refuses are bo
   await e.answerDialog("C:\\fixtures\\broken.ttf");
   await pm.emojiSelect.selectOption("custom");
   await pm.settle(700);
-  const [message] = await pm.cardMessages("Emoji font");
-  // Exact shape: file NAME first (no directory), no second sentence, raw engine error in brackets.
-  expect(message.startsWith("broken.ttf looks like a font, but the app's embedded web engine refused to load it. (")).toBe(true);
-  expect(message).not.toContain("fixtures");
-  expect(message).not.toContain("Other apps");
-  expect(message).toMatch(/\([^()]+\)$/);
+  // The engine's own raw refusal of the same 40 zero bytes, asked of this browser directly.
+  const engineError = await pm.page.evaluate(async () => {
+    try {
+      await new FontFace("SPM probe", new Uint8Array(40)).load();
+      return "loaded";
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  });
+  expect(engineError).not.toBe("loaded");
+  // Exact text: file NAME first (no directory), no second sentence, the engine's raw error in brackets.
+  expect(await pm.cardMessages("Emoji font")).toEqual([
+    `broken.ttf looks like a font, but the app's embedded web engine refused to load it. (${engineError})`,
+  ]);
+  // The earlier style keeps rendering.
   expect(await pm.emojiSelect.inputValue()).toBe("android");
+  expect(await emojiStack(pm)).toContain("SPM Noto Color Emoji");
+  expect(await emojiStack(pm)).not.toContain("SPM Custom Emoji");
   expect((await pm.calls()).includes("set_emoji_style")).toBe(false);
 });
 
@@ -204,9 +218,14 @@ e2e("[ST-07] Library path: Create fresh Library… confirms the folder first and
   expect(await pm.dialogBody()).toContain("E:\\Packs\\New Library");
   expect(await pm.dialogBody()).toContain("The folder must be empty.");
   expect(await pm.dialogButtons()).toEqual(["Create Library", "Cancel"]);
-  // Esc is the safe choice: nothing is created.
+  // Cancel is the safe default: it holds the focus, so Enter would not create anything.
+  expect(await pm.focusedLabel()).toBe("Cancel");
+  const before = await pm.libraryPath();
+  // Esc is the safe choice: nothing is created and the Library stays.
   await pm.esc();
+  expect(await pm.page.locator("[data-slot=dialog-content]").count()).toBe(0);
   expect((await pm.calls()).includes("create_library")).toBe(false);
+  expect(await pm.libraryPath()).toBe(before);
 
   await e.answerDialog("E:\\Packs\\New Library");
   await pm.page.locator('.card button:has-text("Create fresh Library…")').click();
@@ -214,6 +233,8 @@ e2e("[ST-07] Library path: Create fresh Library… confirms the folder first and
   await pm.settle(250);
   await pm.clickDialog("Create Library");
   await pm.settle(900);
+  // The app re-boots on the new Library and lands back on Settings.
+  expect(await e.activeTab()).toBe("Settings");
   expect(await pm.libraryPath()).toBe("E:\\Packs\\New Library");
   expect(await pm.libraryStatus()).toBe("Status: Ready");
   expect((await pm.calls()).filter((c) => c === "create_library")).toHaveLength(1);
@@ -239,9 +260,10 @@ e2e("[ST-11] Library path: Create fresh Library… on a folder that already hold
 e2e("[ST-08] Credits: Open licence texts reports the core's failure in the card's message line", async (e) => {
   const pm = new Pm(e);
   await pm.showSettings();
-  // The success path says nothing (the texts open in the system's text app).
+  // The success path asks the core to open the texts (in the system's text app) and says nothing.
   await pm.page.locator('.card button:has-text("Open licence texts")').click();
   await pm.settle(400);
+  expect((await pm.calls()).filter((c) => c === "open_licence_texts")).toHaveLength(1);
   expect(await pm.cardMessage("Credits")).toBe("");
 
   const failure = "cannot find the licence texts at C:\\Program Files\\Stickerpack Maker\\THIRD-PARTY-NOTICES.txt: reinstall the app";

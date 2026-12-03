@@ -51,7 +51,7 @@ Chromium run can answer).
 17. [#17] Type in Tolerance, then wand-drag: the focused field isn't overwritten; with focus elsewhere it shows the dragged value.
 18. [#18] Zoom label follows zoom/pan; Reset view works and is disabled while busy.
 19. [#19] Select a layer far down the stack: the list scrolls to reveal it without moving rows already in view.
-20. [#20] Add, Delete, Move up/down, Merge enable/disable as before; disabled ones carry their reason; hint line unchanged.
+20. [#20] Add, Delete, Move up/down, Merge enable/disable as before; disabled ones carry their reason; hint line unchanged. Pressing Add asks the picker for an image and adds it as a new, selected top layer, the others keeping their order.
 21. [#21] Actions: the current badge follows undo/redo (undo x3, redo).
 22. [#22] Long Actions list, app-tab away and back: the current row is in view.
 23. [#23], [#23b] Emoji box: Enter commits and hands focus back; Shift+Enter adds a line; >20 characters warns without blocking; a blocked box shows its reason; Ctrl+Z, Delete and tool letters typed in the box act on the box only.
@@ -135,14 +135,14 @@ the Windows system menu.
 
 ### Settings (`ST-…`)
 
-- [ST-01] Appearance: Light and Dark flip `data-theme`; the choice survives a reload; Follow system tracks the OS setting live and removes the override.
+- [ST-01] Appearance: Light and Dark flip `data-theme`; a Dark choice survives a reload on a light OS; Follow system tracks the OS setting live and removes the override.
 - [ST-02] Emoji font: all four styles change the drawing stack; Custom asks for a file through the picker, reads it, names it in the "Using:" row, offers "Choose another file…", and switching away and back reuses the remembered file with no picker.
-- [ST-03] Emoji font: a wrong suffix is refused with the core's message and nothing sticks; a file the web engine refuses is reported as `<file name> looks like a font, but the app's embedded web engine refused to load it. (<the engine's raw error>)` (file name only, no directory, no further sentence) and the earlier style keeps rendering.
+- [ST-03] Emoji font: a wrong suffix is refused with the core's message and nothing sticks; a file the web engine refuses is reported as `<file name> looks like a font, but the app's embedded web engine refused to load it. (<the engine's raw error>)` (file name only, no directory, no further sentence, the bracket holding exactly the error this browser's engine gives for the same bytes) and the earlier style keeps rendering.
 - [ST-04] Library path: re-pointing at a picked library.db switches the Library (the file's folder is what is passed), says "Status: Ready", and lands back on Settings.
 - [ST-05] Library path: a picked file that is not library.db is refused with Settings' own wording; Cancel keeps the Library and says nothing.
 - [ST-06] Library path: a folder without an intact Library is refused with the core's message and the old path stays.
-- [ST-07] Library path: Create fresh Library… confirms the folder first (Esc creates nothing), then creates it and shows the new path.
-- [ST-08] Credits: Open licence texts says nothing on success and shows the core's message on failure.
+- [ST-07] Library path: Create fresh Library… confirms the folder first (Cancel holds the focus; Esc creates nothing and keeps the Library), then creates it, lands back on Settings and shows the new path.
+- [ST-08] Credits: Open licence texts asks the core to open them and says nothing on success, and shows the core's message on failure.
 - [ST-11] Library path: Create fresh Library… on a folder that already holds files is refused with the core's "is not empty" message and the old path stays.
 - [ST-09] An unusable Library boots on Settings with the shell's banner and the card's "Not usable: …" status.
 - [ST-10] First run: the default Library path is suggested, another folder can be chosen, and creating it lands on the Editor.
