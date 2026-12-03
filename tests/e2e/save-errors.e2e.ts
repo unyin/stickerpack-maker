@@ -105,7 +105,7 @@ e2e("[#37l] the pack read fails while the pack is fine: Replace is disabled with
   await e.pickPack("Cats");
   expect(await e.saveButton.isEnabled()).toBe(true);
   await e.pressSave();
-  expect(await e.note()).toMatch(/^Saved as 04\.png, sticker #4 of “Cats”/);
+  expect(await e.note()).toMatch(/^Saved as 004\.png, sticker #4 of “Cats”/);
   expect(await e.backend((b) => b.lastSave)).toMatchObject({ target: { kind: "append" } });
 });
 
@@ -171,13 +171,13 @@ e2e("[#37o] the write fails: the reason stays in the dialog with the chosen form
   expect(await e.refused("editor_save_image"), "the write was attempted and refused").toBe(1);
   expect(await e.backend((b) => b.lastSave)).toBeNull();
   expect(await e.backend((b) => b.stickers.length)).toBe(3);
-  expect(await stored(e, "C:\\Library\\cats\\04.webp"), "no file was written").toBe(false);
+  expect(await stored(e, "C:\\Library\\cats\\004.webp"), "no file was written").toBe(false);
   expect(await e.page.locator("p.editor-message button.editor-link").count()).toBe(0);
   // The failure was the core's, not the dialog's state: the next Save goes through.
   await e.pressSave();
   expect(await e.page.locator("[data-slot=dialog-content]").count()).toBe(0);
-  expect(await e.note()).toMatch(/^Saved as 04\.webp, sticker #4 of “Cats”/);
+  expect(await e.note()).toMatch(/^Saved as 004\.webp, sticker #4 of “Cats”/);
   expect(await e.backend((b) => b.lastSave)).toMatchObject({ format: "webp", target: { kind: "append" } });
-  expect(await stored(e, "C:\\Library\\cats\\04.webp"), "the retry wrote the file").toBe(true);
+  expect(await stored(e, "C:\\Library\\cats\\004.webp"), "the retry wrote the file").toBe(true);
   expect(await e.dirty(), "and cleared the unsaved change").toBe(false);
 });
