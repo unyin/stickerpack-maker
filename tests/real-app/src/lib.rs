@@ -16,6 +16,7 @@
 //! `-features e2e-seams` at `SPM_E2E_APP` (defaults to the workspace's
 //! `src-tauri/target/release` binary).
 
+use std::future::Future;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -195,25 +196,35 @@ impl App {
             }
         };
         // The window takes a moment to load the bundled assets and boot.
-        let first = wait_for_any(
-            &client,
-            &[
-                (
-                    by_text("h1", "Welcome to Stickerpack Maker"),
-                    "the first-run screen",
-                ),
-                (by_text("button", "Settings"), "the app shell"),
-                (
-                    by_text("h1", "Stickerpack Maker could not start"),
-                    "the fatal screen",
-                ),
-            ],
-            60,
-        )
-        .await?;
+        let candidates = [
+            (
+                by_text("h1", "Welcome to Stickerpack Maker"),
+                "the first-run screen",
+            ),
+            (by_text("button", "Settings"), "the app shell"),
+            (
+                by_text("h1", "Stickerpack Maker could not start"),
+                "the fatal screen",
+            ),
+        ];
+        let first = match wait_for_any(&client, &candidates, 60, &env.dir).await {
+            Ok(first) => first,
+            Err(e) => {
+                // The session and the driver tree die with the launch: a
+                // failed launch used to leak them (the CI job's cleanup
+                // found tauri-driver and msedgedriver as orphans).
+                end_session(client, &mut driver).await;
+                return Err(e);
+            }
+        };
         if first == "the fatal screen" {
-            let _ = client.screenshot().await;
-            return Err("the app shows its fatal screen (get_app_state failed)".to_string());
+            // Before `App` exists, the client dumps the page directly: the
+            // fatal screen's message line explains the get_app_state error.
+            let page = dump_page_state(&client, &env.dir).await;
+            end_session(client, &mut driver).await;
+            return Err(format!(
+                "the app shows its fatal screen (get_app_state failed): {page}"
+            ));
         }
         let logs = env.logs();
         Ok(App {
@@ -302,6 +313,15 @@ fn kill_tree(driver: &mut Child) {
     let _ = driver.wait();
 }
 
+/// End a failed launch: close the WebDriver session if the driver still
+/// answers (bounded — a wedged session must not add its own timeout), then
+/// kill the driver tree. Round 4's job log showed the failure path leaked
+/// both drivers for the job's cleanup to terminate as orphans.
+async fn end_session(client: Client, driver: &mut Child) {
+    let _ = tokio::time::timeout(Duration::from_secs(5), client.close()).await;
+    kill_tree(driver);
+}
+
 // ---- driving the webview ----
 
 /// An XPath string literal, whatever quotes the text needs.
@@ -346,11 +366,15 @@ pub async fn wait_for(client: &Client, locator: Locator<'_>, secs: u64) -> Resul
     }
 }
 
-/// Wait until one of `candidates` matches; returns which, by name.
+/// Wait until one of `candidates` matches; returns which, by name. On a
+/// timeout, the page state is dumped to `logs` (`dump_page_state`) and the
+/// error carries its one-line summary: round 4's CI failure timed out with
+/// nothing recorded about the page the session was actually on.
 pub async fn wait_for_any(
     client: &Client,
     candidates: &[(Locator<'_>, &'static str)],
     secs: u64,
+    logs: &std::path::Path,
 ) -> Result<&'static str, String> {
     let deadline = Instant::now() + Duration::from_secs(secs);
     loop {
@@ -361,10 +385,100 @@ pub async fn wait_for_any(
         }
         if Instant::now() > deadline {
             let names: Vec<&str> = candidates.iter().map(|(_, n)| *n).collect();
-            return Err(format!("timed out waiting for one of {names:?}"));
+            let page = dump_page_state(client, logs).await;
+            return Err(format!("timed out waiting for one of {names:?}: {page}"));
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
+}
+
+/// Everything a wait timeout needs to explain itself, written into the
+/// test's own directory: `page-state.txt` (the current URL, the document
+/// title, `document.readyState`, every window handle with the current one
+/// named, and the head of the page source) plus `page.png` (the client
+/// writes the screenshot itself — at a launch timeout `App` does not exist
+/// yet). Each query is bounded (a wedged session must not add its own
+/// timeout) and records its own error, so the dump always completes. The
+/// returned one-line summary goes into the timeout error.
+pub async fn dump_page_state(client: &Client, dir: &std::path::Path) -> String {
+    const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
+    async fn query<T>(fut: impl Future<Output = Result<T, fantoccini::error::CmdError>>) -> Result<T, String> {
+        tokio::time::timeout(QUERY_TIMEOUT, fut)
+            .await
+            .map_err(|_| "no answer in 5 s".to_string())?
+            .map_err(|e| e.to_string())
+    }
+    let url = query(client.current_url())
+        .await
+        .map(|url| url.to_string())
+        .unwrap_or_else(|e| format!("<{e}>"));
+    let title = query(client.title())
+        .await
+        .unwrap_or_else(|e| format!("<{e}>"));
+    let ready = query(client.execute("return document.readyState", vec![]))
+        .await
+        .map(|v| match v {
+            Value::String(s) => s,
+            other => other.to_string(),
+        })
+        .unwrap_or_else(|e| format!("<{e}>"));
+    let handles = query(client.windows())
+        .await
+        .map(|handles| handles.into_iter().map(String::from).collect::<Vec<_>>())
+        .unwrap_or_else(|e| vec![format!("<{e}>")]);
+    let current = query(client.window())
+        .await
+        .map(String::from)
+        .unwrap_or_else(|e| format!("<{e}>"));
+    let source = query(client.source()).await;
+    let screenshot = query(client.screenshot()).await;
+
+    let state_path = dir.join("page-state.txt");
+    let png_path = dir.join("page.png");
+    let mut report = format!(
+        "url: {url}\ntitle: {title}\ndocument.readyState: {ready}\nwindow handles: [{}]\ncurrent window handle: {current}\n",
+        handles.join(", ")
+    );
+    match &source {
+        Ok(source) => report.push_str(&format!(
+            "page source ({} bytes, head below):\n{}\n",
+            source.len(),
+            source_head(source)
+        )),
+        Err(e) => report.push_str(&format!("page source: <{e}>\n")),
+    }
+    match &screenshot {
+        Ok(bytes) => {
+            let _ = std::fs::write(&png_path, bytes);
+            report.push_str(&format!(
+                "screenshot: {} ({} bytes)\n",
+                png_path.display(),
+                bytes.len()
+            ));
+        }
+        Err(e) => report.push_str(&format!("screenshot: <{e}>\n")),
+    }
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(&state_path, &report);
+
+    let source_bytes = source.as_ref().map(|s| s.len()).unwrap_or(0);
+    format!(
+        "url {url}; title {title}; readyState {ready}; window handles [{}], current {current}; \
+         page source {source_bytes} bytes, screenshot {}; full dump: {}",
+        handles.join(", "),
+        if screenshot.is_ok() { "saved" } else { "failed" },
+        state_path.display()
+    )
+}
+
+/// The head of the page source for the timeout report: the first ~4 KB, cut
+/// at a char boundary so a multibyte character never panics the slice.
+fn source_head(source: &str) -> String {
+    let mut end = source.len().min(4096);
+    while !source.is_char_boundary(end) {
+        end -= 1;
+    }
+    source[..end].to_string()
 }
 
 /// The element's visible text, or "" (for message-line assertions).
@@ -548,4 +662,25 @@ pub async fn wait_disk(path: &PathBuf, secs: u64, cond: impl Fn(&PathBuf) -> boo
 pub fn note(text: &str) {
     let mut out = std::io::stderr().lock();
     let _ = writeln!(out, "SPM-110: {text}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::source_head;
+
+    /// The timeout report carries the head of the page source: bounded at
+    /// ~4 KB, and never cut inside a multibyte character.
+    #[test]
+    fn source_head_is_bounded_and_char_safe() {
+        let ascii = "a".repeat(10_000);
+        assert_eq!(source_head(&ascii).len(), 4096);
+        // 3-byte characters straddling the 4096-byte cut: the head ends
+        // before the straddler, never inside it.
+        let euros = "€".repeat(2000);
+        let head = source_head(&euros);
+        assert!(head.len() < 4096);
+        assert!(head.chars().all(|c| c == '€'));
+        assert_eq!(source_head("short"), "short");
+        assert_eq!(source_head(""), "");
+    }
 }
