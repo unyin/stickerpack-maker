@@ -75,8 +75,12 @@ export async function colors(page: Page, selector: string): Promise<{ color: str
       if (!m) throw new Error(`not a computed colour: ${c}`);
       return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
     };
-    const over = (top: [number, number, number, number], below: [number, number, number, number]): [number, number, number, number] =>
-      top.slice(0, 3).map((c, i) => Math.round(top[3] * c + (1 - top[3]) * below[i])) as [number, number, number, number];
+    /** `top` composited over `below` (both straight alpha). */
+    const over = (top: [number, number, number, number], below: [number, number, number, number]): [number, number, number, number] => {
+      const a = top[3] + below[3] * (1 - top[3]);
+      const mix = (i: number): number => (a === 0 ? 0 : (top[3] * top[i] + below[3] * (1 - top[3]) * below[i]) / a);
+      return [Math.round(mix(0)), Math.round(mix(1)), Math.round(mix(2)), a];
+    };
 
     // The background stack, innermost first, down to (and including) the first opaque layer.
     const layers: [number, number, number, number][] = [];
