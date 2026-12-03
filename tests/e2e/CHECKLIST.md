@@ -119,6 +119,9 @@ the Windows system menu.
 - [PV-14] Over 120 stickers: the count warns with the reason and the pack is not ready to go live.
 - [PV-15] The thumbnail slot: empty, present, deleted (with its confirmation) and Missing.
 - [PV-16] The panel's copy button copies the Emoji String, flashes green ("Copied") and restores.
+- [PV-17] Edit asks "Edit sticker #N?" with Edit / Replace… / Cancel (Cancel focused; Esc and Cancel change nothing and stay in the Pack Manager); Replace… puts a valid picked file in the slot (its bytes on disk, the position and Emoji String kept, the other files untouched); Edit opens the sticker in the Editor, whose save offers "Replace #N in <pack>".
+- [PV-18] Replace… with a file that is not a valid sticker is hard-blocked: "Not a valid sticker" names the file and the core's reason, Open in editor / Cancel with Cancel focused; Cancel replaces nothing; Open in editor opens the picked file in the Editor with the slot as its origin (the save offers "Replace #N in <pack>").
+- [PV-19] The thumbnail slot's Create…/Replace… asks "Create a thumbnail?" / "Replace the thumbnail?" with From a new image… / From a copy of a sticker… / Cancel (Cancel focused, Esc changes nothing); in a pack with no stickers the copy choice is disabled with "This pack has no stickers yet"; "Copy which sticker?" offers the pack's stickers, and picking one opens that sticker's file in the Editor's Thumbnail mode (100×100, Save thumbnail).
 
 ### Upload list (`UL-…`)
 

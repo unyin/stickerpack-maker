@@ -730,3 +730,157 @@ e2e("[PV-16] the copy button copies the Emoji String and flashes the result", as
   expect(await copy.getAttribute("class")).not.toContain("tone-success");
   expect((await pm.page.locator(".pm-emoji-side [role=status]").innerText()).trim()).toBe("");
 });
+
+/** A file's fingerprint on the fake disk, in the same form as `disk()` gives (bytes:FNV-1a). */
+const fingerprintOf = (pm: Pm, path: string) =>
+  pm.run((b, p: string) => {
+    const bytes: Uint8Array = b.files.get(p).bytes;
+    let h = 0x811c9dc5;
+    for (const byte of bytes) h = Math.imul(h ^ byte, 0x01000193) >>> 0;
+    return `${bytes.length}:${h.toString(16)}`;
+  }, path) as Promise<string>;
+
+/** Wait until the Editor shows an opened image. */
+async function editorOpened(e: Ed): Promise<void> {
+  await e.page.waitForSelector(".editor-workspace:not([hidden]) .editor-layers-list li", { state: "attached" });
+  await e.settle(300);
+}
+
+e2e("[PV-17] Edit asks Edit / Replace… / Cancel: Cancel is the safe default, Replace… swaps the file in its slot, Edit opens the Editor", async (e) => {
+  const { pm, ids } = await openColors(e);
+  await pm.run((b, id: number) => b.setEmoji(id, "🍏"), ids[1]);
+  const before = await disk(pm, "colors");
+  await pm.tile(ids[1]).click();
+  await pm.settle(200);
+  const openChoice = async () => {
+    await pm.panelButton("Edit").click();
+    await pm.page.waitForSelector("[data-slot=dialog-content]");
+    await pm.settle(250);
+  };
+  await openChoice();
+  expect(await pm.dialogTitle()).toBe("Edit sticker #2?");
+  expect(await pm.dialogBody()).toContain("Edit opens this sticker in the Editor.");
+  expect(await pm.dialogBody()).toContain("Replace puts another image file in this slot, keeping its position and emoji.");
+  expect(await pm.dialogButtons()).toEqual(["Edit", "Replace…", "Cancel"]);
+  expect(await pm.focusedLabel()).toBe("Cancel");
+  // Esc and Cancel change nothing and stay in the Pack Manager.
+  await pm.esc();
+  expect(await pm.page.locator("[data-slot=dialog-content]").count()).toBe(0);
+  await openChoice();
+  await pm.clickDialog("Cancel");
+  expect(await e.activeTab()).toMatch(/^Pack Manager\n›\n/);
+  expect(await disk(pm, "colors")).toEqual(before);
+  expect(await callsOf(pm, "pick_files")).toEqual([]);
+
+  // Replace…: a valid file takes the slot; position and Emoji String stay, the other files are untouched.
+  await openChoice();
+  await e.answerDialog(["C:\\fixtures\\wide.png"]);
+  await pm.clickDialog("Replace…");
+  await pm.settle(600);
+  expect(await pm.notice()).toBe("Sticker #2 replaced.");
+  expect(await disk(pm, "colors")).toEqual({ ...before, "002.png": await fingerprintOf(pm, "C:\\fixtures\\wide.png") });
+  expect((await pm.tiles()).map((t) => [t.id, t.position])).toEqual([
+    [ids[0], "1"],
+    [ids[1], "2"],
+    [ids[2], "3"],
+  ]);
+  expect(await pm.run((b, id: number) => b.stickers.find((s: any) => s.id === id).emojiString, ids[1])).toBe("🍏");
+
+  // Edit: the Editor opens this sticker, and saving offers to replace it in its slot.
+  await pm.tile(ids[1]).click();
+  await pm.settle(200);
+  await openChoice();
+  await pm.clickDialog("Edit");
+  await editorOpened(e);
+  expect(await e.activeTab()).toBe("Editor");
+  await e.openSave();
+  expect(await e.saveDialog.innerText()).toContain("Replace #2 in “Colors”");
+});
+
+e2e("[PV-18] Replace… with a file that is not a valid sticker is hard-blocked: Cancel keeps the slot, Open in editor saves back into it", async (e) => {
+  const { pm, ids } = await openColors(e);
+  const before = await disk(pm, "colors");
+  await pm.tile(ids[1]).click();
+  await pm.settle(200);
+  const pickSmall = async () => {
+    await e.answerDialog(["C:\\fixtures\\small.png"]);
+    await pm.panelButton("Replace…").click();
+    await pm.page.waitForSelector("[data-slot=dialog-content]");
+    await pm.settle(300);
+  };
+  await pickSmall();
+  expect(await pm.dialogTitle()).toBe("Not a valid sticker");
+  const body = await pm.dialogBody();
+  expect(body).toContain("small.png is 64×48 px; one side must be exactly 512 px and the other at most 512 px.");
+  expect(body).toContain("Open it in the Editor to make it one.");
+  expect(await pm.dialogButtons()).toEqual(["Open in editor", "Cancel"]);
+  expect(await pm.focusedLabel()).toBe("Cancel");
+  await pm.clickDialog("Cancel");
+  // Hard-blocked: nothing was replaced.
+  expect(await e.activeTab()).toMatch(/^Pack Manager\n›\n/);
+  expect(await disk(pm, "colors")).toEqual(before);
+  expect(await callsOf(pm, "replace_sticker")).toEqual([]);
+
+  // Open in editor: the picked file opens with this slot as its origin, so saving offers Replace #2.
+  await pickSmall();
+  await pm.clickDialog("Open in editor");
+  await editorOpened(e);
+  expect(await e.activeTab()).toBe("Editor");
+  // The picked file is what opened: the session's one layer is small.png's.
+  expect((await e.layers()).map((l) => l.name)).toEqual(["small.png"]);
+  await e.openSave();
+  expect(await e.saveDialog.innerText()).toContain("Replace #2 in “Colors”");
+  expect(await callsOf(pm, "replace_sticker")).toEqual([]);
+});
+
+e2e("[PV-19] the thumbnail slot's Create… asks where to start: Cancel is the default, an empty pack cannot copy, a copy opens Thumbnail mode", async (e) => {
+  // An empty pack: copying a sticker is disabled with its reason.
+  const pm = new Pm(e);
+  await pm.run((b) => b.addPackRow("Empty", "empty"), null);
+  await pm.showList();
+  await pm.openByRowClick("Empty");
+  await pm.page.locator(".pm-thumb-slot").click();
+  await pm.settle(200);
+  await pm.panelButton("Create…").click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  expect(await pm.dialogTitle()).toBe("Create a thumbnail?");
+  expect(await pm.dialogBody()).toContain("A thumbnail is a 100×100 PNG or WEBP image, made in the Editor.");
+  expect(await pm.dialogButtons()).toEqual(["From a new image…", "From a copy of a sticker…", "Cancel"]);
+  expect(await pm.focusedLabel()).toBe("Cancel");
+  expect(await pm.dialogButton("From a copy of a sticker…").isDisabled()).toBe(true);
+  expect(await pm.title(pm.dialogButton("From a copy of a sticker…"))).toBe("This pack has no stickers yet");
+  await pm.esc();
+  expect(await pm.page.locator("[data-slot=dialog-content]").count()).toBe(0);
+  expect(await e.activeTab()).toMatch(/^Pack Manager\n›\n/);
+
+  // Colors, which has a thumbnail: the question says Replace, and a copy of #3 opens Thumbnail mode.
+  const { ids } = await openColors(e);
+  await pm.run((b) => b.addThumbnail(b.packs.find((p: any) => p.title === "Colors").id), null);
+  await pm.refreshButton.click();
+  await pm.settle(400);
+  await pm.page.locator(".pm-thumb-slot").click();
+  await pm.settle(200);
+  await pm.panelButton("Replace…").click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  expect(await pm.dialogTitle()).toBe("Replace the thumbnail?");
+  expect(await pm.dialogButton("From a copy of a sticker…").isEnabled()).toBe(true);
+  await pm.clickDialog("From a copy of a sticker…");
+  await pm.page.waitForSelector("[data-slot=dialog-content] .pm-thumb-picker");
+  await pm.settle(300);
+  expect(await pm.dialogTitle()).toBe("Copy which sticker?");
+  expect(await pm.page.locator(".pm-thumb-picker .pm-confirm-card").count()).toBe(3);
+  await pm.page.locator(".pm-thumb-picker .pm-confirm-card").nth(2).click();
+  await editorOpened(e);
+  expect(await e.activeTab()).toBe("Editor");
+  expect(await e.readout()).toContain("100×100");
+  // The copy's source is that sticker's file, and the save is the pack's thumbnail.
+  const opened = await pm.run((b, id: number) => {
+    const s = b.stickers.find((x: any) => x.id === id);
+    return b.calls.filter((c: any) => c.cmd === "sticker_file_path").map((c: any) => c.info.stickerId).at(-1) === s.id;
+  }, ids[2]);
+  expect(opened).toBe(true);
+  await e.openSave("Save thumbnail");
+  expect(await e.saveDialog.innerText()).toContain("Colors");
+});
