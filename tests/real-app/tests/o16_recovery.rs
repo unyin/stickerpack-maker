@@ -220,14 +220,14 @@ async fn held_file_session(
     sources: &[PathBuf],
     held: &Path,
 ) -> h::R {
-    use std::fs::{File, OpenOptions};
+    use std::fs::OpenOptions;
     use std::os::windows::fs::OpenOptionsExt;
 
     // Delete sticker #1 (the file at 001.png) with the crash armed: the
     // committed plan is delete 001.png, rename 002.png -> 001.png.
     env.set_answers(&[]);
     let app = h::App::launch(env, false).await?;
-    let outcome = async {
+    let outcome: h::R = async {
         h::show_tab(&app, "Pack Manager").await?;
         h::open_pack(&app, TITLE).await?;
         env.arm_crash("AfterCommit");
@@ -254,7 +254,7 @@ async fn held_file_session(
     // held file's rename is REFUSED, so the plan stays pending.
     let app = h::App::launch(env, false).await?;
     let pack_dir = library.join(FOLDER);
-    let outcome = async {
+    let outcome: h::R = async {
         h::show_tab(&app, "Pack Manager").await?;
         // The list runs the pack's open check; it fails on the held file.
         h::wait_for(&app.client, h::by_contains_text("li", TITLE), 60).await?;
@@ -291,7 +291,7 @@ async fn held_file_session(
     // Release the handle: the next open settles the pending plan.
     drop(lock);
     let app = h::App::launch(env, false).await?;
-    let outcome = async {
+    let outcome: h::R = async {
         h::show_tab(&app, "Pack Manager").await?;
         h::open_pack(&app, TITLE).await?;
         h::wait_text_contains(
