@@ -535,3 +535,56 @@ e2e("[UL-11] the Emoji String box saves through the same command: non-emoji stri
   // The count is the warning's own: Telegram needs 1–20.
   expect(await pm.emojiWarning()).toBe("No emoji yet: Telegram needs 1–20.");
 });
+
+/** Press on a row's preview, move `dx` px with the button held, and release. */
+async function dragPreview(pm: Pm, index: number, dx: number): Promise<void> {
+  const box = (await rowAt(pm, index).locator(".ul-prev").boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await pm.page.mouse.move(x, y);
+  await pm.page.mouse.down();
+  for (let step = 1; step <= 4; step++) await pm.page.mouse.move(x + (dx * step) / 4, y);
+  await pm.page.mouse.up();
+  await pm.settle(250);
+}
+
+const drags = (pm: Pm) => pm.run((b) => b.drags.map((d: any) => [d.kind, d.id]), null) as Promise<[string, number][]>;
+
+e2e("[UL-13] dragging a preview out of the list: past the threshold starts one OS drag of that row's file; a click, a Missing row or a vanished file starts none", async (e) => {
+  const pm = new Pm(e);
+  const { packId, ids } = await pm.run(async (b) => {
+    const packId = b.packs[0].id;
+    await b.addThumbnail(packId);
+    const ids = b.stickerIds(packId);
+    b.dropStickerFile(ids[0]); // found Missing by the open below
+    return { packId, ids };
+  }, null);
+  await pm.showList();
+  await pm.openByRowClick("Cats");
+  await pm.openUploadList();
+  // A Missing row is no drag handle: it shows its reason, and moving on it starts nothing.
+  expect(await rowAt(pm, 0).locator(".ul-prev").getAttribute("class")).toBe("ul-prev");
+  await dragPreview(pm, 0, 20);
+  expect(await drags(pm)).toEqual([]);
+  expect(await pm.calls()).not.toContain("drag_sticker");
+
+  // Under the 4 px threshold it is a click: nothing.
+  await dragPreview(pm, 1, 3);
+  expect(await drags(pm)).toEqual([]);
+  // Past it: exactly one drag, of this row's sticker, however far the pointer goes.
+  await dragPreview(pm, 1, 40);
+  expect(await drags(pm)).toEqual([["sticker", ids[1]]]);
+  // The thumbnail entry drags the pack's thumbnail.
+  await dragPreview(pm, 3, 20);
+  expect(await drags(pm)).toEqual([["sticker", ids[1]], ["thumbnail", packId]]);
+  expect(await pm.page.locator(".ul-dialog .ul-error").innerText()).toBe("");
+
+  // A file that vanished since the check: the core refuses the drag and the list says why.
+  const path = await pm.run((b, id: number) => {
+    const s = b.stickers.find((x: any) => x.id === id);
+    b.dropStickerFile(id);
+    return b.stickerPath(s);
+  }, ids[2]);
+  await dragPreview(pm, 2, 20);
+  expect(await drags(pm)).toHaveLength(2);
+  expect(await pm.page.locator(".ul-dialog .ul-error").innerText()).toBe(`sticker ${ids[2]} is Missing: ${path} is not in the pack folder`);
+});
