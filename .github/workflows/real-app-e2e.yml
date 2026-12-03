@@ -238,33 +238,44 @@ jobs:
             }
             Write-Host "smoke: setup complete, and the app is still running"
 
-            # The URL the webview ENDS UP on: the seams build logs the
+            # The URL the webview ENDS UP on: the seams build logs every
             # page-load Finished event ("page load finished at <url>",
             # src-tauri/src/lib.rs on_page_load). The old builder-time URL
             # note always read about:blank — the URL before navigation —
-            # so a check on it could fail nothing (CI round 6). Wait for
-            # the page-load line, then refuse the dev server and
-            # about:blank: a binary built without tauri/custom-protocol
-            # lands the webview on the dev server, and no test can pass
-            # after that (CI round 5).
-            $urlLine = $null
+            # so a check on it could fail nothing (CI round 6).
+            #
+            # The lines are read as a SET, not "the first one": the webview's
+            # own first document is about:blank, and whether WebView2 raises
+            # a Finished event for it is not something to bet a CI round on.
+            # The app has loaded once any line names a URL that is neither
+            # about:blank nor the dev server; a dev-server line fails at
+            # once (a binary built without tauri/custom-protocol lands
+            # there, CI round 5); a deadline with only about:blank lines
+            # means the frontend never loaded.
             $deadline = (Get-Date).AddSeconds(30)
-            while (-not $urlLine -and ((Get-Date) -lt $deadline)) {
-              $urlLine = Get-Content $appLog -ErrorAction SilentlyContinue |
-                Where-Object { $_ -like "e2e-seams: page load finished at *" } | Select-Object -First 1
-              if (-not $urlLine) { Start-Sleep -Milliseconds 250 }
+            $loaded = $null
+            while (((Get-Date) -lt $deadline) -and (-not $loaded)) {
+              $urls = @(Get-Content $appLog -ErrorAction SilentlyContinue |
+                Where-Object { $_ -like "e2e-seams: page load finished at *" } |
+                ForEach-Object { $_ -replace "^e2e-seams: page load finished at ", "" })
+              foreach ($seen in $urls) {
+                if ($seen -like "http://localhost:5173*") {
+                  throw "smoke: the webview loaded the dev server ($seen): the binary was built without tauri/custom-protocol"
+                }
+              }
+              $loaded = $urls | Where-Object { $_ -ne "about:blank" } | Select-Object -First 1
+              if (-not $loaded) { Start-Sleep -Milliseconds 250 }
             }
-            if (-not $urlLine) {
-              throw "smoke: the app's log has no 'page load finished at <url>' line — the webview never finished loading"
+            $urls = @(Get-Content $appLog -ErrorAction SilentlyContinue |
+              Where-Object { $_ -like "e2e-seams: page load finished at *" } |
+              ForEach-Object { $_ -replace "^e2e-seams: page load finished at ", "" })
+            if (-not $loaded) {
+              if ($urls.Count -eq 0) {
+                throw "smoke: the app's log has no 'page load finished at <url>' line within 30 s — the webview never finished loading"
+              }
+              throw "smoke: the webview finished loading only at about:blank (page loads: $($urls -join ', ')) — the frontend never loaded"
             }
-            $url = $urlLine -replace "^e2e-seams: page load finished at ", ""
-            if ($url -like "http://localhost:5173*") {
-              throw "smoke: the webview is on the dev server ($url): the binary was built without tauri/custom-protocol"
-            }
-            if ($url -like "*about:blank*") {
-              throw "smoke: the webview finished on $url — the frontend never loaded"
-            }
-            Write-Host "smoke: the webview finished loading at $url"
+            Write-Host "smoke: the webview finished loading at $loaded (page loads: $($urls -join ', '))"
           } finally {
             # Every path dumps the logs and kills the app by its captured
             # PID, tree-wide (the try/finally is the round-1 review item:
