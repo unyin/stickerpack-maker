@@ -268,6 +268,39 @@ e2e("[PL-06] a pack whose folder is already gone deletes cleanly, even where a l
   expect(await pm.listNotice()).toBe("Deleted “Cats”.");
 });
 
+e2e("[PL-06b] deleting a Live pack warns that Telegram keeps it, asks first, and deletes only the local folder", async (e) => {
+  const pm = new Pm(e);
+  await pm.run((b) => void (b.packs[0].status = "live"), null);
+  await pm.showList();
+  const before = await filesIn(pm, "C:\\Library\\cats");
+  expect(before).toEqual(["001.png", "002.png", "003.png"]);
+  await pm.row("Cats").locator('button:has-text("Delete")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  expect(await pm.dialogTitle()).toBe("Delete this Live pack locally?");
+  const paragraphs = (await pm.dialog.locator("p").allInnerTexts()).map((t) => t.trim());
+  expect(paragraphs).toContain(
+    "Delete “Cats” from this Library? Its local folder and 3 stickers are deleted from this computer only. The pack stays on Telegram: remove it there via @Stickers.",
+  );
+  expect(paragraphs).toContain("This does not delete the pack on Telegram.");
+  expect(await pm.dialogButtons()).toEqual(["Delete locally", "Cancel"]);
+  // Cancel is the safe default: Esc keeps the pack and every file.
+  expect(await pm.focusedLabel()).toBe("Cancel");
+  await pm.esc();
+  expect(await titles(pm)).toEqual(["Cats"]);
+  expect((await pm.calls()).includes("delete_pack")).toBe(false);
+  expect(await filesIn(pm, "C:\\Library\\cats")).toEqual(before);
+
+  // Confirmed: the local folder and files go.
+  await pm.row("Cats").locator('button:has-text("Delete")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  await pm.clickDialog("Delete locally");
+  expect(await titles(pm)).toEqual([]);
+  expect(await pm.listNotice()).toBe("Deleted “Cats”.");
+  expect(await filesIn(pm, "C:\\Library\\cats")).toEqual([]);
+});
+
 e2e("[PL-07] a row's badge is the most severe issue plus the others, each as a tooltip line", async (e) => {
   const pm = new Pm(e);
   await pm.run(async (b) => {
