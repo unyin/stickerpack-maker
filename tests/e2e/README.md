@@ -56,7 +56,8 @@ and runs in a second Chromium without that flag, where scrollbars take 15px as t
   - `exposeController` appends a read-only `globalThis.__spmController = editorController` line to
     the Editor controller module *as the dev server serves it* (not on disk). Tests use it only for
     what the UI cannot show: the stage's zoom/pan (to turn document pixels into mouse positions),
-    the crop box node, brush/tolerance values, the pixels of a layer, and the text-style defaults.
+    the crop box node, brush/tolerance values, the pixels of a layer, the text-style defaults, the
+    drawn selection's polygon and wand mask (`session.region`) and the layer transformer's anchor layout.
     Every other assertion is on DOM text, titles, disabled flags, focus and the Actions/Layers lists.
 - `fake/install.ts` uses `@tauri-apps/api/mocks` (`mockWindows`, `mockIPC` with event mocking). The
   pixel commands carry their request in an HTTP-style header that `mockIPC` drops, so the install
