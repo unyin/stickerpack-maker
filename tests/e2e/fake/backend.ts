@@ -417,6 +417,41 @@ export class Backend {
     this.libraryDirs.set(path, { entries, schemaOk });
   }
 
+  /**
+   * Test control: prepare a SECOND Library at `path` holding one pack whose
+   * stickers carry the given ids. Every id here is an EXPLICIT test value:
+   * the fake stores these rows verbatim and `repoint_library` loads them
+   * wholesale, bumping its own `nextId` past the highest of them. That is NOT
+   * the real id layout: in Rust each table numbers its own INTEGER PRIMARY
+   * KEY rowid (migrations/0002_domain.sql:10 and :25 — packs and stickers
+   * count separately, and a pack id may even equal a sticker id). The
+   * difference does not matter for these tests: O-06 exercises the APP's
+   * bookkeeping when the newly loaded rows reuse ids the OLD Library used —
+   * the collision is chosen here on purpose, and how the real core happens
+   * to number its rows is beside the point. Loading the other database's rows
+   * and clearing the presence memo IS the real behaviour (`set_library_path`
+   * swaps the open database and `lock.reset()` clears the memo,
+   * src-tauri/src/commands.rs:79-98), so ids that collide between the two
+   * databases are the app's to survive (O-06).
+   */
+  async prepareOtherLibrary(path: string, packId: number, title: string, shortName: string, stickerIds: number[], emoji = "😀"): Promise<void> {
+    this.addLibraryDir(path);
+    const pack: Pack = { id: packId, title, shortName, status: "draft", thumbnail: null, folderRenameFrom: null };
+    const stickers: Sticker[] = stickerIds.map((id, i) => ({
+      id,
+      packId: pack.id,
+      position: i + 1,
+      fileName: `${String(i + 1).padStart(2, "0")}.png`,
+      format: "png" as const,
+      emojiString: emoji,
+    }));
+    const { bytes, mime } = await this.makeImage(512, 512);
+    for (const s of stickers) this.files.set(join(join(path, shortName), s.fileName), { bytes, mime, width: 512, height: 512 });
+    this.otherLibrary = { path, packs: [pack], stickers };
+  }
+  /** The prepared second Library (see `prepareOtherLibrary`); loaded by `repoint_library`. */
+  otherLibrary: { path: string; packs: Pack[]; stickers: Sticker[] } | null = null;
+
   /** Test control: a loadable font file (the app's own bundled Twemoji face) at a path. */
   async addFontFile(path: string): Promise<void> {
     const bytes = await this.bundledFont();
@@ -973,13 +1008,25 @@ export class Backend {
       }
       case "repoint_library": {
         this.validateIntact(String(args.path));
+        // set_library_path (commands.rs:79-98): the config is saved before anything is assigned
+        // (a failed write changes nothing), then the path is assigned — the new database's rows are
+        // what loads from here on — and `lock.reset()` clears the presence memo last
+        // (commands.rs:96, per Library, not per pack).
         this.saveConfig();
+        if (this.otherLibrary && this.otherLibrary.path === args.path) {
+          this.packs = this.otherLibrary.packs;
+          this.stickers = this.otherLibrary.stickers;
+          this.folders = new Set(this.otherLibrary.packs.map((p) => p.shortName));
+          this.nextId = Math.max(...this.otherLibrary.stickers.map((s) => s.id), ...this.otherLibrary.packs.map((p) => p.id)) + 1;
+        }
         this.libraryPath = args.path;
         this.libraryStatus = "ready";
         this.libraryError = null;
         this.generation++;
-        // The new Library here is the same data restored elsewhere: ids still resolve in the
-        // backend, so "gone" can only come from the app's own Library-generation bookkeeping.
+        this.presence.clear();
+        // The re-pointed Library is a different database: whether its ids collide
+        // with the previous one's is the app's bookkeeping to survive (O-06);
+        // the backend keeps no memory of the old Library.
         return this.appState();
       }
       case "set_emoji_style": {

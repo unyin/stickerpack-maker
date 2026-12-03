@@ -1,10 +1,11 @@
-// CHECKLIST "Pack view" (PV-01..PV-16), against the fake Library. Every test
+// CHECKLIST "Pack view" (PV-01..PV-19, plus the SPM-103 emoji-count leg), against the fake Library. Every test
 // name starts with its id (tests/e2e/CHECKLIST.md). SPEC §5 is the reference for
 // the behaviour asserted here; the fake models the Rust contracts.
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
 import type { Ed } from "./harness/editor";
 import { callsOf, disk, Pm } from "./harness/pack-manager";
+import cases from "../../src/shared/emoji-count-cases.json";
 
 /** The pack view of "Cats" (the page's seed pack: 3 stickers, no thumbnail). */
 async function openCats(e: Ed): Promise<Pm> {
@@ -918,4 +919,30 @@ e2e("[PV-19] the thumbnail slot's Create… asks where to start: Cancel is the d
   expect(opened).toBe(true);
   await e.openSave("Save thumbnail");
   expect(await e.saveDialog.innerText()).toContain("Colors");
+});
+
+// SPM-103: the e2e leg of the shared emoji-count fixture
+// (src/shared/emoji-count-cases.json). The Rust core runs the same cases in
+// stickers.rs and the webview's model layer in tests/emoji-count.test.ts, but
+// bun's Intl data is not the browser's: this drives the REAL page's counter
+// (the detail panel's "N / 20", Chromium's own grapheme segmentation) through
+// the shared box, so the three cannot drift apart unnoticed (O-15's live
+// fixture parity; the SPM-104 FEFF/NEL cases included).
+interface EmojiCase {
+  name: string;
+  text: string;
+  repeat?: number;
+  count: number;
+}
+
+e2e("[SPM-103] the pack view's live emoji counter agrees with every shared emoji-count case", async (e) => {
+  const pm = await openCats(e);
+  const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  await pm.tile(ids[0]).click();
+  await pm.settle(250);
+  for (const c of cases.cases as EmojiCase[]) {
+    const text = c.text.repeat(c.repeat ?? 1);
+    await pm.emojiBox.fill(text);
+    expect(await pm.emojiCount(), `${c.name}: ${JSON.stringify(text)}`).toBe(`${c.count} / 20`);
+  }
 });

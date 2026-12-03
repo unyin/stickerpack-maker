@@ -51,6 +51,22 @@ export const filesIn = (pm: Pm, dir: string) =>
 
 export const callsOf = async (pm: Pm, cmd: string) => (await pm.calls()).filter((c) => c === cmd);
 
+/**
+ * The one page function behind both `focusedLabel` and `waitForFocusedLabel`
+ * (Playwright evaluates its source in the page, so no closure may be used):
+ * with `want` null it returns the focused control's label ("" for the page
+ * body); otherwise it reports whether that label is `want`.
+ */
+function focusedLabelFn(want: string | null): string | boolean {
+  const el = document.activeElement as HTMLElement | null;
+  if (!el) return want === null ? "" : false;
+  const l =
+    el.tagName === "INPUT" || el.tagName === "TEXTAREA"
+      ? `<${el.tagName.toLowerCase()}:${el.getAttribute("aria-label") ?? el.id}>`
+      : el.getAttribute("aria-label") ?? (el.textContent ?? "").trim();
+  return want === null ? l : l === want;
+}
+
 export class Pm {
   readonly page: Page;
   constructor(readonly e: Ed) {
@@ -118,12 +134,11 @@ export class Pm {
   }
   /** The control that currently has focus: its aria-label, else its text ("" for the page body). */
   async focusedLabel(): Promise<string> {
-    return this.page.evaluate(() => {
-      const el = document.activeElement as HTMLElement | null;
-      if (!el) return "";
-      if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") return `<${el.tagName.toLowerCase()}:${el.getAttribute("aria-label") ?? el.id}>`;
-      return el.getAttribute("aria-label") ?? (el.textContent ?? "").trim();
-    });
+    return (await this.page.evaluate(focusedLabelFn, null)) as string;
+  }
+  /** Wait until the focused control's label (`focusedLabel`'s) is `label`. */
+  async waitForFocusedLabel(label: string): Promise<void> {
+    await this.page.waitForFunction(focusedLabelFn, label);
   }
 
   // ---- pack list ----
@@ -134,6 +149,9 @@ export class Pm {
     // Click the tab again on an already-active list: that refresh adds IPC
     // calls. When a pack is open, use Back instead.
     if (!(await active.isVisible()) || !(await this.packRoot.isVisible())) await this.e.tab("Pack Manager");
+    // The tab restores whatever the Pack Manager held — an open pack view
+    // included — so the back button is checked AFTER the switch, when the
+    // view is mounted and its back button exists.
     await this.listRoot.or(this.packRoot).waitFor();
     if (await this.packRoot.isVisible()) await this.backToList();
     await this.page.waitForSelector(".pm-list");
@@ -409,6 +427,18 @@ export class Pm {
   }
   get themeSelect(): Locator {
     return this.card("Appearance").locator("select");
+  }
+  /**
+   * Switch the app's theme through its own Appearance select — the sequence
+   * every both-themes test starts from (the preference persists in
+   * localStorage, so it survives later page loads). The select's change
+   * handler applies asynchronously, so the wait is on the applied end state
+   * (the root's `data-theme`, what `theme()` reads), never a fixed settle.
+   */
+  async switchTheme(theme: "light" | "dark"): Promise<void> {
+    await this.showSettings();
+    await this.themeSelect.selectOption(theme);
+    await this.page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme);
   }
   get emojiSelect(): Locator {
     return this.card("Emoji font").locator("select");

@@ -36,6 +36,22 @@ Playwright starts headless Chromium with `--hide-scrollbars`, so in the default 
 takes no width. A test about a scrollbar's width (SPM-102) passes `classicScrollbars: true` to `e2e()`
 and runs in a second Chromium without that flag, where scrollbars take 15px as they do in WebView2.
 
+### S-02's reference images
+
+`[S-02]` compares the stage's painted pixels against `tests/e2e/s02-stage-{light,dark}.png`, two
+recorded reference PNGs. **The references are renderer-specific**: they were captured by this
+Chromium drawing this exact scene, so they must be re-recorded on a new machine or a new Chromium
+version, and after any deliberate visual change to the stage. Record mode rewrites them through the
+same flow and clip the test compares with:
+
+```sh
+S02_RECORD=1 bun test --preload ./tests/e2e/harness/preload.ts ./tests/e2e/sheet-review.e2e.ts
+```
+
+With `S02_RECORD` unset (the normal run) the two PNGs are read and compared; record mode overwrites
+them instead and skips the comparison. Commit the re-recorded PNGs together with the change that
+made them necessary.
+
 ## Machine setup (Linux/WSL without root)
 
 1. `playwright-core` is a devDependency (Apache-2.0, build/test tooling only, never shipped, so it
