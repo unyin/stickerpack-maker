@@ -71,6 +71,14 @@ export const EMOJI_MAX = limits.emojiString.maxEmoji;
 /** commands.rs CUSTOM_EMOJI_FONT_MAX_BYTES. */
 const CUSTOM_EMOJI_FONT_MAX_BYTES = 128 * 1024 * 1024;
 
+/** The model's pinned download size: ml/model.rs ISNET_GENERAL_USE.size_bytes (the app shows it as "179 MB"). */
+export const MODEL_BYTES = 178_648_008;
+/** ml/mod.rs NOT_DOWNLOADED: a removal before the model is cached. */
+const NOT_DOWNLOADED = "The background removal model has not been downloaded yet.";
+/** ml/mod.rs NOTHING_FOUND: the model found nothing to keep. */
+const NOTHING_FOUND =
+  "No subject was found in this layer, so nothing was removed. Use the Erase brush to remove the background by hand.";
+
 const LIB = "C:\\Library";
 
 /** Path of a library entry, with the Windows separator the app resolves. */
@@ -181,6 +189,15 @@ export class Backend {
   clipboardFrame: Uint8Array | null = null;
   /** Upload list drags the app started, in order (drag_commands.rs). */
   drags: { kind: "sticker" | "thumbnail"; id: number }[] = [];
+  /**
+   * Whether the background removal model is in the cache (ml/download.rs is_cached): `true` is the app's
+   * usual state, so tests that do not care about the download open on a ready model.
+   */
+  modelDownloaded = true;
+  /** ml/mod.rs BackgroundRemover's cancel flag, cleared as each download begins. */
+  private modelDownloadCancelled = false;
+  /** Woken by `editor_cancel_background_download`, so a held copy ends as Rust's does (between chunks). */
+  private modelCancelWait: (() => void) | null = null;
 
   constructor() {
     // The Rust config's library path can also be absent: the first-run screen.
@@ -648,9 +665,26 @@ export class Backend {
     this.gates.get(cmd)?.release();
   }
 
+  /**
+   * One `Channel` message, as Rust's `on_progress.send` arrives. mockIPC hands the handler the argument
+   * object untouched, so the channel is the live `Channel` (its `id`), not the `__CHANNEL__:<id>` string
+   * the real IPC serialises it to (core.js Channel.toJSON); both forms are accepted.
+   */
+  private sendProgress(channel: unknown, index: number, message: unknown): void {
+    const raw = typeof channel === "object" && channel !== null && "id" in channel ? (channel as { id: unknown }).id : channel;
+    const id = Number(String(raw).replace("__CHANNEL__:", ""));
+    if (!Number.isFinite(id)) throw new Error(`e2e fake backend: not a Channel: ${String(channel)}`);
+    (window as unknown as { __TAURI_INTERNALS__: { runCallback: (id: number, data: unknown) => void } }).__TAURI_INTERNALS__.runCallback(id, {
+      index,
+      message,
+    });
+  }
+
   async handle(cmd: string, args: any, headers: Record<string, string> | undefined): Promise<unknown> {
     const gate = this.gates.get(cmd);
-    if (gate) {
+    // The model download holds its gate LATER, in its own case: Rust reports progress 0 once the copy has
+    // begun, before any bytes are copied (ml/mod.rs download), so a held call must still report first.
+    if (gate && cmd !== "editor_download_background_model") {
       this.calls.push({ cmd: `${cmd} (held)` });
       await gate.promise;
       this.gates.delete(cmd);
@@ -1059,10 +1093,43 @@ export class Backend {
         return im.effect(layer, m.effect);
       }
       case "editor_background_model_status":
-        return { downloaded: true, sizeBytes: 176_000_000 };
+        // ml/mod.rs BackgroundRemover::status: the cache's state and the pinned size.
+        return { downloaded: this.modelDownloaded, sizeBytes: MODEL_BYTES };
+      case "editor_download_background_model": {
+        // ml/mod.rs BackgroundRemover::download: one download at a time, the cancel flag cleared as it
+        // begins, a cached model answering "done" with NO progress report, else a 0 report and the copy,
+        // which notices a cancel between chunks (download.rs copy_checked).
+        this.modelDownloadCancelled = false;
+        if (this.modelDownloaded) return "done";
+        let index = 0;
+        this.sendProgress(args.onProgress, index++, { received: 0, total: MODEL_BYTES });
+        // A held call waits here, where Rust's chunk loop runs, so a cancel can win the race (the generic
+        // gate above would have held BEFORE the 0 report, keeping Cancel download off the screen).
+        const gate = this.gates.get(cmd);
+        if (gate) {
+          // The gate stays registered while the copy waits, so `release` can still end it; a cancel ends it too.
+          await Promise.race([gate.promise, new Promise<void>((r) => (this.modelCancelWait = r))]);
+          this.modelCancelWait = null;
+          if (this.gates.get(cmd) === gate) this.gates.delete(cmd);
+        }
+        if (this.modelDownloadCancelled) return "cancelled";
+        this.sendProgress(args.onProgress, index++, { received: MODEL_BYTES, total: MODEL_BYTES });
+        this.modelDownloaded = true;
+        return "done";
+      }
+      case "editor_cancel_background_download":
+        // ml/mod.rs BackgroundRemover::cancel_download: sets the flag the copy checks between chunks.
+        this.modelDownloadCancelled = true;
+        this.modelCancelWait?.();
+        return null;
       case "editor_remove_background": {
         const m = header("x-remove-background");
-        return im.frameOf(im.removeBackground(this.rasterOf(body, m)));
+        // ml/mod.rs BackgroundRemover::remove: load() refuses a model that is not cached (NOT_DOWNLOADED).
+        if (!this.modelDownloaded) throw new Error(NOT_DOWNLOADED);
+        const out = im.removeBackground(this.rasterOf(body, m));
+        // ml/matting.rs has_visible_pixels: a removal that leaves nothing visible found no subject.
+        if (!out.pixels.some((v, i) => i % 4 === 3 && v > 0)) throw new Error(NOTHING_FOUND);
+        return im.frameOf(out);
       }
       case "editor_save_image":
         return this.save(body, header("x-save-image"));
