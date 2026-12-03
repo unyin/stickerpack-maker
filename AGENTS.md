@@ -28,6 +28,10 @@ Pin model AND effort variant explicitly on every `review-cycle` spawn — a bare
 
 When an automated e2e run (`bun run e2e`) finds problems, the fixes and their review-cycle rounds run on Claude models, whichever models built or reviewed the original task. This overrides the OpenCode pins above and any Vibe pins. Reviewers (both axes, every round) run on Claude Opus at medium effort, the fixer on Claude Sonnet at medium effort. (Owner, 2026-12-02.)
 
+### Hand over at 30% context left
+
+Every agent, main session or subagent, on any harness, stops new work when about 30% of its context window is left. Finish or park the current step and write a handover note. For a main session that is `.scratch/handover-<date>.md`, with the state checked against git, GitHub and Trekker, plus the next steps. A subagent returns the same information in its final report. A fresh session or agent then carries on. Pass this rule on in every brief you write for a subagent. (Owner, 2026-12-02.)
+
 ### Icons
 
 An icon change never ships without being rendered at its real toolbar size first and judged: pixel math where fidelity is the question (bounds within the viewBox, overlap against a reference), the owner's eyes where taste is. No current model in this setup can view images — verify by measurement, and show the owner a rendered sheet before landing anything visual. (Owner, 2026-11-23, after the SPM-8 icon saga: CMT-300/301.)

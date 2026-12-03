@@ -25,6 +25,8 @@ pub mod schema;
 pub mod stickers;
 #[cfg(test)]
 pub(crate) mod test_images;
+#[cfg(all(test, any(windows, target_os = "macos")))]
+mod platform_tests;
 
 use std::fs;
 use std::path::{Path, PathBuf};
