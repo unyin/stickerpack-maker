@@ -523,3 +523,31 @@ e2e("[PV-16] the copy button copies the Emoji String and flashes the result", as
   expect(await copy.getAttribute("class")).not.toContain("tone-success");
   expect((await pm.page.locator(".pm-emoji-side [role=status]").innerText()).trim()).toBe("");
 });
+
+// SPM-103: the e2e leg of the shared emoji-count fixture
+// (src/shared/emoji-count-cases.json). The Rust core runs the same cases in
+// stickers.rs and the webview's model layer in tests/emoji-count.test.ts, but
+// bun's Intl data is not the browser's: this drives the REAL page's counter
+// (the detail panel's "N / 20", Chromium's own grapheme segmentation) through
+// the shared box, so the three cannot drift apart unnoticed (O-15's live
+// fixture parity; the SPM-104 FEFF/NEL cases included).
+import cases from "../../src/shared/emoji-count-cases.json";
+
+interface EmojiCase {
+  name: string;
+  text: string;
+  repeat?: number;
+  count: number;
+}
+
+e2e("[SPM-103] the pack view's live emoji counter agrees with every shared emoji-count case", async (e) => {
+  const pm = await openCats(e);
+  const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  await pm.tile(ids[0]).click();
+  await pm.settle(250);
+  for (const c of cases.cases as EmojiCase[]) {
+    const text = c.text.repeat(c.repeat ?? 1);
+    await pm.emojiBox.fill(text);
+    expect(await pm.emojiCount(), `${c.name}: ${JSON.stringify(text)}`).toBe(`${c.count} / 20`);
+  }
+});
