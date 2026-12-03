@@ -32,7 +32,10 @@ Environment variables (all optional):
 - `SPM_E2E_APP`: the app binary (default: the workspace's
   `src-tauri/target/release/stickerpack-maker[.exe]`).
 - `SPM_E2E_TAURI_DRIVER`: the tauri-driver binary (default: on PATH).
-- `SPM_E2E_LOGS`: where failure screenshots go (default: the OS temp dir).
+- `SPM_E2E_LOGS`: where the per-test working directories (the seam files,
+  the drivers' logs, the app's own log) and the failure screenshots go
+  (default: the OS temp dir). The CI job points it at the workspace folder
+  it uploads on failure.
 
 Each test starts from a clean per-user app config, so the app boots into the
 real first-run screen. On Windows, O-16 holds a sticker file open with no

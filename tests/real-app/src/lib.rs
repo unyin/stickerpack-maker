@@ -39,7 +39,9 @@ pub const CRASH_FILE_VAR: &str = "SPM_E2E_CRASH_FILE";
 pub const APP_VAR: &str = "SPM_E2E_APP";
 /// Environment variable naming the tauri-driver binary.
 pub const DRIVER_VAR: &str = "SPM_E2E_TAURI_DRIVER";
-/// Where failure screenshots go (default: the OS temp dir).
+/// Environment variable naming the logs directory: where the per-test
+/// working directories (the seam files, the drivers' logs, the app's own
+/// log) and the failure screenshots go. Default: the OS temp dir.
 pub const LOGS_VAR: &str = "SPM_E2E_LOGS";
 
 const DRIVER_URL: &str = "http://127.0.0.1:4444";
@@ -77,9 +79,15 @@ pub struct TestEnv {
 
 impl TestEnv {
     /// A fresh working directory (the previous run with this name is
-    /// removed), plus the answers and crash files the seams read.
+    /// removed), plus the answers and crash files the seams read. Under
+    /// `SPM_E2E_LOGS` when set — CI points it at the workspace folder the
+    /// workflow uploads; a process's `%TEMP%` on the runner is NOT the
+    /// runner's temp dir, which is why round 3's upload found nothing.
     pub fn new(name: &str) -> TestEnv {
-        let dir = std::env::temp_dir().join(format!("spm-real-app-e2e-{name}"));
+        let base = std::env::var(LOGS_VAR)
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir());
+        let dir = base.join(format!("spm-real-app-e2e-{name}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create the test's working directory");
         let env = TestEnv {
