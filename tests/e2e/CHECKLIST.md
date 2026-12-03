@@ -85,23 +85,23 @@ the Windows system menu.
 
 ### Pack list (`PL-…`, against the fake Library)
 
-- [PL-01] Search filters by Title or Short Name, counts the matches ("N of M packs"), and hides the grips while it filters; a blank query shows everything again; no match names the query.
+- [PL-01] Search filters by Title or Short Name, counts the matches ("N of M packs"), and hides the grip of the matching row while it filters; a blank query shows everything again; no match names the query.
 - [PL-02] The search text and its filter survive leaving the Pack Manager and coming back.
-- [PL-03] New pack… derives the Short Name from the Title, opens the new Draft pack, and puts it at the top of the list.
-- [PL-04] New pack… refuses a taken Short Name with the core's message; an edited Short Name is never derived again; a derived duplicate is made unique.
+- [PL-03] New pack… derives the Short Name from the Title, opens the new Draft pack, and puts it at the top of the list; a create the Library cannot save shows the core's reason in the dialog and creates nothing.
+- [PL-04] New pack… refuses a taken Short Name with the core's message; an edited Short Name is never derived again; a derived duplicate is made unique; a folder holding someone else's files counts as taken (refused when typed, skipped when derived, its files untouched).
 - [PL-05] Delete asks first: Cancel is the safe default (focused), Esc keeps the pack, nothing is deleted.
 - [PL-06] Deleting a pack removes its row, its folder and its files, and says so; a folder that cannot be removed is reported with the path to delete and its files stay (the OLD folder when a Short Name rename is pending); a folder already gone deletes cleanly.
 - [PL-07] A row's badge is the most severe issue plus "+N" for the others, each issue as a tooltip line.
 - [PL-08] The status badge: a clean Draft reads "Ready to upload", a clean Live pack reads nothing.
-- [PL-09] A grip drag reorders the list (`reorder_pack`); Esc mid-drag cancels it.
+- [PL-09] A grip drag reorders the list (`reorder_pack`); Esc mid-drag cancels a drop that would have changed the order.
 - [PL-10] A row click opens its pack; the tab names it and the back button returns to the list.
 - [PL-11] A pack whose full open check fails says so in its row, and opening it reports the reason.
 
 ### Pack view (`PV-…`)
 
-- [PV-01] Title: Enter commits it; an empty or over-long Title is refused with the reason and the field reverts; `aria-invalid` follows the keystroke.
-- [PV-02] Short Name: editable in Draft (it renames the pack folder), refused with the core's slug rules.
-- [PV-03] Go Live asks first ("Go Live" / "Keep Draft", Keep Draft focused; Esc keeps the Draft) and locks the Short Name.
+- [PV-01] Title: Enter commits it; an empty or over-long Title is refused with the reason and the field reverts; `aria-invalid` follows the keystroke; a Title the Library cannot save shows the core's reason and the field reverts.
+- [PV-02] Short Name: editable in Draft (the pack folder and its files move on disk), refused with the core's slug rules or when a folder of that name holds other files; a blocked folder rename keeps the new name, says so, and Refresh finishes the move.
+- [PV-03] Go Live asks first ("Go Live" / "Keep Draft", Keep Draft focused; Esc keeps the Draft) and locks the Short Name; a Go Live the Library cannot save shows the core's reason and the pack stays a Draft.
 - [PV-04] Revert to Draft asks first ("Make Draft" / "Keep Live", Keep Live focused) and unlocks the Short Name.
 - [PV-05] A Missing sticker: the tile flag, the count's warn state and its reason, the panel banner, disabled Edit and Send with the reason as the tooltip, and Refresh finds the file that vanished.
 - [PV-06] Add images… imports the valid files, reports the rejected ones ("Not added" with each reason) and the empty-emoji flag on what arrived.
@@ -111,7 +111,7 @@ the Windows system menu.
 - [PV-10] Send to pack… duplicates to another pack: the picker's gate, the source pack excluded, the append order and the copied Emoji String.
 - [PV-11] Send to pack… with "Delete originals after sending" (Move): the source loses them and is renumbered.
 - [PV-12] Send to pack… of three stickers where two copies fail reports both files with the core's `cannot copy …` reason, and changes nothing: both packs' files and the target's rows as before, no staged copy left.
-- [PV-12b] Send to pack… (Move) whose delete phase cannot finish: the notice reports the move and the core's "Not finished" reason, the reload's error shows beside it, the copy is at the target's end, and the next open finishes the deletion (files renumbered).
+- [PV-12b] Send to pack… (Move) whose delete phase cannot finish: the notice reports the move and the core's "Not finished" reason, the reload's error shows beside it, the copy is at the target's end, and showing the Pack list (its recovery) finishes the deletion (files renumbered).
 - [PV-12c] Send to pack… whose append cannot be saved reports the core's reason ("…; nothing was changed") in the dialog, and the target is unchanged.
 - [PV-13] Deleting one sticker and several: the confirmation (Cancel the safe default), the renumbering and the notice.
 - [PV-14] Over 120 stickers: the count warns with the reason and the pack is not ready to go live.

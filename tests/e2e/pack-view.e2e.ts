@@ -14,6 +14,8 @@ async function openCats(e: Ed): Promise<Pm> {
   return pm;
 }
 
+const disk = (pm: Pm, folder: string) => pm.run((b, f: string) => b.disk(f), folder) as Promise<Record<string, string>>;
+
 const callsOf = async (pm: Pm, cmd: string) => (await pm.calls()).filter((c) => c === cmd);
 
 e2e("[PV-01] Title: Enter commits it; an empty or over-long Title is refused and the field reverts", async (e) => {
@@ -69,6 +71,68 @@ e2e("[PV-02] Short Name: editable in Draft (it renames the pack folder), refused
   await pm.settle(350);
   expect(await pm.message()).toBe("Short Name may only contain letters, digits, and underscores");
   expect(await pm.shortNameInput.inputValue()).toBe("cats_2");
+  // The folder moved on disk, files and all.
+  expect(Object.keys(await disk(pm, "cats_2"))).toEqual(["001.png", "002.png", "003.png"]);
+  expect(await disk(pm, "cats")).toEqual({});
+});
+
+e2e("[PV-02] Short Name: a folder that is in use elsewhere is refused; a blocked folder rename stays pending until Refresh", async (e) => {
+  const pm = await openCats(e);
+  const files = await disk(pm, "cats");
+  // A folder of that name holding someone else's files is taken, though no pack owns it.
+  await pm.run((b) => b.writeJunk("C:\\Library\\kittens\\notes.txt", 10), null);
+  await pm.shortNameInput.fill("kittens");
+  await pm.shortNameInput.press("Enter");
+  await pm.settle(350);
+  expect(await pm.message()).toBe(
+    "cannot change Short Name: C:\\Library\\kittens already exists and is not an empty folder; it does not belong to this pack, so move or remove it first",
+  );
+  expect(await pm.shortNameInput.inputValue()).toBe("cats");
+  expect(await disk(pm, "cats")).toEqual(files);
+
+  // The folder is open elsewhere: the name changes, the files wait in the old folder, and the notice says so.
+  await pm.run((b) => void b.blockedPaths.set("C:\\Library\\cats", "Access is denied. (os error 5)"), null);
+  await pm.shortNameInput.fill("cats_two");
+  await pm.shortNameInput.press("Enter");
+  await pm.settle(350);
+  expect(await pm.shortNameInput.inputValue()).toBe("cats_two");
+  expect(await pm.notice()).toBe(
+    "The Short Name changed, but the folder could not be renamed yet (it may be open in Explorer). Close it and press Refresh.",
+  );
+  expect(await disk(pm, "cats")).toEqual(files);
+  // Once it is free, Refresh finishes the rename.
+  await pm.run((b) => void b.blockedPaths.clear(), null);
+  await pm.refreshButton.click();
+  await pm.settle(350);
+  expect(await disk(pm, "cats")).toEqual({});
+  expect(await disk(pm, "cats_two")).toEqual(files);
+});
+
+e2e("[PV-01] a Title the Library cannot save is reported in the core's words and the field reverts", async (e) => {
+  const pm = await openCats(e);
+  const id = await pm.run((b) => b.packs[0].id, null);
+  await pm.run((b) => void b.dbFailures.set("updatePack", "database is locked"), null);
+  await pm.titleInput.fill("Cats Two");
+  await pm.titleInput.press("Enter");
+  await pm.settle(350);
+  expect(await pm.message()).toBe(`cannot update pack ${id}: database is locked`);
+  expect(await pm.titleInput.inputValue()).toBe("Cats");
+  expect(await pm.run((b) => b.packs[0].title, null)).toBe("Cats");
+});
+
+e2e("[PV-03] a Go Live the Library cannot save is reported and the pack stays a Draft", async (e) => {
+  const pm = await openCats(e);
+  const id = await pm.run((b) => b.packs[0].id, null);
+  await pm.run((b) => void b.dbFailures.set("updatePack", "database is locked"), null);
+  await pm.statusButton.click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(200);
+  await pm.clickDialog("Go Live");
+  await pm.settle(300);
+  expect(await pm.message()).toBe(`cannot update pack ${id}: database is locked`);
+  expect(await pm.phaseBadge()).toBe("Draft");
+  expect(await pm.shortNameInput.isEnabled()).toBe(true);
+  expect(await pm.run((b) => b.packs[0].status, null)).toBe("draft");
 });
 
 e2e("[PV-03] Go Live asks first (Keep Draft is the safe default) and locks the Short Name", async (e) => {
@@ -198,7 +262,6 @@ async function openColors(e: Ed): Promise<{ pm: Pm; ids: number[] }> {
   return { pm, ids };
 }
 
-const disk = (pm: Pm, folder: string) => pm.run((b, f: string) => b.disk(f), folder) as Promise<Record<string, string>>;
 
 e2e("[PV-07] Reorder mode: the toggle, a drag that moves one sticker and its file, Esc exits, selection is off", async (e) => {
   const { pm, ids } = await openColors(e);
@@ -477,7 +540,9 @@ e2e("[PV-12b] Send to pack… (Move) whose delete phase cannot finish reports th
 
   // Once the lock is gone, opening the pack again finishes the deletion: two files, renumbered.
   await pm.run((b) => void b.blockedPaths.clear(), null);
+  // Showing the Pack list already runs the pack's recovery before its facts are read.
   await pm.backToList();
+  expect(await disk(pm, "colors")).toEqual({ "001.png": before["002.png"], "002.png": before["003.png"] });
   await pm.openByRowClick("Colors");
   expect(await pm.stickerCount()).toBe("2 stickers");
   expect(await disk(pm, "colors")).toEqual({ "001.png": before["002.png"], "002.png": before["003.png"] });

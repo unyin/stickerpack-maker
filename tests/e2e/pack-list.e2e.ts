@@ -31,8 +31,11 @@ e2e("[PL-01] search filters by Title or Short Name, counts the matches, and hide
   await pm.search("dO");
   expect(await pm.count()).toBe("1 of 4 packs");
   expect((await pm.rows()).filter((r) => !r.hidden).map((r) => r.title)).toEqual(["Dogs"]);
-  // The grips go while the search filters (a hidden row makes a drop position ambiguous).
-  expect(await pm.page.locator(".pm-pack-list .pm-grip").first().isVisible()).toBe(false);
+  // The grips go while the search filters (a hidden row makes a drop position ambiguous):
+  // the matching, visible Dogs row shows none.
+  expect(await pm.row("Dogs").isVisible()).toBe(true);
+  expect(await pm.row("Dogs").locator(".pm-grip").count()).toBe(1);
+  expect(await pm.row("Dogs").locator(".pm-grip").isVisible()).toBe(false);
 
   // By Short Name, since the query need not match the Title.
   await pm.search("sea_lio");
@@ -42,7 +45,7 @@ e2e("[PL-01] search filters by Title or Short Name, counts the matches, and hide
   await pm.search("   ");
   expect(await pm.count()).toBe("4 packs");
   expect((await pm.rows()).every((r) => !r.hidden)).toBe(true);
-  expect(await pm.page.locator(".pm-pack-list .pm-grip").first().isVisible()).toBe(true);
+  expect(await pm.row("Dogs").locator(".pm-grip").isVisible()).toBe(true);
 
   // No match: the one empty item names the query, and no row shows.
   await pm.search("zzz");
@@ -131,6 +134,50 @@ e2e("[PL-04] New pack… refuses a taken Short Name with the core's message; an 
   await pm.clickDialog("Create");
   await pm.waitForPack();
   expect(await pm.shortNameInput.inputValue()).toBe("cats_two");
+});
+
+e2e("[PL-03] a pack the Library cannot create is reported in the dialog, and nothing is created", async (e) => {
+  const pm = new Pm(e);
+  await pm.showList();
+  await pm.run((b) => void b.dbFailures.set("createPack", "database is locked"), null);
+  await pm.page.locator('section.pm-list button:has-text("New pack…")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  await pm.dialog.locator('input[aria-label="Title"]').fill("Dogs");
+  await pm.settle(300);
+  await pm.clickDialog("Create");
+  await pm.settle(300);
+  expect(await pm.dialog.locator("p.message").innerText()).toBe("cannot make room at the top of the pack order: database is locked");
+  expect(await pm.dialogTitle()).toBe("New pack");
+  await pm.esc();
+  expect(await titles(pm)).toEqual(["Cats"]);
+  expect(await pm.run((b) => b.folders.has("dogs"), null)).toBe(false);
+});
+
+e2e("[PL-04] New pack… treats a folder holding someone else's files as taken: typed, it is refused; derived, it is skipped", async (e) => {
+  const pm = new Pm(e);
+  await pm.run((b) => b.writeJunk("C:\\Library\\dogs\\notes.txt", 10), null);
+  await pm.showList();
+  await pm.page.locator('section.pm-list button:has-text("New pack…")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  const title = pm.dialog.locator('input[aria-label="Title"]');
+  const short = pm.dialog.locator('input[aria-label="Short Name"]');
+  await title.fill("Dogs");
+  await pm.settle(300);
+  // No pack is called "dogs", but its folder is not empty: the derived name moves on.
+  expect(await short.inputValue()).toBe("dogs_2");
+  await short.fill("dogs");
+  await pm.settle(150);
+  await pm.clickDialog("Create");
+  await pm.settle(300);
+  expect(await pm.dialog.locator("p.message").innerText()).toBe(
+    "cannot create pack: C:\\Library\\dogs already exists and is not an empty folder; it does not belong to this pack, so move or remove it first",
+  );
+  await pm.esc();
+  expect(await titles(pm)).toEqual(["Cats"]);
+  // The foreign file is untouched.
+  expect(await filesIn(pm, "C:\\Library\\dogs")).toEqual(["notes.txt"]);
 });
 
 e2e("[PL-05] Delete asks first: Cancel is the safe default, and Esc keeps the pack", async (e) => {
@@ -267,8 +314,8 @@ e2e("[PL-09] a grip drag reorders the list; Esc mid-drag cancels it", async (e) 
   expect(await titles(pm)).toEqual(["Birds", "Cats", "Dogs"]);
   expect((await pm.calls()).filter((c) => c === "reorder_pack")).toHaveLength(1);
 
-  // Esc mid-drag: nothing moves and nothing is stored.
-  await pm.dragRow("Birds", "Cats", { esc: true });
+  // Esc mid-drag: a drop that WOULD move Dogs to the top moves nothing and stores nothing.
+  await pm.dragRow("Dogs", "Birds", { esc: true });
   expect(await titles(pm)).toEqual(["Birds", "Cats", "Dogs"]);
   expect((await pm.calls()).filter((c) => c === "reorder_pack")).toHaveLength(1);
   // The drag's trailing click must not open the pack either.
