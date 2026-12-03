@@ -1,0 +1,543 @@
+//! Harness for the real-app e2e suite (SPM-110, W5).
+//!
+//! Each test spawns `tauri-driver` as its own child process (killed by the
+//! captured PID in `Drop`), connects a WebDriver session to it, and lets it
+//! launch the real app. The app inherits this process's environment, so the
+//! `e2e-seams` variables (src-tauri/src/e2e_seams.rs) set on the driver reach
+//! the app:
+//!
+//! - `SPM_E2E_DIALOG_ANSWERS`: a JSON file the native pickers consume, one
+//!   answer per picker call, re-read per call.
+//! - `SPM_E2E_CRASH_FILE`: a file naming a rename-engine fault point; the
+//!   process exits there and the file is consumed (one-shot).
+//!
+//! The suite needs a WebView2 `msedgedriver` (Windows) or `WebKitWebDriver`
+//! (Linux) on PATH, matching the installed WebView, and the app built with
+//! `-features e2e-seams` at `SPM_E2E_APP` (defaults to the workspace's
+//! `src-tauri/target/release` binary).
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use fantoccini::elements::Element;
+use fantoccini::{Client, ClientBuilder};
+
+/// Re-exported for the tests' locators.
+pub use fantoccini::Locator;
+use serde_json::{json, Value};
+
+pub mod fixtures;
+
+/// Environment variable of the dialog answers file (mirrors the Rust seam).
+pub const DIALOG_ANSWERS_VAR: &str = "SPM_E2E_DIALOG_ANSWERS";
+/// Environment variable of the crash directive file (mirrors the Rust seam).
+pub const CRASH_FILE_VAR: &str = "SPM_E2E_CRASH_FILE";
+/// Environment variable naming the app binary to launch.
+pub const APP_VAR: &str = "SPM_E2E_APP";
+/// Environment variable naming the tauri-driver binary.
+pub const DRIVER_VAR: &str = "SPM_E2E_TAURI_DRIVER";
+/// Where failure screenshots go (default: the OS temp dir).
+pub const LOGS_VAR: &str = "SPM_E2E_LOGS";
+
+const DRIVER_URL: &str = "http://127.0.0.1:4444";
+
+/// One app at a time: one WebDriver port, one per-user app config. Held
+/// across awaits; `#[tokio::test]`'s current-thread runtime allows that.
+static SERIAL: Mutex<()> = Mutex::new(());
+
+pub fn serial() -> MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The suite's error type: strings, so failures read clearly.
+pub type R = Result<(), String>;
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    format!("{e}")
+}
+
+fn locator_text(locator: Locator<'_>) -> String {
+    match locator {
+        Locator::XPath(x) => x.to_string(),
+        Locator::Css(x) => x.to_string(),
+        other => format!("{other:?}"),
+    }
+}
+
+// ---- the per-test working directory and the seam files ----
+
+pub struct TestEnv {
+    pub dir: PathBuf,
+    pub answers: PathBuf,
+    pub crash: PathBuf,
+}
+
+impl TestEnv {
+    /// A fresh working directory (the previous run with this name is
+    /// removed), plus the answers and crash files the seams read.
+    pub fn new(name: &str) -> TestEnv {
+        let dir = std::env::temp_dir().join(format!("spm-real-app-e2e-{name}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create the test's working directory");
+        let env = TestEnv {
+            answers: dir.join("dialog-answers.json"),
+            crash: dir.join("crash-point.txt"),
+            dir,
+        };
+        env.set_answers(&[]);
+        env
+    }
+
+    /// Queue what the next native pickers answer, in order. An element is
+    /// what `open` would have returned: a string, an array of strings
+    /// (multi-select), or null (cancel).
+    pub fn set_answers(&self, answers: &[Value]) {
+        let text = serde_json::to_string(answers).expect("serialize the dialog answers");
+        std::fs::write(&self.answers, text).expect("write the dialog answers file");
+    }
+
+    /// Make the app exit at rename-engine fault point `point` (the FaultPoint
+    /// Debug name, e.g. "AfterCommit"). One-shot: the seam consumes the file.
+    pub fn arm_crash(&self, point: &str) {
+        std::fs::write(&self.crash, point).expect("write the crash directive file");
+    }
+
+    /// The logs directory for failure screenshots.
+    pub fn logs(&self) -> PathBuf {
+        let dir = std::env::var(LOGS_VAR)
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir().join("spm-real-app-e2e-logs"));
+        std::fs::create_dir_all(&dir).expect("create the logs directory");
+        dir
+    }
+}
+
+/// The app's per-user config directory (tauri's app_config_dir for the
+/// identifier com.stickerpackmaker.desktop): `{RoamingAppData}` on Windows,
+/// `$XDG_CONFIG_HOME`/`~/.config` elsewhere.
+pub fn app_config_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        std::env::var("APPDATA")
+            .map(|d| PathBuf::from(d).join("com.stickerpackmaker.desktop"))
+            .expect("APPDATA is set")
+    }
+    #[cfg(not(windows))]
+    {
+        let base = std::env::var("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| {
+                std::env::var("HOME")
+                    .map(|h| PathBuf::from(h).join(".config"))
+                    .expect("HOME is set")
+            });
+        base.join("com.stickerpackmaker.desktop")
+    }
+}
+
+/// Remove the app's persisted config so the next launch is the real first
+/// run. The WebView profile (the theme's localStorage) is left alone: the
+/// theme test writes its own choice.
+pub fn clean_app_config() {
+    let _ = std::fs::remove_dir_all(app_config_dir());
+}
+
+// ---- one app launch: a tauri-driver child plus a WebDriver session ----
+
+/// A running app: the tauri-driver child (killed with its native driver and
+/// the app by the captured PID, in `Drop`) and the WebDriver client for its
+/// session.
+pub struct App {
+    driver: Child,
+    pub client: Client,
+    logs: PathBuf,
+}
+
+impl App {
+    /// Spawn tauri-driver with the seam variables pointing at `env`, wait for
+    /// it to accept a session, and wait for the app's first screen.
+    ///
+    /// `fresh` removes the app config first, so the app starts unconfigured.
+    pub async fn launch(env: &TestEnv, fresh: bool) -> Result<App, String> {
+        if fresh {
+            clean_app_config();
+        }
+        let driver_bin = std::env::var(DRIVER_VAR).unwrap_or_else(|_| "tauri-driver".to_string());
+        let driver_log = std::fs::File::create(env.dir.join("tauri-driver.log"))
+            .map_err(|e| format!("cannot create the driver log: {e}"))?;
+        let mut driver = Command::new(&driver_bin)
+            .arg("--port")
+            .arg("4444")
+            .env(DIALOG_ANSWERS_VAR, &env.answers)
+            .env(CRASH_FILE_VAR, &env.crash)
+            .stdin(Stdio::null())
+            .stdout(driver_log.try_clone().map_err(err)?)
+            .stderr(driver_log)
+            .spawn()
+            .map_err(|e| format!("cannot spawn {driver_bin}: {e} (is tauri-driver installed?)"))?;
+
+        let client = match Self::connect(&mut driver).await {
+            Ok(client) => client,
+            Err(e) => {
+                kill_tree(&mut driver);
+                return Err(format!("cannot open a WebDriver session: {e}"));
+            }
+        };
+        // The window takes a moment to load the bundled assets and boot.
+        let first = wait_for_any(
+            &client,
+            &[
+                (
+                    by_text("h1", "Welcome to Stickerpack Maker"),
+                    "the first-run screen",
+                ),
+                (by_text("button", "Settings"), "the app shell"),
+                (
+                    by_text("h1", "Stickerpack Maker could not start"),
+                    "the fatal screen",
+                ),
+            ],
+            60,
+        )
+        .await?;
+        if first == "the fatal screen" {
+            let _ = client.screenshot().await;
+            return Err("the app shows its fatal screen (get_app_state failed)".to_string());
+        }
+        let logs = env.logs();
+        Ok(App {
+            driver,
+            client,
+            logs,
+        })
+    }
+
+    /// Retry the session until the driver is up or `driver` exits.
+    async fn connect(driver: &mut Child) -> Result<Client, String> {
+        let app = app_binary();
+        let mut capabilities = serde_json::Map::new();
+        capabilities.insert(
+            "tauri:options".into(),
+            json!({ "application": app.to_string_lossy() }),
+        );
+        let deadline = Instant::now() + Duration::from_secs(120);
+        loop {
+            match ClientBuilder::native()
+                .capabilities(capabilities.clone())
+                .connect(DRIVER_URL)
+                .await
+            {
+                Ok(client) => return Ok(client),
+                Err(e) => {
+                    if let Some(status) = driver.try_wait().expect("the driver child is ours") {
+                        return Err(format!("tauri-driver exited with {status}: {e}"));
+                    }
+                    if Instant::now() > deadline {
+                        return Err(format!("timed out connecting to tauri-driver: {e}"));
+                    }
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+            }
+        }
+    }
+
+    /// A screenshot named `what`, for the workflow's failure artifacts.
+    pub async fn screenshot(&self, what: &str) {
+        if let Ok(png) = self.client.screenshot().await {
+            let path = self.logs.join(format!("{what}.png"));
+            if std::fs::write(&path, png).is_ok() {
+                eprintln!("SPM-110: screenshot at {}", path.display());
+            }
+        }
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        kill_tree(&mut self.driver);
+    }
+}
+
+/// The app binary under test: `SPM_E2E_APP`, else the workspace's release
+/// build of the default src-tauri target.
+pub fn app_binary() -> PathBuf {
+    if let Ok(path) = std::env::var(APP_VAR) {
+        return PathBuf::from(path);
+    }
+    let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../src-tauri/target/release/stickerpack-maker");
+    if cfg!(windows) {
+        path.set_extension("exe");
+    }
+    path
+}
+
+/// Kill the driver and everything it spawned (the native driver, the app) by
+/// the captured PID. Never a `pkill -f` pattern (repo rule).
+fn kill_tree(driver: &mut Child) {
+    #[cfg(windows)]
+    {
+        let pid = driver.id().to_string();
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid, "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = driver.kill();
+    }
+    let _ = driver.wait();
+}
+
+// ---- driving the webview ----
+
+/// An XPath string literal, whatever quotes the text needs.
+fn xpath_text(text: &str) -> String {
+    if !text.contains('\'') {
+        format!("'{text}'")
+    } else {
+        let parts: Vec<String> = text.split('\'').map(|p| format!("'{p}'")).collect();
+        format!("concat({}, \"'\")", parts.join(","))
+    }
+}
+
+/// An element with this exact visible text: `//tag[normalize-space()='text']`.
+pub fn by_text(tag: &str, text: &str) -> Locator<'static> {
+    Locator::XPath(Box::leak(
+        format!("//{tag}[normalize-space(.)={}]", xpath_text(text)).into_boxed_str(),
+    ))
+}
+
+/// An element whose visible text contains `needle`.
+pub fn by_contains_text(tag: &str, needle: &str) -> Locator<'static> {
+    Locator::XPath(Box::leak(
+        format!(
+            "//{tag}[contains(normalize-space(.), {})]",
+            xpath_text(needle)
+        )
+        .into_boxed_str(),
+    ))
+}
+
+/// Wait until `locator` matches, at most `secs` seconds.
+pub async fn wait_for(client: &Client, locator: Locator<'_>, secs: u64) -> Result<Element, String> {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    loop {
+        match client.find(locator).await {
+            Ok(element) => return Ok(element),
+            Err(_) if Instant::now() > deadline => {
+                return Err(format!("timed out waiting for {}", locator_text(locator)));
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(250)).await,
+        }
+    }
+}
+
+/// Wait until one of `candidates` matches; returns which, by name.
+pub async fn wait_for_any(
+    client: &Client,
+    candidates: &[(Locator<'_>, &'static str)],
+    secs: u64,
+) -> Result<&'static str, String> {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    loop {
+        for (locator, name) in candidates {
+            if client.find(*locator).await.is_ok() {
+                return Ok(name);
+            }
+        }
+        if Instant::now() > deadline {
+            let names: Vec<&str> = candidates.iter().map(|(_, n)| *n).collect();
+            return Err(format!("timed out waiting for one of {names:?}"));
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+/// The element's visible text, or "" (for message-line assertions).
+pub async fn text_of(client: &Client, locator: Locator<'_>) -> Result<String, String> {
+    let element = client.find(locator).await.map_err(err)?;
+    element.text().await.map_err(err)
+}
+
+/// Click the one element with this exact text; more than one match is a
+/// failure (a test names one control, never "whatever is visible").
+pub async fn click_unique(client: &Client, locator: Locator<'_>, secs: u64) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    let what = locator_text(locator);
+    loop {
+        match client.find_all(locator).await {
+            Ok(elements) if elements.len() == 1 => {
+                elements[0].click().await.map_err(err)?;
+                return Ok(());
+            }
+            Ok(elements) if !elements.is_empty() => {
+                return Err(format!(
+                    "expected one element, found {}: {what}",
+                    elements.len()
+                ));
+            }
+            _ => {
+                if Instant::now() > deadline {
+                    return Err(format!("timed out waiting to click {what}"));
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }
+    }
+}
+
+/// Wait until some element matching `locator` exists with text containing
+/// `needle` (message lines fill in asynchronously).
+pub async fn wait_text_contains(
+    client: &Client,
+    locator: Locator<'_>,
+    needle: &str,
+    secs: u64,
+) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    loop {
+        if let Ok(text) = text_of(client, locator).await {
+            if text.contains(needle) {
+                return Ok(());
+            }
+        }
+        if Instant::now() > deadline {
+            return Err(format!(
+                "timed out waiting for {needle} in {}",
+                locator_text(locator)
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+/// Click a tab of the app shell ("Editor", "Pack Manager", "Settings").
+pub async fn show_tab(app: &App, label: &str) -> R {
+    click_unique(&app.client, by_text("button", label), 30).await
+}
+
+// ---- the app's own state, read through the real IPC ----
+
+/// Invoke a Tauri command in the webview and return its JSON result.
+/// `args` is a JS object literal, e.g. `"{ label: 'main' }"` or `"{}"`.
+pub async fn invoke(client: &Client, command: &str, args: &str) -> Result<Value, String> {
+    let script = format!(
+        "const done = arguments[arguments.length - 1]; \
+         window.__TAURI_INTERNALS__.invoke('{command}', {args})\
+         .then((value) => done({{ ok: value }}), (problem) => done({{ err: String(problem) }}));"
+    );
+    let result = client.execute_async(&script, vec![]).await.map_err(err)?;
+    let object = result
+        .as_object()
+        .ok_or("the invoke result is not an object")?;
+    if let Some(ok) = object.get("ok") {
+        Ok(ok.clone())
+    } else {
+        Err(format!(
+            "invoke {command} failed: {}",
+            object.get("err").and_then(Value::as_str).unwrap_or("?")
+        ))
+    }
+}
+
+/// `get_app_state`, the same snapshot the webview boots from.
+pub async fn app_state(client: &Client) -> Result<Value, String> {
+    invoke(client, "get_app_state", "{}").await
+}
+
+/// The window theme Tauri reports for the main window: "light", "dark", or
+/// "null" (theme.ts, O-13).
+pub async fn window_theme(client: &Client) -> Result<String, String> {
+    let theme = invoke(client, "plugin:window|theme", "{ label: 'main' }").await?;
+    Ok(match theme {
+        Value::Null => "null".to_string(),
+        Value::String(s) => s,
+        other => format!("{other:?}"),
+    })
+}
+
+/// The resolved theme applied to the page (`data-theme` on <html>).
+pub async fn page_theme(client: &Client) -> Result<String, String> {
+    let theme = client
+        .execute("return document.documentElement.dataset.theme", vec![])
+        .await
+        .map_err(err)?;
+    theme
+        .as_str()
+        .map(String::from)
+        .ok_or_else(|| "no data-theme on <html>".into())
+}
+
+/// Run the first-run flow with one picker answer: create the Library and
+/// wait for the app shell (main.tsx boots onto it).
+pub async fn create_library(app: &App, path: &str) -> R {
+    wait_for(
+        &app.client,
+        by_text("h1", "Welcome to Stickerpack Maker"),
+        30,
+    )
+    .await?;
+    click_unique(&app.client, by_text("button", "Choose folder…"), 30).await?;
+    wait_text_contains(&app.client, Locator::Css("code.path"), path, 30).await?;
+    click_unique(&app.client, by_text("button", "Create Library"), 30).await?;
+    wait_for(&app.client, by_text("button", "Settings"), 60).await?;
+    Ok(())
+}
+
+/// Create a pack from the Pack Manager list: New pack…, Title, an explicit
+/// Short Name (the pack folder's name on disk), Create.
+pub async fn create_pack(app: &App, title: &str, short_name: &str) -> R {
+    click_unique(&app.client, by_text("button", "New pack…"), 30).await?;
+    let field = wait_for(&app.client, Locator::Css("input[aria-label='Title']"), 30).await?;
+    field.send_keys(title).await.map_err(err)?;
+    let short = wait_for(
+        &app.client,
+        Locator::Css("input[aria-label='Short Name']"),
+        30,
+    )
+    .await?;
+    short.send_keys(short_name).await.map_err(err)?;
+    click_unique(&app.client, by_text("button", "Create"), 30).await?;
+    // The dialog closes when the pack is in the list.
+    wait_for(&app.client, by_contains_text("li", title), 30).await?;
+    Ok(())
+}
+
+/// Open the pack titled `title` from the list.
+pub async fn open_pack(app: &App, title: &str) -> R {
+    click_unique(&app.client, by_contains_text("li", title), 30).await?;
+    wait_for(&app.client, by_text("button", "Add images…"), 30).await?;
+    Ok(())
+}
+
+/// The pack view's sticker count as the owner reads it ("2 stickers").
+pub async fn sticker_count(app: &App) -> Result<String, String> {
+    text_of(&app.client, Locator::Css(".pm-count-text")).await
+}
+
+/// Poll until `cond` over the path holds, at most `secs` seconds.
+pub async fn wait_disk(path: &PathBuf, secs: u64, cond: impl Fn(&PathBuf) -> bool) -> R {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    while !cond(path) {
+        if Instant::now() > deadline {
+            return Err(format!(
+                "timed out waiting for the disk state of {}",
+                path.display()
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Ok(())
+}
+
+/// Append a line to the test log (shown in CI output).
+pub fn note(text: &str) {
+    let mut out = std::io::stderr().lock();
+    let _ = writeln!(out, "SPM-110: {text}");
+}

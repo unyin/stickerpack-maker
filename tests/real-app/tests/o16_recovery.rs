@@ -1,0 +1,319 @@
+//! O-16 (CHECKLIST "Owner-only on the real platform"): restart and recovery.
+//! The app is killed in the middle of a sticker delete (the e2e-seams crash
+//! hook at the rename engine's AfterCommit point), relaunched, and the files
+//! on disk must match the committed order — the journal rolls forward on the
+//! pack's first open check (ADR-0004).
+//!
+//! The Windows part adds the held-open file: a sticker file locked by this
+//! test process (share mode 0) makes the roll-forward's rename REFUSED, so
+//! the pending plan stays; the pack cannot open while the file is held, and
+//! the next open after the handle drops completes it. On other platforms an
+//! open file does not block a rename, so the held-file leg cannot run there
+//! (see src-tauri/src/library/platform_tests.rs for the OS behaviour).
+
+use spm_real_app_e2e as h;
+use spm_real_app_e2e::fixtures::{names, sticker_names, sticker_png, tag_of};
+use std::path::{Path, PathBuf};
+
+const TITLE: &str = "Recovery Pack";
+/// The pack folder: its Short Name, the folder name on disk.
+const FOLDER: &str = "recovery";
+
+#[tokio::test]
+async fn o16_restart_after_a_kill_recovers_to_the_committed_order() {
+    let _one_at_a_time = h::serial();
+    let env = h::TestEnv::new("o16");
+    body(&env).await.unwrap();
+}
+
+async fn body(env: &h::TestEnv) -> h::R {
+    // Three source stickers, each distinct in bytes and size so the pack's
+    // files can be told apart after every renumbering.
+    let sources: Vec<PathBuf> = ["first", "second", "third"]
+        .iter()
+        .enumerate()
+        .map(|(i, tag)| {
+            let path = env.dir.join(format!("src-{tag}.png"));
+            std::fs::write(&path, sticker_png(tag, 40 * (i as u8 + 1)))
+                .expect("write the source sticker");
+            path
+        })
+        .collect();
+
+    let library = env.dir.join("library");
+    // First run, then the multi-picker answer for Add images… (one array).
+    env.set_answers(&[
+        serde_json::json!(library.to_string_lossy()),
+        serde_json::json!(sources
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()),
+    ]);
+    let app = h::App::launch(env, true).await?;
+    let outcome = first_session(&app, env, &library, &sources).await;
+    if outcome.is_err() {
+        app.screenshot("o16-first-session").await;
+    }
+    outcome?;
+    // The app died inside the delete; drop the driver tree before relaunching.
+    drop(app);
+
+    // Relaunch: the crash directive was consumed, so this launch stays up.
+    env.set_answers(&[]);
+    let app = h::App::launch(env, false).await?;
+    let outcome = relaunch_recovered(&app, env, &library, &sources).await;
+    if outcome.is_err() {
+        app.screenshot("o16-relaunch").await;
+    }
+    outcome?;
+    drop(app);
+
+    // ---- The held-open file (Windows: it refuses the rename) ----
+    #[cfg(windows)]
+    {
+        let held_path = library.join(FOLDER).join("002.png");
+        let outcome = held_file_session(env, &library, &sources, &held_path).await;
+        outcome?;
+    }
+    #[cfg(not(windows))]
+    h::note("held-file leg skipped: POSIX does not refuse renames of open files");
+
+    Ok(())
+}
+
+/// Session one: create the Library and the pack, add three stickers, then
+/// delete sticker #1 with the crash hook armed. The app exits right after
+/// the journal commits, before any file moves.
+async fn first_session(
+    app: &h::App,
+    env: &h::TestEnv,
+    library: &Path,
+    _sources: &[PathBuf],
+) -> h::R {
+    h::create_library(app, &library.to_string_lossy()).await?;
+    h::show_tab(app, "Pack Manager").await?;
+    h::create_pack(app, TITLE, FOLDER).await?;
+    h::open_pack(app, TITLE).await?;
+
+    // Add images… answers with the array of three sources (natural filename
+    // order: src-first, src-second, src-third, import-order.ts).
+    h::click_unique(&app.client, h::by_text("button", "Add images…"), 30).await?;
+    h::wait_for(&app.client, h::by_text("button", "Refresh"), 30).await?;
+    h::wait_text_contains(
+        &app.client,
+        h::Locator::Css(".pm-count-text"),
+        "3 stickers",
+        60,
+    )
+    .await?;
+    let pack_dir = library.join(FOLDER);
+    assert_eq!(
+        sticker_names(&pack_dir),
+        ["001.png", "002.png", "003.png"],
+        "the pack after import"
+    );
+    assert_eq!(
+        tag_of(&std::fs::read(pack_dir.join("001.png")).unwrap()),
+        "first"
+    );
+    assert_eq!(
+        tag_of(&std::fs::read(pack_dir.join("002.png")).unwrap()),
+        "second"
+    );
+    assert_eq!(
+        tag_of(&std::fs::read(pack_dir.join("003.png")).unwrap()),
+        "third"
+    );
+
+    // Kill in the middle of the delete: the commit lands, the moves do not.
+    env.arm_crash("AfterCommit");
+    select_and_delete(app, 1).await?;
+    // The crash hook consumed the directive; the app is dead. Wait for the
+    // consumption, then the files must still be in their pre-move places.
+    h::wait_disk(&env.crash, 30, |file| !file.exists()).await?;
+    assert_eq!(
+        sticker_names(&pack_dir),
+        ["001.png", "002.png", "003.png"],
+        "no file moved before the kill (the journal alone is committed)"
+    );
+    Ok(())
+}
+
+/// Click sticker tile #position, then Delete in the panel, then the
+/// confirmation's Delete sticker button.
+async fn select_and_delete(app: &h::App, position: u32) -> h::R {
+    h::click_unique(
+        &app.client,
+        h::Locator::XPath(&format!("//li[@aria-label='Sticker {position}']")),
+        30,
+    )
+    .await?;
+    h::click_unique(&app.client, h::by_text("button", "Delete"), 30).await?;
+    h::click_unique(&app.client, h::by_text("button", "Delete sticker"), 30).await?;
+    Ok(())
+}
+
+/// The relaunch: the pack's first open check (the Pack list's, then the
+/// pack's) rolls the journal forward, and the disk ends at the committed
+/// order: the survivors keep their files, renumbered into place.
+async fn relaunch_recovered(
+    app: &h::App,
+    env: &h::TestEnv,
+    library: &Path,
+    sources: &[PathBuf],
+) -> h::R {
+    h::show_tab(app, "Pack Manager").await?;
+    // The list show already ran the pack's open check (list_pack_facts, the
+    // same build_view recovery as the pack open); the pack row is there.
+    h::wait_for(&app.client, h::by_contains_text("li", TITLE), 60).await?;
+    h::open_pack(app, TITLE).await?;
+    h::wait_text_contains(
+        &app.client,
+        h::Locator::Css(".pm-count-text"),
+        "2 stickers",
+        60,
+    )
+    .await?;
+
+    let pack_dir = library.join(FOLDER);
+    // Committed order: sticker #1 deleted, #2 and #3 moved up.
+    assert_eq!(
+        sticker_names(&pack_dir),
+        ["001.png", "002.png"],
+        "recovery placed the committed order"
+    );
+    assert_eq!(
+        tag_of(&std::fs::read(pack_dir.join("001.png")).unwrap()),
+        "second",
+        "old #2 at 001"
+    );
+    assert_eq!(
+        tag_of(&std::fs::read(pack_dir.join("002.png")).unwrap()),
+        "third",
+        "old #3 at 002"
+    );
+    // The journal is gone with its temps: nothing pending remains.
+    assert!(
+        names(&pack_dir).iter().all(|n| !n.starts_with(".spm-tmp-")),
+        "no leftover temps after recovery"
+    );
+    let _ = (sources, env);
+    Ok(())
+}
+
+/// Windows only: a second kill, then a file held open so the roll-forward's
+/// rename is refused and the plan stays pending; releasing completes it.
+#[cfg(windows)]
+async fn held_file_session(
+    env: &h::TestEnv,
+    library: &Path,
+    sources: &[PathBuf],
+    held: &Path,
+) -> h::R {
+    use std::fs::{File, OpenOptions};
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // Delete sticker #1 (the file at 001.png) with the crash armed: the
+    // committed plan is delete 001.png, rename 002.png -> 001.png.
+    env.set_answers(&[]);
+    let app = h::App::launch(env, false).await?;
+    let outcome = async {
+        h::show_tab(&app, "Pack Manager").await?;
+        h::open_pack(&app, TITLE).await?;
+        env.arm_crash("AfterCommit");
+        select_and_delete(&app, 1).await?;
+        Ok(())
+    }
+    .await;
+    if outcome.is_err() {
+        app.screenshot("o16-held-crash").await;
+    }
+    outcome?;
+    h::wait_disk(&env.crash, 30, |file| !file.exists()).await?;
+    drop(app);
+
+    // Hold the file the pending plan must move: nobody can rename or delete
+    // it until the handle drops (share_mode(0), platform_tests.rs).
+    let lock = OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(held)
+        .expect("open the sticker to hold it");
+
+    // Relaunch: the recovery starts (001.png vacated into its temp) and the
+    // held file's rename is REFUSED, so the plan stays pending.
+    let app = h::App::launch(env, false).await?;
+    let pack_dir = library.join(FOLDER);
+    let outcome = async {
+        h::show_tab(&app, "Pack Manager").await?;
+        // The list runs the pack's open check; it fails on the held file.
+        h::wait_for(&app.client, h::by_contains_text("li", TITLE), 60).await?;
+        // Vacate moved 001.png to its deterministic temp; the held 002.png stayed.
+        let pending = names(&pack_dir);
+        h::note(&format!("held-open mid-recovery disk state: {pending:?}"));
+        assert!(
+            pending.iter().any(|n| n.starts_with(".spm-tmp-")),
+            "the refused rename left the plan pending"
+        );
+        assert!(
+            pending.contains(&"002.png".to_string()),
+            "the held file is still under its name"
+        );
+
+        // Opening the pack reports the failure and stays on the list.
+        h::click_unique(&app.client, h::by_contains_text("li", TITLE), 30).await?;
+        h::wait_text_contains(
+            &app.client,
+            h::Locator::XPath("//p[@role='alert']"),
+            "Cannot open the pack",
+            30,
+        )
+        .await?;
+        Ok(())
+    }
+    .await;
+    if outcome.is_err() {
+        app.screenshot("o16-held-open").await;
+    }
+    outcome?;
+    drop(app);
+
+    // Release the handle: the next open settles the pending plan.
+    drop(lock);
+    let app = h::App::launch(env, false).await?;
+    let outcome = async {
+        h::show_tab(&app, "Pack Manager").await?;
+        h::open_pack(&app, TITLE).await?;
+        h::wait_text_contains(
+            &app.client,
+            h::Locator::Css(".pm-count-text"),
+            "1 sticker",
+            60,
+        )
+        .await?;
+        assert_eq!(
+            sticker_names(&pack_dir),
+            ["001.png"],
+            "the plan completed to the committed order"
+        );
+        assert_eq!(
+            tag_of(&std::fs::read(pack_dir.join("001.png")).unwrap()),
+            "third",
+            "old #3 at 001"
+        );
+        let all = names(&pack_dir);
+        assert!(
+            all.iter().all(|n| !n.starts_with(".spm-tmp-")),
+            "no leftover temps after the settle"
+        );
+        Ok(())
+    }
+    .await;
+    if outcome.is_err() {
+        app.screenshot("o16-settled").await;
+    }
+    outcome?;
+    drop(app);
+    let _ = sources;
+    Ok(())
+}

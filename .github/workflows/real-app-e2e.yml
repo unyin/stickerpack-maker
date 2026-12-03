@@ -1,0 +1,135 @@
+name: Real-app e2e
+
+# Drives the REAL Tauri app on windows-latest through WebDriver: tauri-driver
+# (pinned) proxies to msedgedriver, which launches the release build with the
+# `e2e-seams` feature (tests/real-app, SPM-110, W5). The CHECKLIST lines it
+# automates are O-14, O-16, O-05 and O-13 (tests/e2e/CHECKLIST.md,
+# "Owner-only on the real platform"); what each test asserts is in its file
+# header and the W5 report.
+#
+# The suite is Windows-only here: the CHECKLIST lines name WebView2/Windows
+# facts, and the msedgedriver version must be derived from the runner's own
+# installed WebView2 runtime, at run time, on every run (it moves with the
+# runner image). A cheap ubuntu job keeps the suite compiling on Linux; it
+# cannot run there in this workflow because the runner's WebKitWebDriver is
+# not pinned and has not been proven against the suite.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: real-app-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Real app (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            tests/real-app -> target
+
+      - name: Install the frontend dependencies
+        run: bun install --frozen-lockfile
+
+      # The frontend is embedded into the app binary at compile time.
+      - name: Type-check and build the frontend
+        run: bun run build
+
+      # tauri-driver hands the app to msedgedriver; their versions must match
+      # the runner's INSTALLED WebView2 runtime, so the version is derived at
+      # runtime (the folder's version is the Evergreen runtime's).
+      - name: Install the msedgedriver matching the installed WebView2
+        shell: pwsh
+        run: |
+          $runtime = "C:\Program Files (x86)\Microsoft\EdgeWebView\Application"
+          $version = (Get-ChildItem $runtime -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
+          if (-not $version) { throw "no WebView2 runtime found under $runtime" }
+          Write-Host "installed WebView2 runtime: $version"
+          $zip = "$env:TEMP\edgedriver_win64.zip"
+          $url = "https://msedgedriver.azureedge.net/$version/edgedriver_win64.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath "C:\edgedriver" -Force
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\edgedriver"
+          & "C:\edgedriver\msedgedriver.exe" --version
+
+      - name: Install tauri-driver (pinned)
+        run: cargo install tauri-driver --version 2.2.0 --locked
+
+      # The seam feature must be OFF in every normal and release build: prove
+      # the plain release binary contains none of its marker strings.
+      - name: Build the release app without the seams and prove they are absent
+        working-directory: src-tauri
+        shell: pwsh
+        run: |
+          cargo build --release
+          $binary = "target\release\stickerpack-maker.exe"
+          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($binary))
+          foreach ($marker in @("e2e_seam_enabled", "SPM_E2E_DIALOG_ANSWERS", "SPM_E2E_CRASH_FILE")) {
+            if ($text.Contains($marker)) { throw "the release build contains the seam marker $marker" }
+          }
+          Write-Host "the plain release binary contains none of the seam markers"
+
+      - name: Build the release app with the seams
+        working-directory: src-tauri
+        run: cargo build --release --features e2e-seams
+
+      - name: Run the real-app suite
+        working-directory: tests/real-app
+        shell: pwsh
+        env:
+          SPM_E2E_LOGS: ${{ github.workspace }}\real-app-logs
+        run: cargo test -- --nocapture --test-threads=1
+
+      # What the suite leaves behind on failure: the per-test screenshots and
+      # the per-test working dirs (tauri-driver's log, the seam files).
+      - name: Upload the logs and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-app-e2e-logs
+          path: |
+            real-app-logs
+            ${{ runner.temp }}\spm-real-app-e2e-*
+
+  linux-compile:
+    name: Real-app suite compiles (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tests/real-app -> target
+
+      # Compiling the suite needs no webview libraries; running it would need
+      # a matching WebKitWebDriver, which this job deliberately does not try.
+      - name: Build the suite without running it
+        working-directory: tests/real-app
+        run: cargo test --no-run
