@@ -7,7 +7,37 @@ fn main() {
     // embeds the window icon, but neither watches the icon files: without
     // this, an icon-only change keeps the old icon until a clean build.
     println!("cargo:rerun-if-changed=icons");
-    tauri_build::build()
+    let target = env::var("TARGET").unwrap_or_default();
+    let msvc = target.contains("windows") && target.contains("msvc");
+    let attributes = tauri_build::Attributes::new();
+    // On Windows MSVC the app manifest moves from tauri-build's resource
+    // compiler to linker arguments (embed_manifest below): the resource
+    // compiler reaches only bin targets, so the lib's test executable ran
+    // without one and died on load (STATUS_ENTRYPOINT_NOT_FOUND, the dialog
+    // plugin's Common Controls v6 entry points). Off Windows, or off MSVC,
+    // tauri-build's own embedding is untouched.
+    let attributes = if msvc {
+        embed_manifest();
+        attributes.windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest())
+    } else {
+        attributes
+    };
+    tauri_build::try_build(attributes)
+        .unwrap_or_else(|error| panic!("tauri_build::try_build failed: {error:#}"))
+}
+
+/// Give EVERY executable this crate links — the app binary, the lib's test
+/// binary, benches — the app manifest, by passing it to the MSVC linker
+/// instead of tauri-build's resource compiler (the documented Tauri approach
+/// for manifests that must also reach test targets). The file mirrors
+/// tauri-build's own default manifest exactly: the Common Controls v6
+/// dependency the dialog plugin needs.
+fn embed_manifest() {
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
+        .join("windows-app-manifest.xml");
+    println!("cargo:rerun-if-changed={}", manifest.display());
+    println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+    println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
 }
 
 /// Every sticker, thumbnail, import and text limit (SPEC §6-7) has ONE definition,
