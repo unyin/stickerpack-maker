@@ -282,16 +282,26 @@ e2e("[S-07] the Upload list over a 121-sticker Draft, in both themes: both note 
     await pm.showList();
     await pm.openByRowClick("Big");
     await pm.openUploadList();
-    expect((await pm.page.locator(".ul-dialog .ul-note").allInnerTexts()).map((t) => t.trim())).toEqual([
-      "This pack is a Draft: press Go Live once @Stickers' /publish succeeds.",
-      "This pack has 121 stickers; Telegram allows at most 120. Remove 1 before uploading.",
-    ]);
     /**
      * Every measurement re-captures the dialog's box, so the 1100 leg is
      * measured against the dialog as it is THEN, not the one from 1280.
      */
     const measure = async () => {
       const dialogBox = await box(pm.page.locator(".ul-dialog [data-slot=dialog-content], .ul-dialog").last());
+      // The two note lines, asserted at whatever width this leg runs at —
+      // their exact text, and that they are really shown there (innerText
+      // falls back to textContent on a display:none node, so a line folded
+      // away by a narrow-width rule would otherwise still read as present).
+      const notes = pm.page.locator(".ul-dialog .ul-note");
+      expect(await notes.count(), "the dialog shows its two note lines").toBe(2);
+      expect((await notes.allInnerTexts()).map((t) => t.trim())).toEqual([
+        "This pack is a Draft: press Go Live once @Stickers' /publish succeeds.",
+        "This pack has 121 stickers; Telegram allows at most 120. Remove 1 before uploading.",
+      ]);
+      expect(
+        await notes.evaluateAll((ns) => ns.every((n) => n.getBoundingClientRect().height > 0 && n.getBoundingClientRect().width > 0)),
+        `${theme} at ${dialogBox.width}px: both note lines are shown, not folded away`,
+      ).toBe(true);
       // The columns line up across EVERY sticker row: #N, preview, Open in
       // explorer, copy, the emoji box (the thumbnail row has no #N and no
       // copy button, so it is measured by its own note below).
@@ -311,17 +321,35 @@ e2e("[S-07] the Upload list over a 121-sticker Draft, in both themes: both note 
         const xs = rowsData.map((r) => r[key]);
         expect(Math.max(...xs) - Math.min(...xs), `${theme} at ${dialogBox.width}px: the ${key} column is aligned`).toBeLessThanOrEqual(1);
       }
-      // The copy button is never clipped by the dialog's edge, on every row.
-      // Rows scroll inside the list, so this is the horizontal containment
-      // that clipping would break; a row scrolled out of view is brought
-      // back by the list's own scrollbar, and its box is measured where it
-      // lays out.
-      const copyButtons = await pm.page.locator(".ul-copy-cell button").all();
-      expect(copyButtons.length).toBe(121);
-      for (const [i, b] of copyButtons.entries()) {
-        const btn = await box(b);
-        expect(btn.x >= dialogBox.x - 1 && btn.x + btn.width <= dialogBox.x + dialogBox.width + 1, `copy button #${i} not clipped by the dialog's edge`).toBe(true);
-      }
+      // The copy button fully visible on EVERY row: each button is scrolled
+      // into view inside the list (rows scroll, so a row off-screen now would
+      // otherwise never be measured) and then checked against every ancestor
+      // that could cut it — its own cell, the list, the dialog — and the
+      // window. Nothing may clip any part of it.
+      const vis = await pm.page.evaluate(() => {
+        const cutBy = (el: HTMLElement): boolean => {
+          const r = el.getBoundingClientRect();
+          let node: HTMLElement | null = el.parentElement;
+          while (node) {
+            const cs = getComputedStyle(node);
+            if (/(auto|scroll|hidden|clip)/.test(`${cs.overflow} ${cs.overflowX} ${cs.overflowY}`)) {
+              const c = node.getBoundingClientRect();
+              if (r.left < c.left - 0.5 || r.right > c.right + 0.5 || r.top < c.top - 0.5 || r.bottom > c.bottom + 0.5) return true;
+            }
+            node = node.parentElement;
+          }
+          return r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5;
+        };
+        const buttons = Array.from(document.querySelectorAll<HTMLElement>(".ul-copy-cell button"));
+        const cut: number[] = [];
+        buttons.forEach((b, i) => {
+          b.scrollIntoView({ block: "nearest", inline: "nearest" });
+          if (cutBy(b)) cut.push(i);
+        });
+        return { total: buttons.length, cut };
+      });
+      expect(vis.total, "every sticker row carries a copy button").toBe(121);
+      expect(vis.cut, `${theme} at ${dialogBox.width}px: every copy button fully visible, its row scrolled into view`).toEqual([]);
       // No row's emoji box wraps or spills its fixed rows.
       const wrapped = await pm.page.$$eval(".ul-list > li textarea", (boxes) =>
         boxes.map((n) => ({ text: (n as HTMLTextAreaElement).value, fits: n.scrollHeight <= n.clientHeight + 1 })),
