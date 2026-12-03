@@ -14,6 +14,7 @@ automated and the `O-NN` line names its test.
 
 Every e2e test's name starts with its checklist id, so a failure names the item it covers. The one exception is a regression test outside the checklist, which starts with its Trekker task id (`[SPM-NN]`) instead; those are listed under **Regression tests** below. The suite is
 `bun run e2e`; one file is `bun test --preload ./tests/e2e/harness/preload.ts ./tests/e2e/<file>`.
+`tests/checklist-ids.test.ts` keeps this table honest: every id a test runs must appear in this file, every id claimed as automated must have a test (the two manual sections are the only exemptions), and every id-bearing file must be listed in the table.
 
 | Prefix | Area | File | Ids |
 | --- | --- | --- | --- |
@@ -24,7 +25,7 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 | `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
 | `S-NN` | The Sheet-reviewed items' measurable halves (WCAG contrast, bounds, columns, copy) | `sheet-review.e2e.ts` | `S-01`–`S-11` |
 | `O-NN` | The Owner-only items' automatable halves (the recorded commands' arguments, the app's wiring, the DOM state that follows) | `owner-only.e2e.ts` | `O-01`, `O-05`, `O-06`, `O-08`–`O-13`, `O-15`, `O-17` |
-| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts`, `pack-view.e2e.ts` | `SPM-94`, `SPM-98`, `SPM-102`, `SPM-103`, `SPM-108` |
+| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts` + `tests/window-config.test.ts`, `pack-view.e2e.ts` | `SPM-94`, `SPM-98`, `SPM-102`, `SPM-103`, `SPM-108` |
 
 The three buckets are: **Automated** (a running test asserts it), **Sheet-reviewed** (the screenshot
 sheet shows it and a running test measures its numbers), and **Owner-only on the real platform** (the
