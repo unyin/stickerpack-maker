@@ -121,16 +121,16 @@ the Windows system menu.
 
 ### Upload list (`UL-…`)
 
-- [UL-01] Upload… opens the list in pack order and keeps every sticker in order; Close and Esc close it, and the focus returns to the button that opened it.
+- [UL-01] Upload… opens the list in pack order, each row with its own sticker's Emoji String; Close and Esc close it, and each time the focus returns to the button that opened it.
 - [UL-02] The lines above the list: the Draft note on a Draft pack, the over-120 warning, both at once, and no Draft note on a Live pack.
-- [UL-03] A sticker's row: #N, its preview, the icon-only Open in explorer (named "Open #N in explorer", the contract tooltip, and it reveals that file), the copy button (named for its row) and the Emoji String box.
-- [UL-04] A Missing sticker's row: the Missing art, Open in explorer disabled with the Missing reason, no row flag, and copy and the emoji box still working.
+- [UL-03] A sticker's row: #N, its preview, the icon-only Open in explorer (named "Open #N in explorer", the contract tooltip, and it reveals that row's sticker, by id), the copy button (named for its row) and the Emoji String box holding that row's string.
+- [UL-04] A Missing sticker's row: the Missing art, Open in explorer disabled with the Missing reason, no row flag, and copy (that row's string) and the emoji box (saving to that row's sticker only) still working.
 - [UL-05] The thumbnail entry: last, unnumbered, no copy button, the "Thumbnail — no emoji" note; Missing shows the thumbnail's own reason; no thumbnail means no entry.
-- [UL-06] The focus starts on the first enabled Open in explorer (Close when none is enabled); opening the list ends Reorder first.
+- [UL-06] The focus starts on the first enabled Open in explorer (the second row's when the first is Missing; Close when none is enabled); opening the list ends Reorder first.
 - [UL-07] Ready to go live: the green Upload… button and its "Ready to go live" tooltip, recomputed as the Emoji Strings are edited inside the list.
 - [UL-08] Ready is recomputed on Refresh, on an added sticker (no emoji yet), on delete, on Go Live (never green) and on Revert to Draft.
-- [UL-09] Not ready: no stickers disables the button with its reason; a Missing sticker or a Missing thumbnail takes the tone away while the list stays available.
-- [UL-10] The row's copy button copies that row's emoji and flashes (green, the check icon, the live region's "Copied", then back).
+- [UL-09] Not ready: no stickers disables the button with its reason; a Missing sticker or a Missing thumbnail takes the tone away while the list still opens (the thumbnail entry marked Missing).
+- [UL-10] The row's copy button copies that row's emoji and flashes (green, the check icon in place of the copy icon, the live region's "Copied", other rows unchanged, then back to the copy icon).
 - [UL-11] The row's Emoji String box saves through the same command: non-emoji stripped, an empty string stored (warn only), Enter commits, and the pack view's tiles, panel and count follow.
 
 ### Settings (`ST-…`)

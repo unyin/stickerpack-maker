@@ -27,6 +27,23 @@ async function openCats(e: Ed): Promise<Pm> {
   return pm;
 }
 
+/** "Cats" with a different Emoji String per sticker (🍎, 🍌, 🍒), so a wrong-row bug shows; opened. Returns the ids. */
+async function openFruit(e: Ed): Promise<{ pm: Pm; ids: number[] }> {
+  const pm = new Pm(e);
+  const ids = await pm.run((b) => {
+    const list = b.stickerIds(b.packs[0].id);
+    ["🍎", "🍌", "🍒"].forEach((emoji, i) => b.setEmoji(list[i], emoji));
+    return list;
+  }, null);
+  await pm.showList();
+  await pm.openByRowClick("Cats");
+  return { pm, ids };
+}
+
+/** The stored Emoji Strings of these stickers. */
+const stored = (pm: Pm, ids: number[]) =>
+  pm.run((b, list: number[]) => list.map((id) => b.stickers.find((s: any) => s.id === id).emojiString), ids);
+
 const callsOf = async (pm: Pm, cmd: string) => (await pm.calls()).filter((c) => c === cmd);
 
 /** The Upload list's row by index (0-based). */
@@ -40,14 +57,18 @@ async function notes(pm: Pm): Promise<string[]> {
 const isGreen = async (pm: Pm) => ((await pm.uploadButton.getAttribute("class")) ?? "").includes("tone-success");
 
 e2e("[UL-01] Upload… opens the list, keeps every sticker in order, and Close or Esc closes it", async (e) => {
-  const pm = await openCats(e);
+  const { pm } = await openFruit(e);
   // Enabled and ready (a clean Draft): the tooltip says why, and the button is not yet pressed.
   expect(await pm.uploadButton.isEnabled()).toBe(true);
   expect(await pm.title(pm.uploadButton)).toBe(READY_TITLE);
   await pm.openUploadList();
   expect(await pm.dialogTitle()).toBe("Upload list");
   // One row per sticker, in pack order.
-  expect((await pm.uploadRows()).map((r) => r.position)).toEqual(["#1", "#2", "#3"]);
+  expect((await pm.uploadRows()).map((r) => [r.position, r.emoji])).toEqual([
+    ["#1", "🍎"],
+    ["#2", "🍌"],
+    ["#3", "🍒"],
+  ]);
   // The list is the dialog's scrolling body, one item per entry.
   expect(await pm.page.locator(".ul-dialog ol.ul-list").getAttribute("aria-label")).toBe("Stickers in pack order");
 
@@ -60,6 +81,7 @@ e2e("[UL-01] Upload… opens the list, keeps every sticker in order, and Close o
   await pm.openUploadList();
   await pm.esc();
   expect(await pm.page.locator(".ul-dialog").count()).toBe(0);
+  expect(await pm.focusedLabel()).toBe("Upload…");
   expect(await callsOf(pm, "set_emoji_string")).toHaveLength(0);
 });
 
@@ -92,10 +114,10 @@ e2e("[UL-02] the lines above the list: the Draft note, the over-120 warning, and
 });
 
 e2e("[UL-03] a sticker's row: #N, preview, Open in explorer, copy and the Emoji String box", async (e) => {
-  const pm = await openCats(e);
+  const { pm, ids } = await openFruit(e);
   await pm.openUploadList();
   const rows = await pm.uploadRows();
-  expect(rows.map((r) => r.emoji)).toEqual(["😀", "😀", "😀"]);
+  expect(rows.map((r) => r.emoji)).toEqual(["🍎", "🍌", "🍒"]);
   expect(rows.map((r) => r.openLabel)).toEqual(["Open #1 in explorer", "Open #2 in explorer", "Open #3 in explorer"]);
   expect(rows.every((r) => !r.openDisabled && !r.missing)).toBe(true);
 
@@ -113,17 +135,17 @@ e2e("[UL-03] a sticker's row: #N, preview, Open in explorer, copy and the Emoji 
   // The emoji box is the row's last column, and it holds the stored string.
   const box = first.locator("textarea");
   expect(await box.getAttribute("aria-label")).toBe("Emoji String for #1");
-  expect(await box.inputValue()).toBe("😀");
+  expect(await box.inputValue()).toBe("🍎");
 
-  // Open in explorer reveals this sticker's file (the fake records the command).
-  await open.click();
+  // Open in explorer reveals that row's sticker: the command carries its id (the second row's here).
+  await rowAt(pm, 1).locator(".ul-open").click();
   await pm.settle(300);
-  expect(await callsOf(pm, "reveal_sticker")).toHaveLength(1);
+  const revealed = await pm.run((b) => b.calls.filter((c: any) => c.cmd === "reveal_sticker").map((c: any) => c.info.stickerId), null);
+  expect(revealed).toEqual([ids[1]]);
 });
 
 e2e("[UL-04] a Missing sticker's row: the Missing art, a disabled Open in explorer, copy and the emoji box still working", async (e) => {
-  const pm = await openCats(e);
-  const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+  const { pm, ids } = await openFruit(e);
   await pm.run((b, id: number) => b.dropStickerFile(id), ids[1]);
   await pm.refreshButton.click(); // an open check re-reads the row
   await pm.settle(400);
@@ -143,13 +165,14 @@ e2e("[UL-04] a Missing sticker's row: the Missing art, a disabled Open in explor
   // The copy button still copies that row's emoji.
   await missingRow.locator(".ul-copy-cell button").click();
   await pm.settle(300);
-  expect(await pm.page.evaluate(() => navigator.clipboard.readText())).toBe("😀");
-  // And the emoji box still saves through the command.
+  expect(await pm.page.evaluate(() => navigator.clipboard.readText())).toBe("🍌");
+  // And the emoji box still saves through the command, to that row's sticker only.
   await missingRow.locator("textarea").fill("🎉");
   await missingRow.locator("textarea").press("Enter");
   await pm.settle(400);
   expect(await callsOf(pm, "set_emoji_string")).toHaveLength(1);
   expect(await missingRow.locator("textarea").inputValue()).toBe("🎉");
+  expect(await stored(pm, ids)).toEqual(["🍎", "🎉", "🍒"]);
 });
 
 e2e("[UL-05] the thumbnail entry: last, unnumbered, no copy button; Missing shows its reason; absent means no entry", async (e) => {
@@ -209,8 +232,16 @@ e2e("[UL-06] the focus starts on the first enabled Open in explorer (Close when 
   await pm.settle(200);
   expect((await pm.tiles())[0].selected).toBe(true);
 
+  // The first sticker Missing: its button is disabled, so the focus skips to the next row's.
+  await pm.run((b, sid: number) => b.dropStickerFile(sid), ids[0]);
+  await pm.refreshButton.click();
+  await pm.settle(500);
+  await pm.openUploadList();
+  expect(await pm.focusedLabel()).toBe("Open #2 in explorer");
+  await pm.clickDialog("Close");
+
   // Every sticker Missing: no Open in explorer button is enabled, so Close takes the focus.
-  for (const id of ids) await pm.run((b, sid: number) => b.dropStickerFile(sid), id);
+  for (const id of ids.slice(1)) await pm.run((b, sid: number) => b.dropStickerFile(sid), id);
   await pm.refreshButton.click();
   await pm.settle(500);
   await pm.openUploadList();
@@ -351,6 +382,13 @@ e2e("[UL-09] not ready: no stickers disables the button with its reason, and a M
   await pm.settle(400);
   expect(await isGreen(pm)).toBe(false);
   expect(await pm.title(pm.uploadButton)).toBe(UPLOAD_TITLE);
+  // Still a warning, not a block: the list opens, the thumbnail entry marked Missing.
+  expect(await pm.uploadButton.isEnabled()).toBe(true);
+  await pm.openUploadList();
+  const rows = await pm.uploadRows();
+  expect(rows).toHaveLength(4);
+  expect(rows[3].missing).toBe(true);
+  expect(rows[3].openDisabled).toBe(true);
 });
 
 e2e("[UL-10] the copy button copies that row's Emoji String and flashes the result", async (e) => {
@@ -367,9 +405,15 @@ e2e("[UL-10] the copy button copies that row's Emoji String and flashes the resu
   expect(await pm.page.evaluate(() => navigator.clipboard.readText())).toBe("🚀🚀");
   // The flash: a green button, the check icon, the polite live region's text.
   expect(await copy.getAttribute("class")).toContain("tone-success");
+  expect(await copy.locator("svg.icon-check").count()).toBe(1);
+  expect(await copy.locator("svg.icon-copy").count()).toBe(0);
   expect(await rowAt(pm, 1).locator("[role=status]").innerText()).toBe("Copied");
+  // Only that row flashes.
+  expect(await rowAt(pm, 0).locator(".ul-copy-cell button svg.icon-copy").count()).toBe(1);
   await pm.settle(1400);
   expect(await copy.getAttribute("class")).not.toContain("tone-success");
+  expect(await copy.locator("svg.icon-copy").count()).toBe(1);
+  expect(await copy.locator("svg.icon-check").count()).toBe(0);
   expect(await rowAt(pm, 1).locator("[role=status]").innerText()).toBe("");
 });
 
