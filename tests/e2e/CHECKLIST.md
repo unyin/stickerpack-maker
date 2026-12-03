@@ -174,6 +174,23 @@ the Windows system menu.
 - [SPM-102] Editor, busy: disabled Save and the Long/Short side select receive the pointer at their centre and carry a title.
 - [SPM-102] Pack Manager: a disabled Upload… (empty pack) and a Missing sticker's Open in explorer receive the pointer at their centre and carry a title.
 
+### Native core and command contract (unit tests)
+
+- `library/files.rs`: when a final name is occupied during recovery, the outside file and pending sticker temp survive; recovery completes after the conflict is removed.
+- `library/files.rs`: an empty copy succeeds; verification rejects changed bytes of the same length on the next copy, removes the corrupt copy, and leaves the source intact.
+- `library/files.rs`: removing names skips absent ones, reports the first removal error, and still removes a later staged file.
+- `library/files.rs` (SPM-100): interrupting recovery after a partial or complete placement still reaches the committed sticker order and file bytes on the next recovery.
+- `library/packs.rs` (O-16 core case): opening an externally renamed pack recreates the expected folder empty, reports the stickers Missing, and leaves the files in the moved folder intact.
+- `editor/encode.rs`: WEBP at the exact byte cap stays lossless and decodes to the original pixels.
+- `commands.rs`: create writes the Library database and saves the path in app config; a nonempty folder is refused without disturbing its contents or selection. Re-point refuses a directory without a valid Library, persists the intact Library's path without changing its emoji style, and loads the new sticker's file facts despite matching ids in the old Library.
+- `save_commands.rs`: after an Editor sticker or same-format thumbnail replacement, a plain Pack Manager view load shows the new file facts from disk.
+- `commands.rs` (O-14 command case): the default path joins the operating system's resolved Documents folder and `Stickerpack Library`; the Linux case redirects Documents through XDG.
+- `library/desync.rs`: a plain view load keeps the last explicit thumbnail check across external creation and deletion. A directory named `001.png` counts as a Missing sticker, with no file facts.
+- `limits.test.ts` and `library/stickers.rs`: the shared limits match SPEC §7; PNG bytes under a `.webp` name are rejected; a 100×100 PNG thumbnail at 128 KiB is accepted and one byte over is refused.
+- `emoji-count.test.ts`, `editor-emoji.test.ts`, and `library/stickers.rs` (SPM-104): both counters ignore U+0085 and U+FEFF; both characters are removed from the Editor append payload and from a persisted Emoji String.
+- `command-contract.test.ts`: every Tauri command invoked by the TypeScript source is registered in Rust, including the Editor's raw IPC calls. The only Rust-only registrations are the two clipboard handlers awaiting SPM-68.
+- `api.test.ts`, `pack-manager-api.test.ts`, and `commands.rs`: app state, default path, create, re-point, and the 21 tested Pack Manager wrappers send the expected commands and argument objects. Rust serializes the actual app-state DTO as camelCase and produces the default Library path.
+
 ---
 
 ## Sheet-reviewed (visual)
@@ -218,7 +235,7 @@ Rust backend writing to a real disk. Each line says what to check.
 - [O-11] "Open in explorer" on each row: Explorer opens with that file selected; a Missing file leaves the button disabled with its reason.
 - [O-12] The real emoji font engine (WebView2/Blink): pick a custom .woff2, a font over 128 MiB (the message must name the limit before the engine's opaque refusal), and a font Windows renders but Blink refuses (the app must fall back to Android with the message in Settings). Check the emoji in the app follow the choice without a restart.
 - [O-13] The window chrome: the Windows title bar follows the Light/Dark choice (Follow system hands it back to the OS).
-- [O-14] The first-run default path: `Documents\Stickerpack Library` on this machine, creating the folder and database in a folder that already holds files (refused), and on a drive letter with no space.
+- [O-14] In the real first-run screen: the suggested `Documents\Stickerpack Library` on this machine, refusing a folder that already holds files, and creating the folder and database on a drive letter with no space. The Rust path and create commands are covered in `commands.rs` above.
 - [O-15] The real Rust Library: a sticker file renamed or deleted outside the app is Missing after Refresh; Replace fills the slot and keeps position and emoji; Send to pack's two-phase transaction leaves nothing half-copied when a copy fails; a Live pack's Short Name is locked; the 120-sticker cap and the Emoji String's 1–20 count agree with the real core on ZWJ families, flags and skin tones.
-- [O-16] Recovery on a real disk: a pack folder locked by another program (delete reports the leftover path), a pack folder renamed outside the app, and the app's startup after either.
+- [O-16] In the real app: a pack folder locked by another program (delete reports the leftover path), and restart after a locked or externally renamed folder. The core's pack-open behavior after an outside rename is covered in `library/packs.rs` above.
 - [O-17] The native `<select>` popup in both themes (SPM-97): open Appearance and Emoji font in Settings, in Light and in Dark, and check by eye the highlighted option inside the popup (its text against its highlight). Only WebView2 on Windows can show it; headless Chromium draws no popup.

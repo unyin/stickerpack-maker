@@ -85,11 +85,13 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
  */
 const EMOJI_CHAR = /\p{Emoji}/u;
 
-/** stickers::emoji_count: grapheme clusters that are not all whitespace. */
+const NON_EMOJI_SPACE = /[^\p{White_Space}\uFEFF]/u;
+
+/** stickers::emoji_count: graphemes excluding Unicode White_Space and U+FEFF. */
 export function emojiCount(emojiString: string): number {
   let count = 0;
   for (const { segment } of graphemes.segment(emojiString)) {
-    if (segment.trim() !== "") count += 1;
+    if (NON_EMOJI_SPACE.test(segment)) count += 1;
   }
   return count;
 }

@@ -1,5 +1,4 @@
-// Pack Manager command wiring without a running Tauri app: names and
-// argument keys must match src-tauri/src/pack_commands.rs.
+// Pack Manager IPC routing, payloads, and picker behavior without a running Tauri app.
 import { expect, mock, test } from "bun:test";
 
 const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
@@ -21,7 +20,7 @@ mock.module("@tauri-apps/plugin-dialog", () => ({
 
 const api = await import("../src/pack-manager/api");
 
-test("commands use the Rust names and camelCase argument keys", async () => {
+test("Pack Manager wrappers send the expected commands and argument keys", async () => {
   calls.length = 0;
   await api.listPacks();
   await api.suggestShortName("Cats");

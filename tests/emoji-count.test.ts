@@ -1,7 +1,6 @@
 // The shared emoji-count cases (src/shared/emoji-count-cases.json), run against the
 // webview's counter. The Rust core runs the same file in stickers.rs, so the two
-// counters cannot drift apart unnoticed. A case may carry `tsCount` where this
-// counter is known to disagree with the expected `count`; the test pins it.
+// counters cannot drift apart unnoticed.
 import { expect, test } from "bun:test";
 import cases from "../src/shared/emoji-count-cases.json";
 import { emojiCount } from "../src/pack-manager/model/emoji";
@@ -11,8 +10,6 @@ interface Case {
   text: string;
   repeat?: number;
   count: number;
-  tsCount?: number;
-  rustCount?: number;
 }
 
 const all = cases.cases as Case[];
@@ -26,14 +23,7 @@ test("the shared cases cover the documented sequence kinds and the 1-20 bounds",
 });
 
 for (const c of all) {
-  const expected = c.tsCount ?? c.count;
-  test(`emojiCount: ${c.name}${c.tsCount === undefined ? "" : " (known difference)"}`, () => {
-    expect(emojiCount(textOf(c))).toBe(expected);
+  test(`emojiCount: ${c.name}`, () => {
+    expect(emojiCount(textOf(c))).toBe(c.count);
   });
 }
-
-test("a pinned difference still differs from the expected count", () => {
-  for (const c of all) {
-    if (c.tsCount !== undefined) expect(c.tsCount).not.toBe(c.count);
-  }
-});

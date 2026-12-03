@@ -9,7 +9,7 @@
 // Pure model: the box's UI (slice D3) reads `value`/`blocked`/`warning` and
 // calls `load`/`commit`; the Rust calls arrive through an injected store, so
 // the rules are testable without a webview.
-import { emojiWarning } from "../../pack-manager/model/emoji";
+import { emojiWarning, stripEmojiSpaces } from "../../pack-manager/model/emoji";
 import type { SaveTarget } from "../save";
 
 /**
@@ -50,16 +50,6 @@ export const EMOJI_GONE: EmojiBlock = {
   kind: "gone",
   message: "This sticker no longer exists (it was deleted or moved since it was opened), so its Emoji String cannot be edited.",
 };
-
-/**
- * The staged Emoji String tidied before a save: every space stripped here
- * (SPEC §5), so the value handed over has no whitespace to carry. Not the
- * stored form — the core keeps only the emoji, whatever is typed
- * (SPM-39).
- */
-export function stripEmojiSpaces(emojiString: string): string {
-  return emojiString.replace(/\s+/g, "");
-}
 
 /**
  * The session's Emoji String. One instance lives per Editor session; the
@@ -135,9 +125,9 @@ export class SessionEmoji {
   }
 
   /**
-   * The Emoji String a save writes: the box's value for a NEW sticker
-   * (staged, or carried over from an origin), and none for a replace or a
-   * thumbnail — replacing never touches the sticker's own Emoji String.
+   * The Emoji String sent when saving a NEW sticker (staged or carried over
+   * from an origin), with whitespace removed. Rust then keeps only emoji
+   * (SPM-39). Replace and thumbnail saves leave Emoji Strings alone.
    */
   forSave(kind: SaveTarget["kind"]): string {
     return kind === "append" ? stripEmojiSpaces(this.value) : "";
