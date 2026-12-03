@@ -111,6 +111,28 @@ export function stripToEmoji(emojiString: string): string {
   return out;
 }
 
+/** files::sticker_file_name: the three-digit, order-encoded name (`001.png`, ADR-0003). */
+export function stickerFileName(position: number, format: "png" | "webp"): string {
+  return `${String(position).padStart(3, "0")}.${format}`;
+}
+
+/** files::TEMP_PREFIX: every temp the core makes in a pack folder starts with it. */
+const TEMP_PREFIX = ".spm-tmp-";
+
+/** One rename-plan step (files::Step): the file named `from` becomes `to`, or is deleted when `to` is null. */
+interface Step {
+  from: string;
+  to: string | null;
+}
+
+/** One position of a pack's new order (stickers::Slot); no `sticker` inserts a new row. */
+interface Slot {
+  sticker: Sticker | null;
+  file: string;
+  format: "png" | "webp";
+  emojiString: string;
+}
+
 /** True when `name` is a Windows reserved device name (packs::is_windows_reserved). */
 function isWindowsReserved(name: string): boolean {
   const lower = name.toLowerCase();
@@ -200,10 +222,24 @@ export class Backend {
 
   /** Packs whose full open check fails, with the error the row reports. */
   checkFailures = new Map<number, string>();
-  /** Sticker ids whose copy to another pack fails (Send to pack's phase 1). */
-  failSendCopy = new Set<number>();
-  /** Pack folders that cannot be removed: `delete_pack` reports a LeftoverFolder. */
-  lockedFolders = new Map<number, string>();
+  /**
+   * Source paths whose copy fails, with the OS error's text (files::fault::before_copy):
+   * `copy_verified` then reports `cannot copy <source> to <dest>: <error>`.
+   */
+  copyFailures = new Map<string, string>();
+  /**
+   * Paths (files, or pack folders) that cannot be renamed or removed, with the OS
+   * error's text (files::fault::check_blocked, the seam behind engine_rename and
+   * engine_remove_dir_all): a locked folder, a file open elsewhere.
+   */
+  blockedPaths = new Map<string, string>();
+  /**
+   * One-shot SQLite failures by step, with rusqlite's error text (e.g. "database is
+   * locked"); each command wraps it in the message its Rust function emits. Steps:
+   * "plan" (apply_plan's transaction / journal), "createPack", "updatePack",
+   * "deletePack", "reorderPacks".
+   */
+  dbFailures = new Map<string, string>();
   /** What `open_licence_texts` answers: null = opens, else the failure. */
   licenceFailure: string | null = null;
   /**
@@ -276,16 +312,16 @@ export class Backend {
     return id;
   }
 
-  async addSticker(packId: number, w: number, h: number, emoji: string, format: "png" | "webp" = "png"): Promise<Sticker> {
+  async addSticker(packId: number, w: number, h: number, emoji: string, format: "png" | "webp" = "png", paint = "quadrants"): Promise<Sticker> {
     const s = this.newSticker(packId, format);
     s.emojiString = emoji;
-    await this.addFile(this.stickerPath(s), w, h, format === "png" ? "image/png" : "image/webp");
+    await this.addFile(this.stickerPath(s), w, h, format === "png" ? "image/png" : "image/webp", paint);
     return s;
   }
 
   private newSticker(packId: number, format: "png" | "webp"): Sticker {
     const position = this.stickers.filter((s) => s.packId === packId).length + 1;
-    const s: Sticker = { id: this.nextId++, packId, position, fileName: `${String(position).padStart(2, "0")}.${format}`, format, emojiString: "" };
+    const s: Sticker = { id: this.nextId++, packId, position, fileName: stickerFileName(position, format), format, emojiString: "" };
     this.stickers.push(s);
     return s;
   }
@@ -314,9 +350,9 @@ export class Backend {
   /** Test control: remove a sticker as if the Pack Manager deleted it. */
   deleteSticker(id: number): void {
     const s = this.sticker(id);
-    this.stickers = this.stickers.filter((q) => q.id !== id);
-    this.files.delete(this.stickerPath(s));
-    this.renumber(s.packId);
+    this.openPackFiles(s.packId);
+    const kept = this.stickersOf(s.packId).filter((q) => q.id !== id);
+    this.applyNewOrder(s.packId, kept.map((q) => this.keep(q)), [s]);
   }
 
   /** Test control: the sticker's file is gone from the pack folder (Missing). */
@@ -363,6 +399,22 @@ export class Backend {
     const p = this.pack(packId);
     p.thumbnail = `thumbnail.${format}`;
     await this.addFile(join(join(this.libraryPath ?? LIB, p.shortName), p.thumbnail), 100, 100, format === "png" ? "image/png" : "image/webp");
+  }
+
+  /**
+   * Test control: what lies in a folder of the Library on the fake disk, by file name,
+   * with a fingerprint of each file's bytes (FNV-1a), so a test can tell files apart.
+   */
+  disk(folder: string): Record<string, string> {
+    const prefix = `${this.folderDir(folder)}\\`;
+    const out: Record<string, string> = {};
+    for (const [path, file] of [...this.files].sort(([a], [b]) => a.localeCompare(b))) {
+      if (!path.startsWith(prefix)) continue;
+      let h = 0x811c9dc5;
+      for (const byte of file.bytes) h = Math.imul(h ^ byte, 0x01000193) >>> 0;
+      out[path.slice(prefix.length)] = `${file.bytes.length}:${h.toString(16)}`;
+    }
+    return out;
   }
 
   /** Test control: the sticker as the Library holds it now (a test that sends ones it did not create needs the ids). */
@@ -413,7 +465,9 @@ export class Backend {
   private packView(id: number, scan: boolean): unknown {
     const failure = this.checkFailures.get(id);
     if (failure) throw new Error(failure);
-    const pack = this.pack(id);
+    // desync::build_view: open_pack_files first (settle the folder, recover), as Rust does
+    // for open_pack, load_pack_view and every row of list_pack_facts.
+    const pack = this.openPackFiles(id);
     const known = scan ? null : this.presence.get(id) ?? null;
     const next: Presence = { stickers: new Map(), thumbnail: null };
     const stickers = this.stickersOf(id).map((s) => {
@@ -482,11 +536,19 @@ export class Backend {
   private folderDir(name: string): string {
     return join(this.libraryPath ?? LIB, name);
   }
-  /** packs::folder_is_free: absent, or empty and not a foreign folder. */
+  /** Whether any file lies inside the folder `name`. */
+  private folderHasFiles(name: string): boolean {
+    const prefix = `${this.folderDir(name)}\\`;
+    for (const path of this.files.keys()) if (path.startsWith(prefix)) return true;
+    return false;
+  }
+  /** A folder exists once made, or while it holds a file (a test may put files there directly). */
+  private folderExists(name: string): boolean {
+    return this.folders.has(name) || this.folderHasFiles(name);
+  }
+  /** packs::folder_is_free: absent, or an empty folder. A folder holding anything is taken, whoever it belongs to. */
   private folderFree(name: string): boolean {
-    if (!this.folders.has(name)) return true;
-    // An existing folder this Library has no pack for is an empty orphan.
-    return !this.packs.some((p) => p.shortName === name);
+    return !this.folderExists(name) || !this.folderHasFiles(name);
   }
   private folderOccupied(name: string): string {
     return `${this.folderDir(name)} already exists and is not an empty folder; it does not belong to this pack, so move or remove it first`;
@@ -527,10 +589,14 @@ export class Backend {
     }
   }
 
-  /** packs::open_pack_files: finish a pending folder rename, (re)create the folder. */
+  /**
+   * packs::open_pack_files: finish a pending folder rename, (re)create the folder, then
+   * files::recover (roll a pending plan forward, sweep stray temps).
+   */
   private openPackFiles(packId: number): Pack {
     const pack = this.settlePackFolder(packId);
     this.folders.add(pack.shortName);
+    this.recover(packId);
     return pack;
   }
 
@@ -539,14 +605,19 @@ export class Backend {
     const pack = this.pack(packId);
     if (!pack.folderRenameFrom) return pack;
     const old = pack.folderRenameFrom;
-    const oldPresent = this.folders.has(old);
-    const newPresent = this.folders.has(pack.shortName);
+    const oldPresent = this.folderExists(old);
+    const newPresent = this.folderExists(pack.shortName);
     if (oldPresent && newPresent) {
       throw new Error(`both ${this.folderDir(old)} and ${this.folderDir(pack.shortName)} exist; the Library was modified outside the app`);
     }
     if (oldPresent) {
-      this.folders.delete(old);
-      this.folders.add(pack.shortName);
+      const blocked = this.blockedError(this.folderDir(old));
+      if (blocked) {
+        throw new Error(
+          `cannot rename pack folder ${this.folderDir(old)} to ${this.folderDir(pack.shortName)}: ${blocked}; close any window using it and refresh`,
+        );
+      }
+      this.renameFolder(old, pack.shortName);
     }
     pack.folderRenameFrom = null;
     return pack;
@@ -554,10 +625,6 @@ export class Backend {
 
   /** Rename a pack's folder on "disk", and every file inside it. */
   private renameFolder(from: string, to: string): void {
-    if (!this.folders.has(from)) {
-      this.folders.add(to);
-      return;
-    }
     this.folders.delete(from);
     this.folders.add(to);
     for (const [path, file] of [...this.files]) {
@@ -599,32 +666,153 @@ export class Backend {
     return ext;
   }
 
-  private renumber(packId: number): void {
-    let n = 1;
-    for (const s of this.stickersOf(packId)) {
-      const before = this.stickerPath(s);
-      s.position = n++;
-      s.fileName = `${String(s.position).padStart(2, "0")}.${s.format}`;
-      const after = this.stickerPath(s);
-      if (before !== after) {
-        const file = this.files.get(before);
-        if (file) {
-          this.files.delete(before);
-          this.files.set(after, file);
-        }
-      }
-    }
+  // ---- the crash-safe rename engine (files::apply_plan, stickers::apply_new_order) ----
+
+  /** Committed rename plans whose file moves have not finished (files.rs rename_journal), per pack. */
+  pendingPlans = new Map<number, { steps: Step[]; phase: 0 | 1 }>();
+  private stageSeq = 0;
+
+  private packDirOf(packId: number): string {
+    return this.folderDir(this.pack(packId).shortName);
   }
 
-  /** Append a copy of `s`'s file to `targetPackId`, at the end, with its Emoji String. */
-  private appendCopy(s: Sticker, targetPackId: number, fileName?: string): Sticker {
-    const target = this.pack(targetPackId);
-    const copy = this.newSticker(targetPackId, s.format);
-    if (fileName) copy.fileName = fileName;
-    copy.emojiString = s.emojiString;
-    const source = this.files.get(this.stickerPath(s));
-    if (source) this.files.set(join(join(this.libraryPath ?? LIB, target.shortName), copy.fileName), source);
-    return copy;
+  /** files::stage_copy + copy_verified: copy `source` into the pack folder under a fresh temp name. */
+  private stageCopy(dir: string, source: string): string {
+    const name = `${TEMP_PREFIX}add-${this.stageSeq++}`;
+    const dest = join(dir, name);
+    const failure = this.copyFailures.get(source);
+    if (failure) throw new Error(`cannot copy ${source} to ${dest}: ${failure}`);
+    const file = this.files.get(source);
+    if (!file) throw new Error(`cannot copy ${source} to ${dest}: The system cannot find the file specified. (os error 2)`);
+    this.files.set(dest, file);
+    return name;
+  }
+
+  /** files::remove_names: best-effort removal of staged copies (rollback). */
+  private removeNames(dir: string, names: string[]): void {
+    for (const name of names) this.files.delete(join(dir, name));
+  }
+
+  /** A path the fault lever blocks (files::fault::check_blocked); the io error's text, else null. */
+  private blockedError(path: string): string | null {
+    return this.blockedPaths.get(path) ?? null;
+  }
+
+  /** A one-shot SQLite failure for `op` (dbFailures lever): throws `wrap(error)` and clears it. */
+  private dbStep(op: string, wrap: (e: string) => string): void {
+    const e = this.dbFailures.get(op);
+    if (e === undefined) return;
+    this.dbFailures.delete(op);
+    throw new Error(wrap(e));
+  }
+
+  /**
+   * files::apply_plan: roll a pending plan forward, refuse a target name the plan does
+   * not vacate, commit the rows (`mutate`) with the journal, then move the files in two
+   * phases (vacate to deterministic temps, then place). A failure after the commit
+   * leaves the plan pending for `recover` (ADR-0004), as Rust's journal does.
+   */
+  private applyPlan(packId: number, steps: Step[], mutate: () => void): void {
+    this.rollForward(packId);
+    const dir = this.packDirOf(packId);
+    if (steps.length === 0) {
+      this.dbStep("plan", (e) => `cannot start transaction: ${e}`);
+      mutate();
+      return;
+    }
+    for (const step of steps) {
+      if (step.to === null) continue;
+      const vacated = steps.some((other) => other.from === step.to);
+      const target = join(dir, step.to);
+      if (!vacated && this.files.has(target)) {
+        throw new Error(
+          `${target} is in the way: a file was put or renamed there outside the app (it may ` +
+            "be one of this pack's Missing stickers). Rename it back or move it out of " +
+            "the pack folder, then try again.",
+        );
+      }
+    }
+    this.dbStep("plan", (e) => `cannot write rename journal: ${e}`);
+    mutate();
+    this.pendingPlans.set(packId, { steps, phase: 0 });
+    this.rollForward(packId);
+  }
+
+  /** files::roll_forward: finish a pending plan (vacate unless phase 1 is marked, then place). */
+  private rollForward(packId: number): void {
+    const plan = this.pendingPlans.get(packId);
+    if (!plan) return;
+    const dir = this.packDirOf(packId);
+    const tampered = (path: string) =>
+      new Error(`rename recovery found conflicting files at ${path}; the pack folder was modified outside the app`);
+    if (plan.phase === 0) {
+      plan.steps.forEach((step, i) => {
+        const from = join(dir, step.from);
+        const temp = join(dir, `${TEMP_PREFIX}${i}`);
+        const file = this.files.get(from);
+        if (!file) return;
+        if (this.files.has(temp)) throw tampered(temp);
+        const blocked = this.blockedError(from);
+        if (blocked) throw new Error(`cannot rename ${from} to temp: ${blocked}`);
+        this.files.delete(from);
+        this.files.set(temp, file);
+      });
+      plan.phase = 1;
+    }
+    plan.steps.forEach((step, i) => {
+      const temp = join(dir, `${TEMP_PREFIX}${i}`);
+      const file = this.files.get(temp);
+      if (!file) return;
+      if (step.to !== null) {
+        const dest = join(dir, step.to);
+        if (this.files.has(dest)) throw tampered(dest);
+        this.files.set(dest, file);
+      }
+      this.files.delete(temp);
+    });
+    this.pendingPlans.delete(packId);
+  }
+
+  /** files::recover: roll forward, then sweep stray pre-commit temps. */
+  private recover(packId: number): void {
+    this.rollForward(packId);
+    const prefix = `${this.packDirOf(packId)}\\${TEMP_PREFIX}`;
+    for (const path of [...this.files.keys()]) if (path.startsWith(prefix)) this.files.delete(path);
+  }
+
+  /**
+   * stickers::apply_new_order: `slots` is the pack's complete new order, `deleted` the
+   * stickers removed, `dropFiles` extra names to unlink. Deletes come first, then each
+   * slot whose name changes is renamed to its position's name.
+   */
+  private applyNewOrder(packId: number, slots: Slot[], deleted: Sticker[], dropFiles: string[] = []): Sticker[] {
+    const steps: Step[] = [...deleted.map((s) => s.fileName), ...dropFiles].map((from) => ({ from, to: null }));
+    slots.forEach((slot, i) => {
+      const to = stickerFileName(i + 1, slot.format);
+      if (slot.file !== to) steps.push({ from: slot.file, to });
+    });
+    const added: Sticker[] = [];
+    this.applyPlan(packId, steps, () => {
+      const gone = new Set(deleted.map((s) => s.id));
+      this.stickers = this.stickers.filter((s) => !gone.has(s.id));
+      slots.forEach((slot, i) => {
+        const position = i + 1;
+        const fileName = stickerFileName(position, slot.format);
+        if (slot.sticker) {
+          Object.assign(slot.sticker, { position, fileName, format: slot.format });
+        } else {
+          const s: Sticker = { id: this.nextId++, packId, position, fileName, format: slot.format, emojiString: slot.emojiString };
+          this.stickers.push(s);
+          added.push(s);
+        }
+      });
+    });
+    return added;
+  }
+
+  /** stickers::Slot::keep. */
+  private keep(s: Sticker): Slot {
+    return { sticker: s, file: s.fileName, format: s.format, emojiString: s.emojiString };
   }
 
   private appState() {
@@ -737,6 +925,7 @@ export class Backend {
         if (args.newPosition < 1 || args.newPosition > count) throw new Error(`position ${args.newPosition} is outside 1-${count}`);
         const from = this.packs.findIndex((p) => p.id === args.packId);
         if (from < 0) throw new Error(`pack ${args.packId} does not exist`);
+        this.dbStep("reorderPacks", (e) => `cannot reorder packs: ${e}`);
         const [moved] = this.packs.splice(from, 1);
         this.packs.splice(args.newPosition - 1, 0, moved!);
         return null;
@@ -754,6 +943,7 @@ export class Backend {
         } else {
           shortName = this.uniqueAutoShortName(autoShortName(title));
         }
+        this.dbStep("createPack", (e) => `cannot make room at the top of the pack order: ${e}`);
         const pack: Pack = { id: this.nextId++, title, shortName, status: "draft", thumbnail: null, folderRenameFrom: null };
         // New packs go at the top of the Pack list (Rust: sort_order 1).
         this.packs.unshift(pack);
@@ -761,19 +951,34 @@ export class Backend {
         return pack;
       }
       case "delete_pack": {
+        // packs::delete_pack: both folder names must be valid, the row goes first (commit),
+        // then each folder is removed; a folder that is already gone is fine, and the first
+        // one that cannot be removed is the reported leftover.
         const pack = this.pack(args.packId);
-        validateShortName(pack.shortName);
+        const folders = [pack.shortName, ...(pack.folderRenameFrom ? [pack.folderRenameFrom] : [])];
+        for (const folder of folders) {
+          try {
+            validateShortName(folder);
+          } catch {
+            throw new Error(`refusing to delete pack ${pack.id}: ${JSON.stringify(folder)} is not a valid pack folder name`);
+          }
+        }
+        this.dbStep("deletePack", (e) => `cannot delete pack ${pack.id}: ${e}`);
         this.packs = this.packs.filter((p) => p.id !== pack.id);
         this.stickers = this.stickers.filter((s) => s.packId !== pack.id);
         this.presence.delete(pack.id);
-        const folders = [pack.shortName, ...(pack.folderRenameFrom ? [pack.folderRenameFrom] : [])];
-        const locked = this.lockedFolders.get(pack.id);
-        const leftover = locked ? { path: this.folderDir(folders[0]!), reason: locked } : null;
+        this.pendingPlans.delete(pack.id);
+        let leftover: { path: string; reason: string } | null = null;
         for (const folder of folders) {
-          if (!locked) {
-            this.folders.delete(folder);
-            for (const path of [...this.files.keys()]) if (path.startsWith(`${this.folderDir(folder)}\\`)) this.files.delete(path);
+          const dir = this.folderDir(folder);
+          if (!this.folderExists(folder)) continue; // ErrorKind::NotFound
+          const blocked = this.blockedError(dir);
+          if (blocked) {
+            leftover ??= { path: dir, reason: blocked };
+            continue;
           }
+          this.folders.delete(folder);
+          for (const path of [...this.files.keys()]) if (path.startsWith(`${dir}\\`)) this.files.delete(path);
         }
         return leftover;
       }
@@ -786,6 +991,7 @@ export class Backend {
       case "set_pack_title": {
         const title = validateTitle(args.title);
         const pack = this.pack(args.packId);
+        this.dbStep("updatePack", (e) => `cannot update pack ${pack.id}: ${e}`);
         pack.title = title;
         return pack;
       }
@@ -799,23 +1005,25 @@ export class Backend {
         if (pack.shortName === shortName) return pack;
         if (this.shortNameTaken(shortName, pack.id)) throw new Error(`Short Name ${JSON.stringify(shortName)} is already used by another pack in this Library`);
         const caseOnly = pack.shortName.toLowerCase() === shortName.toLowerCase();
-        if (!caseOnly && !this.folderFree(shortName)) throw new Error(`cannot change Short Name: ${this.folderOccupied(shortName)}`);
-        if (!caseOnly && this.folders.has(shortName)) this.folders.delete(shortName);
-        const from = pack.shortName;
+        if (!caseOnly && this.folderExists(shortName)) {
+          if (!this.folderFree(shortName)) throw new Error(`cannot change Short Name: ${this.folderOccupied(shortName)}`);
+          this.folders.delete(shortName); // the empty orphan is cleared so the rename can land
+        }
+        this.dbStep("updatePack", (e) => `cannot update pack ${pack.id}: ${e}`);
+        pack.folderRenameFrom = pack.shortName;
         pack.shortName = shortName;
-        pack.folderRenameFrom = from;
+        // Committed: a rename that cannot happen now stays pending (settled on the next open).
         try {
-          this.renameFolder(from, shortName);
+          return this.settlePackFolder(pack.id);
         } catch {
           return pack;
         }
-        pack.folderRenameFrom = null;
-        return pack;
       }
       case "set_pack_status": {
         const status = args.status;
         if (status !== "draft" && status !== "live") throw new Error(`unknown pack status ${JSON.stringify(status)}`);
         const pack = this.pack(args.packId);
+        this.dbStep("updatePack", (e) => `cannot update pack ${pack.id}: ${e}`);
         pack.status = status;
         return pack;
       }
@@ -823,11 +1031,12 @@ export class Backend {
         const sticker = this.sticker(args.stickerId);
         const list = this.stickersOf(sticker.packId);
         if (args.newPosition < 1 || args.newPosition > list.length) throw new Error(`position ${args.newPosition} is outside 1-${list.length}`);
+        this.openPackFiles(sticker.packId);
         const from = list.findIndex((s) => s.id === sticker.id);
         const [moved] = list.splice(from, 1);
         list.splice(args.newPosition - 1, 0, moved!);
-        list.forEach((s, index) => (s.position = index + 1));
-        this.renumber(sticker.packId); // renames files to match, keeping both ids and presence
+        // stickers::reorder_sticker: the new order through the rename engine (files follow, ids and presence kept).
+        this.applyNewOrder(sticker.packId, list.map((s) => this.keep(s)), []);
         return this.packView(sticker.packId, false);
       }
       case "delete_stickers": {
@@ -837,9 +1046,9 @@ export class Backend {
         const wanted = new Set(ids);
         const selected = list.filter((s) => wanted.has(s.id));
         if (selected.length !== wanted.size) throw new Error(`some selected stickers are not in pack ${args.packId}`);
-        for (const s of selected) this.files.delete(this.stickerPath(s));
-        this.stickers = this.stickers.filter((s) => !wanted.has(s.id));
-        this.renumber(args.packId);
+        this.openPackFiles(args.packId);
+        const kept = list.filter((s) => !wanted.has(s.id));
+        this.applyNewOrder(args.packId, kept.map((s) => this.keep(s)), selected);
         return this.packView(args.packId, false);
       }
       case "set_emoji_string": {
@@ -850,17 +1059,26 @@ export class Backend {
       case "import_stickers": {
         this.openPackFiles(args.packId);
         const pack = this.pack(args.packId);
-        const addedIds: number[] = [];
+        // stickers::add_stickers: validate and stage each file, then append them all in one plan.
+        const dir = this.packDirOf(pack.id);
         const rejected: { path: string; reason: string }[] = [];
+        const staged: Slot[] = [];
         for (const path of args.paths as string[]) {
           try {
             const format = this.validateStickerFile(path);
-            const s = this.newSticker(pack.id, format);
-            const file = this.fileOf(path);
-            this.files.set(join(join(this.libraryPath ?? LIB, pack.shortName), s.fileName), file);
-            addedIds.push(s.id);
+            staged.push({ sticker: null, file: this.stageCopy(dir, path), format, emojiString: "" });
           } catch (err) {
             rejected.push({ path, reason: err instanceof Error ? err.message : String(err) });
+          }
+        }
+        let addedIds: number[] = [];
+        if (staged.length > 0) {
+          const slots = [...this.stickersOf(pack.id).map((s) => this.keep(s)), ...staged];
+          try {
+            addedIds = this.applyNewOrder(pack.id, slots, []).map((s) => s.id);
+          } catch (err) {
+            if (!this.pendingPlans.has(pack.id)) this.removeNames(dir, staged.map((s) => s.file)); // discard_staged
+            throw err;
           }
         }
         const view = this.packView(pack.id, false);
@@ -870,16 +1088,27 @@ export class Backend {
         this.validateStickerFile(args.path);
         return null;
       case "replace_sticker": {
+        // stickers::replace_sticker_file: the file check's reason names the source; the copy
+        // is staged, then one plan drops the old file and places the new one.
+        let format: "png" | "webp";
+        try {
+          format = this.validateStickerFile(args.path);
+        } catch (err) {
+          throw new Error(`${args.path}: ${err instanceof Error ? err.message : String(err)}`);
+        }
         const sticker = this.sticker(args.stickerId);
-        const format = this.validateStickerFile(args.path);
         const pack = this.openPackFiles(sticker.packId);
-        const dir = join(this.libraryPath ?? LIB, pack.shortName);
-        const oldPath = join(dir, sticker.fileName);
-        const file = this.fileOf(args.path);
-        sticker.format = format;
-        sticker.fileName = `${String(sticker.position).padStart(2, "0")}.${format}`;
-        this.files.delete(oldPath);
-        this.files.set(join(dir, sticker.fileName), file);
+        const dir = this.packDirOf(pack.id);
+        const temp = this.stageCopy(dir, args.path);
+        const slots = this.stickersOf(pack.id).map((s) =>
+          s.id === sticker.id ? { sticker: s, file: temp, format, emojiString: s.emojiString } : this.keep(s),
+        );
+        try {
+          this.applyNewOrder(pack.id, slots, [], [sticker.fileName]);
+        } catch (err) {
+          if (!this.pendingPlans.has(pack.id)) this.removeNames(dir, [temp]);
+          throw err;
+        }
         this.forgetStickerPresence(pack.id, sticker.id);
         return this.packView(pack.id, false);
       }
@@ -909,26 +1138,65 @@ export class Backend {
           .filter((path) => !this.files.has(path))
           .map((path) => ({ path, reason: "sticker is Missing; replace it before sending" }));
         if (missing.length > 0) throw { message: "Missing stickers cannot be sent", fileErrors: missing };
-        // Phase 1: copy and verify every selected sticker.
-        const failed = selected.filter((s) => this.failSendCopy.has(s.id));
-        if (failed.length > 0) {
-          throw {
-            message: "copying failed; nothing was changed",
-            fileErrors: failed.map((s) => ({ path: this.stickerPath(s), reason: "cannot copy file: the device is not ready" })),
-          };
+        // Phase 1: copy and verify every selected sticker into the target (staged temps);
+        // any failure removes every staged copy and changes nothing.
+        const sourceDir = this.packDirOf(sourcePackId);
+        const targetDir = this.packDirOf(args.targetPackId);
+        const staged: string[] = [];
+        const copyErrors: { path: string; reason: string }[] = [];
+        for (const s of selected) {
+          const path = join(sourceDir, s.fileName);
+          try {
+            staged.push(this.stageCopy(targetDir, path));
+          } catch (e) {
+            copyErrors.push({ path, reason: e instanceof Error ? e.message : String(e) });
+          }
         }
-        // Phase 2a: append the copies at the target's end, in source order.
-        const copies = selected.map((s) => this.appendCopy(s, args.targetPackId));
-        const targetCount = this.stickersOf(args.targetPackId).length;
+        if (copyErrors.length > 0) {
+          this.removeNames(targetDir, staged);
+          throw { message: "copying failed; nothing was changed", fileErrors: copyErrors };
+        }
+        // Phase 2a: adopt the copies at the target's end, in source order, with their Emoji Strings.
+        const targetExisting = this.stickersOf(args.targetPackId);
+        const slots: Slot[] = [
+          ...targetExisting.map((s) => this.keep(s)),
+          ...selected.map((s, i) => ({ sticker: null, file: staged[i]!, format: s.format, emojiString: s.emojiString })),
+        ];
+        const copiedSince = () => {
+          const all = this.stickersOf(args.targetPackId);
+          return { copied: all.slice(targetExisting.length), targetSizeWarning: this.packSizeWarning(all.length) };
+        };
+        try {
+          this.applyNewOrder(args.targetPackId, slots, []);
+        } catch (e) {
+          const err = e instanceof Error ? e.message : String(e);
+          if (!this.pendingPlans.has(args.targetPackId)) {
+            this.removeNames(targetDir, staged);
+            throw { message: `${err}; nothing was changed`, fileErrors: [] };
+          }
+          const unfinished = `${err}; the copies are saved and finish the next time the target pack is opened; originals were kept`;
+          return { ...copiedSince(), originalsDeleted: false, unfinished };
+        }
+        const { copied, targetSizeWarning } = copiedSince();
         // Phase 2b: delete the originals and renumber the source.
         let originalsDeleted = false;
+        let unfinished: string | null = null;
         if (args.deleteOriginals) {
-          for (const s of selected) this.files.delete(this.stickerPath(s));
-          this.stickers = this.stickers.filter((s) => !wanted.has(s.id));
-          this.renumber(sourcePackId);
-          originalsDeleted = true;
+          const kept = list.filter((s) => !wanted.has(s.id));
+          try {
+            this.applyNewOrder(sourcePackId, kept.map((s) => this.keep(s)), selected);
+            originalsDeleted = true;
+          } catch (e) {
+            const err = e instanceof Error ? e.message : String(e);
+            if (this.pendingPlans.has(sourcePackId)) {
+              originalsDeleted = true;
+              unfinished = `${err}; the deletion is saved and finishes the next time the pack is opened`;
+            } else {
+              unfinished = `${err}; the originals were kept`;
+            }
+          }
         }
-        return { copied: copies, originalsDeleted, unfinished: null, targetSizeWarning: this.packSizeWarning(targetCount) };
+        return { copied, originalsDeleted, unfinished, targetSizeWarning };
       }
       case "delete_thumbnail": {
         const pack = this.openPackFiles(args.packId);
@@ -1144,7 +1412,7 @@ export class Backend {
     const s = this.sticker(t.stickerId);
     this.files.delete(this.stickerPath(s));
     s.format = m.format;
-    s.fileName = `${String(s.position).padStart(2, "0")}.${m.format}`;
+    s.fileName = stickerFileName(s.position, m.format);
     this.files.set(this.stickerPath(s), file);
     this.forgetStickerPresence(s.packId, s.id);
     return { kind: "saved", sticker: s, bytes: size, quality };

@@ -185,9 +185,26 @@ e2e("[PV-06] Add images… imports the valid files, reports the rejected ones an
   expect(await pm.page.locator("[data-slot=dialog-content]").count()).toBe(0);
 });
 
-e2e("[PV-07] Reorder mode: the toggle, a drag that moves one sticker, Esc exits, selection is off", async (e) => {
-  const pm = await openCats(e);
-  const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
+/** A fresh pack "Colors" whose three stickers are solid red, green and blue (files you can tell apart), opened. */
+async function openColors(e: Ed): Promise<{ pm: Pm; ids: number[] }> {
+  const pm = new Pm(e);
+  const ids = await pm.run(async (b) => {
+    const id = b.addPackRow("Colors", "colors");
+    for (const paint of ["#ff0000", "#00ff00", "#0000ff"]) await b.addSticker(id, 512, 512, "🎨", "png", paint);
+    return b.stickerIds(id);
+  }, null);
+  await pm.showList();
+  await pm.openByRowClick("Colors");
+  return { pm, ids };
+}
+
+const disk = (pm: Pm, folder: string) => pm.run((b, f: string) => b.disk(f), folder) as Promise<Record<string, string>>;
+
+e2e("[PV-07] Reorder mode: the toggle, a drag that moves one sticker and its file, Esc exits, selection is off", async (e) => {
+  const { pm, ids } = await openColors(e);
+  const before = await disk(pm, "colors");
+  const [red, green, blue] = [before["001.png"], before["002.png"], before["003.png"]];
+  expect(new Set([red, green, blue]).size).toBe(3);
   expect(await pm.title(pm.reorderButton)).toBe("Drag stickers into a new order (Esc to finish)");
   await pm.reorderButton.click();
   await pm.settle(200);
@@ -209,6 +226,8 @@ e2e("[PV-07] Reorder mode: the toggle, a drag that moves one sticker, Esc exits,
     [ids[2], "2"],
     [ids[0], "3"],
   ]);
+  // On disk: each file now carries its sticker's new position, every byte intact, nothing else left.
+  expect(await disk(pm, "colors")).toEqual({ "001.png": green, "002.png": blue, "003.png": red });
 
   // Esc leaves Reorder mode and brings selection back.
   await pm.page.keyboard.press("Escape");
@@ -380,32 +399,106 @@ e2e("[PV-11] Send to pack… with Delete originals (Move): the source loses them
   expect(await pm.page.locator(".pm-tile.missing").count()).toBe(0);
 });
 
-e2e("[PV-12] Send to pack… that cannot copy reports why, and changes nothing", async (e) => {
-  const pm = await openCats(e);
-  const cats = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
-  await pm.run(async (b) => {
-    const id = b.addPackRow("Dogs", "dogs");
-    await b.addSticker(id, 512, 512, "🐶");
-    b.failSendCopy.add(b.stickerIds(b.packs[0].id)[0]);
-  }, null);
-  await pm.tile(cats[0]).click();
-  await pm.settle(200);
+/** Open Send to pack… from the panel and pick "Dogs"; `move` ticks Delete originals. */
+async function sendToDogs(pm: Pm, move = false): Promise<void> {
   await pm.panelButton("Send to pack…").click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
   await pm.settle(400);
   await pm.dialog.locator("[data-picker=pack] input").click();
   await pm.settle(150);
   await pm.dialog.locator("[data-picker-popup=pack] [cmdk-item]", { hasText: "Dogs" }).click();
+  if (move) await pm.dialog.locator("label.pm-check input[type=checkbox]").click();
+  await pm.settle(150);
   await pm.clickDialog("Send");
-  await pm.settle(400);
-  // The failure stays in the dialog, with the per-file reason (SendFailure).
-  expect(await pm.dialogTitle()).toBe("Send sticker #1 to pack");
-  const body = await pm.dialogBody();
-  expect(body).toContain("copying failed; nothing was changed");
-  expect(body).toContain("01.png: cannot copy file: the device is not ready");
+  await pm.settle(500);
+}
+
+const addDogs = (pm: Pm) =>
+  pm.run(async (b) => {
+    const id = b.addPackRow("Dogs", "dogs");
+    await b.addSticker(id, 512, 512, "🐶", "png", "#888888");
+    return id;
+  }, null);
+
+e2e("[PV-12] Send to pack… that cannot copy reports every failed file in the core's words, and changes nothing", async (e) => {
+  const { pm, ids } = await openColors(e);
+  await addDogs(pm);
+  const colorsBefore = await disk(pm, "colors");
+  const dogsBefore = await disk(pm, "dogs");
+  // Two of the three copies fail (the middle one would succeed, and must be rolled back).
+  await pm.run((b) => {
+    b.copyFailures.set("C:\\Library\\colors\\001.png", "The device is not ready. (os error 21)");
+    b.copyFailures.set("C:\\Library\\colors\\003.png", "The process cannot access the file because it is being used by another process. (os error 32)");
+  }, null);
+  await pm.tile(ids[0]).click();
+  await pm.tile(ids[1]).click({ modifiers: ["Control"] });
+  await pm.tile(ids[2]).click({ modifiers: ["Control"] });
+  await pm.settle(200);
+  await sendToDogs(pm);
+  // The failure stays in the dialog, with one line per failed file (SendFailure).
+  expect(await pm.dialogTitle()).toBe("Send 3 stickers to pack");
+  expect(await pm.dialog.locator("p", { hasText: "copying failed" }).innerText()).toBe("copying failed; nothing was changed");
+  const lines = (await pm.dialog.locator("li").allInnerTexts()).map((t) => t.trim());
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toMatch(
+    /^001\.png: cannot copy C:\\Library\\colors\\001\.png to C:\\Library\\dogs\\\.spm-tmp-add-\d+: The device is not ready\. \(os error 21\)$/,
+  );
+  expect(lines[1]).toMatch(
+    /^003\.png: cannot copy C:\\Library\\colors\\003\.png to C:\\Library\\dogs\\\.spm-tmp-add-\d+: The process cannot access the file because it is being used by another process\. \(os error 32\)$/,
+  );
   await pm.esc();
+  // Nothing changed: the source keeps all three, the target holds no copy and no leftover temp.
   expect(await pm.stickerCount()).toBe("3 stickers");
   expect(await pm.notice()).toBe("");
+  expect(await disk(pm, "colors")).toEqual(colorsBefore);
+  expect(await disk(pm, "dogs")).toEqual(dogsBefore);
+  expect(await pm.run((b) => b.stickerIds(b.packs.find((p: any) => p.title === "Dogs").id).length, null)).toBe(1);
+});
+
+e2e("[PV-12b] Send to pack… (Move) whose delete phase cannot finish reports the final state, and the next open finishes it", async (e) => {
+  const { pm, ids } = await openColors(e);
+  await addDogs(pm);
+  const before = await disk(pm, "colors");
+  // The first original is held open elsewhere: the deletion commits but its file cannot move yet.
+  await pm.run((b) => void b.blockedPaths.set("C:\\Library\\colors\\001.png", "Access is denied. (os error 5)"), null);
+  await pm.tile(ids[0]).click();
+  await pm.settle(150);
+  await sendToDogs(pm, true);
+  expect(await pm.notice()).toBe(
+    "Moved 1 sticker to “Dogs”. Not finished: cannot rename C:\\Library\\colors\\001.png to temp: Access is denied. (os error 5); " +
+      "the deletion is saved and finishes the next time the pack is opened.",
+  );
+  // The view's reload hits the same lock; its reason shows beside the report.
+  expect(await pm.message()).toBe("cannot rename C:\\Library\\colors\\001.png to temp: Access is denied. (os error 5)");
+  // The copy is safe in the target, at its end, with the original's bytes.
+  const dogs = await disk(pm, "dogs");
+  expect(Object.keys(dogs)).toEqual(["001.png", "002.png"]);
+  expect(dogs["002.png"]).toBe(before["001.png"]);
+
+  // Once the lock is gone, opening the pack again finishes the deletion: two files, renumbered.
+  await pm.run((b) => void b.blockedPaths.clear(), null);
+  await pm.backToList();
+  await pm.openByRowClick("Colors");
+  expect(await pm.stickerCount()).toBe("2 stickers");
+  expect(await disk(pm, "colors")).toEqual({ "001.png": before["002.png"], "002.png": before["003.png"] });
+});
+
+e2e("[PV-12c] Send to pack… whose append cannot be saved reports the core's reason, and changes nothing", async (e) => {
+  const { pm, ids } = await openColors(e);
+  await addDogs(pm);
+  const dogsBefore = await disk(pm, "dogs");
+  await pm.run((b) => void b.dbFailures.set("plan", "database is locked"), null);
+  await pm.tile(ids[1]).click();
+  await pm.settle(150);
+  await sendToDogs(pm);
+  expect(await pm.dialogTitle()).toBe("Send sticker #2 to pack");
+  expect(await pm.dialog.locator("p", { hasText: "database is locked" }).innerText()).toBe(
+    "cannot write rename journal: database is locked; nothing was changed",
+  );
+  await pm.esc();
+  // The staged copy was removed again: the target is as it was.
+  expect(await disk(pm, "dogs")).toEqual(dogsBefore);
+  expect(await pm.stickerCount()).toBe("3 stickers");
 });
 
 e2e("[PV-13] deleting one sticker and several: the confirmation, the renumbering and the notice", async (e) => {

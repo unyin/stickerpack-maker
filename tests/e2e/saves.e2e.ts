@@ -21,7 +21,7 @@ e2e("[#37a] save as a new sticker: the pack picker, the format default, the neut
   await e.pressSave();
   expect(await e.page.locator("[data-slot=dialog-content]").count()).toBe(0);
   const note = await e.note();
-  expect(note).toMatch(/^Saved as 04\.png, sticker #4 of “Cats” \(\d+(\.\d)? KB\)\. Give it an Emoji String in the Emoji tab or the Pack Manager\./);
+  expect(note).toMatch(/^Saved as 004\.png, sticker #4 of “Cats” \(\d+(\.\d)? KB\)\. Give it an Emoji String in the Emoji tab or the Pack Manager\./);
   expect(await e.page.locator("p.editor-message button.editor-link").innerText()).toBe("Show in Pack Manager");
   expect(await lastSave(e)).toMatchObject({ format: "png", target: { kind: "append" }, emojiString: "" });
   expect(await e.dirty()).toBe(false);
@@ -119,7 +119,7 @@ e2e("[#37f] gone origin: Replace is disabled with the reason, Save as a new stic
   await e.pickPack("Cats");
   await e.pressSave();
   // the vanished sticker left two in the pack, so the new one is #3
-  expect(await e.note()).toMatch(/^Saved as 03\.png, sticker #3 of “Cats”/);
+  expect(await e.note()).toMatch(/^Saved as 003\.png, sticker #3 of “Cats”/);
   expect(await lastSave(e)).toMatchObject({ target: { kind: "append" } });
 });
 
@@ -133,7 +133,7 @@ e2e("[#38a] a PNG over the cap: Save as WEBP is offered and saves as WEBP", asyn
   await e.page.locator("[data-slot=dialog-content]").last().locator("button:has-text('Save as WEBP')").click();
   await e.page.waitForSelector("[data-slot=dialog-content]", { state: "detached" });
   expect(await lastSave(e)).toMatchObject({ format: "webp" });
-  expect(await e.note()).toMatch(/^Saved as 04\.webp, sticker #4 of “Cats” \(100\.0 KB, WEBP quality 100\)\./);
+  expect(await e.note()).toMatch(/^Saved as 004\.webp, sticker #4 of “Cats” \(100\.0 KB, WEBP quality 100\)\./);
 });
 
 e2e("[#38b] even WEBP too large: the give-up question; Maybe I can fix it returns to the Editor, Nah fuck it closes it", async (e) => {
@@ -279,7 +279,7 @@ e2e("[#41] after saving as WEBP the next save dialog starts on WEBP (also for a 
   await e.pickPack("Cats");
   await e.chooseFormat("webp");
   await e.pressSave();
-  expect(await e.note()).toMatch(/^Saved as 04\.webp/);
+  expect(await e.note()).toMatch(/^Saved as 004\.webp/);
   // same session: it now edits the saved WEBP sticker; its dialog starts on WEBP
   await e.openSave();
   expect(await e.checkedFormat()).toBe("webp");
@@ -293,7 +293,7 @@ e2e("[#41] after saving as WEBP the next save dialog starts on WEBP (also for a 
   await e.chooseFormat("png");
   await e.pickPack("Cats");
   await e.pressSave();
-  expect(await e.note()).toMatch(/^Saved as 05\.png/);
+  expect(await e.note()).toMatch(/^Saved as 005\.png/);
   await e.btn("Close").click();
   await e.page.waitForSelector(".editor-empty:not([hidden])");
   await e.openImage(FIX.square);

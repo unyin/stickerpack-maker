@@ -150,31 +150,75 @@ e2e("[PL-05] Delete asks first: Cancel is the safe default, and Esc keeps the pa
   expect((await pm.calls()).includes("delete_pack")).toBe(false);
 });
 
-e2e("[PL-06] deleting a pack removes its row and says so; a folder that cannot be removed is reported", async (e) => {
+/** The fake disk's files under a folder of the Library, by name inside it. */
+const filesIn = (pm: Pm, dir: string) =>
+  pm.run(
+    (b, d: string) => [...b.files.keys()].filter((k: string) => k.startsWith(`${d}\\`)).map((k: string) => k.slice(d.length + 1)).sort(),
+    dir,
+  );
+
+e2e("[PL-06] deleting a pack removes its row, its folder and files; a folder that cannot be removed is reported", async (e) => {
   const pm = new Pm(e);
-  await seed(pm, ["Dogs", "dogs"]);
-  const cats = await idOf(pm, "Cats");
-  const dogs = await idOf(pm, "Dogs");
+  await pm.run(async (b) => {
+    const dogs = b.addPackRow("Dogs", "dogs");
+    for (let i = 0; i < 2; i++) await b.addSticker(dogs, 512, 512, "🐶");
+    // Birds' Short Name edit is still pending: its files sit in the old folder, which is locked.
+    const birds = b.addPackRow("Birds", "birds");
+    b.packs.find((p: any) => p.id === birds).folderRenameFrom = "old_birds";
+    await b.addFile("C:\\Library\\old_birds\\001.png", 512, 512);
+    b.blockedPaths.set("C:\\Library\\old_birds", "Access is denied. (os error 5)");
+  }, null);
   await pm.showList();
+  expect(await filesIn(pm, "C:\\Library\\cats")).toEqual(["001.png", "002.png", "003.png"]);
   await pm.row("Cats").locator('button:has-text("Delete")').click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
   await pm.settle(150);
   await pm.clickDialog("Delete pack");
-  expect(await titles(pm)).toEqual(["Dogs"]);
+  expect(await titles(pm)).toEqual(["Dogs", "Birds"]);
   expect(await pm.listNotice()).toBe("Deleted “Cats”.");
+  // The folder and every file in it are gone from the disk.
+  expect(await filesIn(pm, "C:\\Library\\cats")).toEqual([]);
+  expect(await pm.run((b) => b.folders.has("cats"), null)).toBe(false);
 
-  // A locked folder: the row still goes, and the notice names the path to remove.
-  await pm.run((b, id: number) => void b.lockedFolders.set(id, "Access is denied. (os error 5)"), dogs);
-  await pm.showList();
+  // A locked folder: the row still goes, the notice names the path to remove, and the files stay.
+  await pm.run((b) => void b.blockedPaths.set("C:\\Library\\dogs", "Access is denied. (os error 5)"), null);
   await pm.row("Dogs").locator('button:has-text("Delete")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(150);
+  await pm.clickDialog("Delete pack");
+  expect(await titles(pm)).toEqual(["Birds"]);
+  expect(await pm.listNotice()).toBe(
+    "“Dogs” is gone from the Library, but its folder could not be removed (Access is denied. (os error 5)). Delete C:\\Library\\dogs yourself.",
+  );
+  expect(await filesIn(pm, "C:\\Library\\dogs")).toEqual(["001.png", "002.png"]);
+
+  // A pending folder rename: the leftover is the OLD folder, the one that still holds the files.
+  await pm.row("Birds").locator('button:has-text("Delete")').click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
   await pm.settle(150);
   await pm.clickDialog("Delete pack");
   expect(await titles(pm)).toEqual([]);
   expect(await pm.listNotice()).toBe(
-    "“Dogs” is gone from the Library, but its folder could not be removed (Access is denied. (os error 5)). Delete C:\\Library\\dogs yourself.",
+    "“Birds” is gone from the Library, but its folder could not be removed (Access is denied. (os error 5)). Delete C:\\Library\\old_birds yourself.",
   );
-  void cats;
+  expect(await filesIn(pm, "C:\\Library\\old_birds")).toEqual(["001.png"]);
+});
+
+e2e("[PL-06] a pack whose folder is already gone deletes cleanly, even where a lock is set", async (e) => {
+  const pm = new Pm(e);
+  await pm.showList();
+  // The folder vanished outside the app after the list was shown; nothing is left to remove.
+  await pm.run((b) => {
+    for (const k of [...b.files.keys()]) if (k.startsWith("C:\\Library\\cats\\")) b.files.delete(k);
+    b.folders.delete("cats");
+    b.blockedPaths.set("C:\\Library\\cats", "Access is denied. (os error 5)");
+  }, null);
+  await pm.row("Cats").locator('button:has-text("Delete")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(150);
+  await pm.clickDialog("Delete pack");
+  expect(await titles(pm)).toEqual([]);
+  expect(await pm.listNotice()).toBe("Deleted “Cats”.");
 });
 
 e2e("[PL-07] a row's badge is the most severe issue plus the others, each as a tooltip line", async (e) => {
