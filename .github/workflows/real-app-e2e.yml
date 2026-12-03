@@ -12,7 +12,11 @@ name: Real-app e2e
 # installed WebView2 runtime, at run time, on every run (it moves with the
 # runner image). A cheap ubuntu job keeps the suite compiling on Linux; it
 # cannot run there in this workflow because the runner's WebKitWebDriver is
-# not pinned and has not been proven against the suite.
+# not pinned and has not been proven against the suite. That job also
+# type-checks the suite's Windows-only #[cfg(windows)] code by cargo check-ing
+# it for the Windows target: `cargo check` needs no Windows linker, so a Linux
+# runner proves the MSVC build compiles the paths the host build never sees
+# (the round-2 lesson of o16's held-file leg).
 
 on:
   push:
@@ -152,6 +156,8 @@ jobs:
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
 
       - name: Cache the Rust build
         uses: Swatinem/rust-cache@v2
@@ -163,3 +169,10 @@ jobs:
       - name: Build the suite without running it
         working-directory: tests/real-app
         run: cargo test --no-run
+
+      # The suite's Windows-only code paths (the #[cfg(windows)] legs) are
+      # invisible to the host build above, so check them for the Windows
+      # target too; `cargo check` links nothing and needs no MSVC toolchain.
+      - name: Type-check the Windows-only legs
+        working-directory: tests/real-app
+        run: cargo check --tests --target x86_64-pc-windows-msvc
