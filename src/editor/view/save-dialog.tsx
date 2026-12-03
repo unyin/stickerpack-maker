@@ -167,6 +167,19 @@ function StickerSaveBody({
     save.title = why ?? "";
   }, [replacing, pack, now]);
 
+  // The initial focus on Save waits for the render that enables it: the start
+  // state below lands in the same tick as the focus, and a still-disabled
+  // button would refuse it, leaving the focus nowhere (SPM-107/G8). A Save that
+  // stays blocked (the origin is gone) hands the focus to the pack field.
+  const [focusSave, setFocusSave] = useState(false);
+  useEffect(() => {
+    if (!focusSave) return;
+    setFocusSave(false);
+    const save = handle.buttons.get("save");
+    if (save && !save.disabled) save.focus();
+    else picker.current?.focus();
+  }, [focusSave]);
+
   // The dialog's start state, once: where the origin sticker is now, and the
   // pack list's remembered pack. Then the initial focus (SPEC §6 Save).
   useEffect(() => {
@@ -188,7 +201,7 @@ function StickerSaveBody({
         if (!picked.current) setFormat(found.format);
       }
       if (replacing || initialFocus("save", picker.current!.selected() !== null) === "submit") {
-        handle.buttons.get("save")?.focus();
+        setFocusSave(true);
       } else picker.current!.focus();
     })();
     return () => {

@@ -19,10 +19,13 @@ const packItems = (e: Ed) => e.saveDialog.locator("[data-picker-popup=pack] [cmd
 
 /** Twelve numbered packs (so the ten-row PageDown step has room), the long-Titled one, and the seed's Cats. */
 const seedPacks = (e: Ed) =>
-  e.backend((b) => {
-    for (let n = 1; n <= 12; n++) b.addPack(`Pack ${n}`, `pack_${n}`, 2);
+  // addPack is async (one addSticker per sticker): await it, or the dialog loads half-built packs
+  e.backend(async (b) => {
+    for (let n = 1; n <= 12; n++) await b.addPack(`Pack ${n}`, `pack_${n}`, 2);
     // the page has no access to the test's own constants: the Title is spelled out
-    b.addPack("A pack whose Title runs on far past the picker's one narrow line", "long", 1);
+    await b.addPack("A pack whose Title runs on far past the picker's one narrow line", "long", 1);
+    // one Live pack, so the badge cell is checked against both statuses
+    b.packs.find((p: any) => p.title === "Pack 2").status = "live";
   });
 
 /** The save dialog with its pack field's list open. Seeds first: the dialog loads the packs once, on mount. */
@@ -87,8 +90,8 @@ e2e("[SPM-98] the pack picker keeps ONE highlight: hovering then ArrowDown moves
 
 e2e("[SPM-98] Enter picks the highlighted pack: the field shows its Title, the list closes, Save enables", async (e) => {
   await e.openImage(FIX.square);
-  await e.backend((b) => {
-    b.addPack("Dogs", "dogs", 2);
+  await e.backend(async (b) => {
+    await b.addPack("Dogs", "dogs", 2);
   });
   await e.openSave();
   const save = e.saveButton;
@@ -120,6 +123,7 @@ e2e("[SPM-98] one line per pack in the four old columns, a long Title ellipsizes
       const title = spans[0] as HTMLElement;
       return {
         text: (title.textContent ?? "").trim(),
+        cells: spans.map((s) => (s.textContent ?? "").trim()),
         columns: spans.length,
         height: Math.round(el.getBoundingClientRect().height * 10) / 10,
         // one row: the four cells' boxes share a horizontal band (stacked ones would not overlap at all)
@@ -136,6 +140,9 @@ e2e("[SPM-98] one line per pack in the four old columns, a long Title ellipsizes
   expect(rows.length).toBe(14);
   for (const row of rows) {
     expect(row.columns, row.text).toBe(4);
+    expect(row.cells.filter((cell) => cell !== "").length, `${row.text}: four cells, none blank`).toBe(4);
+    expect(row.cells[2], `${row.text}: the third cell is the pack's sticker count`).toMatch(/^\d+ stickers?$/);
+    expect(row.cells[3], `${row.text}: the fourth cell is the pack's Draft/Live badge`).toMatch(/^(Draft|Live)$/);
     expect(row.height, `${row.text}: one line of about 32px, not a stack`).toBeLessThan(40);
     expect(row.oneRow, `${row.text}: the four columns sit on one row`).toBe(true);
     for (let i = 1; i < row.lefts.length; i++) expect(row.lefts[i]!, `${row.text}: column ${i} is right of the one before`).toBeGreaterThan(row.lefts[i - 1]!);
@@ -146,6 +153,21 @@ e2e("[SPM-98] one line per pack in the four old columns, a long Title ellipsizes
   expect(long.ellipsis, "with an ellipsis").toBe("ellipsis");
   expect(long.nowrap).toBe("nowrap");
   expect(long.titleHeight, "and stays on one line").toBeLessThan(28);
+  // Each cell carries ITS pack's value, column by column (PackOption: Title, Short Name,
+  // sticker count, badge). The page's Cats (3 stickers), a seeded pack (2) and the
+  // long-Titled one (1) differ in the count cell, and all three differ in Title and
+  // Short Name, so a swapped, copied or recomputed value fails here.
+  const expected: Record<string, string[]> = {
+    Cats: ["Cats", "cats", "3 stickers", "Draft"],
+    "Pack 1": ["Pack 1", "pack_1", "2 stickers", "Draft"],
+    "Pack 2": ["Pack 2", "pack_2", "2 stickers", "Live"],
+    [LONG]: [LONG, "long", "1 sticker", "Draft"],
+  };
+  for (const [title, cells] of Object.entries(expected)) {
+    const row = rows.find((r) => r.text === title);
+    if (!row) throw new Error(`${title} is not listed: ${rows.map((r) => r.text).join(" | ")}`);
+    expect(row.cells, `${title}: Title, Short Name, sticker count and badge, each from this pack`).toEqual(cells);
+  }
 });
 
 e2e("[SPM-98] the font picker (the same Picker): arrow keys move its one highlight, its entries are one line", async (e) => {
@@ -236,15 +258,45 @@ function expectFlush(ends: Awaited<ReturnType<typeof rowEnds>>, what: string): v
   }
 }
 
+/** One shadow layer, with the offset/blur/spread numbers and the colour a computed `box-shadow` spells out. */
+type ShadowLayer = { color: string; x: number; y: number; blur: number; spread: number; inset: boolean };
+
+/** The highlight's inset layers: `inset 3px 0 var(--accent-ink)` is the row's left-edge accent bar. */
+async function insetBars(row: Locator): Promise<{ ink: string; bars: ShadowLayer[] }> {
+  return row.evaluate((el) => {
+    // A computed custom property keeps its authored token, so resolve --accent-ink through a probe.
+    const probe = document.createElement("span");
+    probe.style.color = "var(--accent-ink)";
+    el.appendChild(probe);
+    const ink = getComputedStyle(probe).color;
+    probe.remove();
+    const layers = getComputedStyle(el)
+      .boxShadow.split(/,(?![^(]*\))/)
+      .map((layer) => layer.trim())
+      .filter((layer) => layer !== "" && layer !== "none");
+    const bars = layers.flatMap((layer) => {
+      const m = layer.match(/^(.*?)\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+inset$/);
+      return m ? [{ color: m[1]!, x: +m[2]!, y: +m[3]!, blur: +m[4]!, spread: +m[5]!, inset: true }] : [];
+    });
+    return { ink, bars };
+  });
+}
+
 e2e("[SPM-102] the pickers' rows are flush with the dropdown's sides: square, no side inset, the highlight spans the full width, the accent bar stays", async (e) => {
   await openPackList(e);
   const items = packItems(e);
   expectFlush(await rowEnds(packPopup(e)), "pack picker");
-  // the highlighted row's fill is the full row, and its inset accent bar is still drawn
+  // The highlighted row's accent bar: 3px of --accent-ink down its LEFT edge, inset (picker.tsx's
+  // data-[selected=true]:shadow-[inset_3px_0_var(--accent-ink)]). Any other inset, any other
+  // colour, or the bar on every row, fails.
   await press(e, "ArrowDown");
   const [index] = await highlight(items);
-  const shadow = await items.nth(index).evaluate((el) => getComputedStyle(el).boxShadow);
-  expect(shadow, "the highlighted row keeps its inset accent bar").toMatch(/inset/);
+  const { ink, bars } = await insetBars(items.nth(index));
+  expect(bars, `the highlighted row's one inset bar, in the theme's accent ink (${ink})`).toEqual([
+    { color: ink, x: 3, y: 0, blur: 0, spread: 0, inset: true },
+  ]);
+  const plain = await insetBars(items.nth((index + 1) % (await items.count())));
+  expect(plain.bars, "a row that is not highlighted carries no inset bar").toEqual([]);
 });
 
 e2e("[SPM-102] the font picker (the same Picker) has the same flush, square rows", async (e) => {
