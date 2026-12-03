@@ -441,7 +441,7 @@ export class Backend {
       id,
       packId: pack.id,
       position: i + 1,
-      fileName: `${String(i + 1).padStart(2, "0")}.png`,
+      fileName: stickerFileName(i + 1, "png"),
       format: "png" as const,
       emojiString: emoji,
     }));
