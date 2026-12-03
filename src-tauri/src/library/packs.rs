@@ -992,6 +992,39 @@ mod tests {
     }
 
     #[test]
+    fn opening_an_externally_renamed_pack_recreates_its_folder_and_reports_missing_stickers() {
+        use crate::library::{desync, test_images};
+
+        let mut lib = Lib::new();
+        let pack = lib.create("Cats", Some("cats")).unwrap();
+        let sources = tempfile::tempdir().unwrap();
+        let new = ["A", "B"].map(|tag| {
+            let path = sources.path().join(format!("{tag}.png"));
+            fs::write(&path, test_images::png(tag)).unwrap();
+            stickers::NewSticker { path, emoji_string: "🐈".to_string() }
+        });
+        let added = stickers::add_stickers(&mut lib.conn, lib.dir.path(), pack.id, &new, None).unwrap();
+        assert!(added.rejected.is_empty(), "fixture stickers were rejected: {:?}", added.rejected);
+        let original = lib.path().join("cats");
+        let moved = lib.path().join("renamed_cats");
+        fs::rename(&original, &moved).unwrap();
+
+        let view = desync::open_pack(&lib.conn, lib.path(), pack.id, &desync::PresenceMemo::default()).unwrap();
+
+        assert_eq!(view.pack.short_name, "cats");
+        assert!(fs::read_dir(original).unwrap().next().is_none(), "the recreated folder should be empty");
+        assert_eq!(view.stickers.len(), new.len());
+        for (sticker, source) in view.stickers.iter().zip(new) {
+            assert!(sticker.missing, "{} should be Missing", sticker.sticker.file_name);
+            assert!(sticker.file.is_none());
+            assert_eq!(
+                fs::read(moved.join(&sticker.sticker.file_name)).unwrap(),
+                fs::read(source.path).unwrap()
+            );
+        }
+    }
+
+    #[test]
     fn short_name_case_only_edit_renames_the_folder() {
         let mut lib = Lib::new();
         let pack = lib.create("Pack", Some("my_pack")).unwrap();

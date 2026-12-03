@@ -89,6 +89,8 @@ pub fn copy_verified(source: &Path, dest: &Path) -> Result<(), String> {
     fault::before_copy(source, dest)?;
     fs::copy(source, dest)
         .map_err(|e| format!("cannot copy {} to {}: {e}", source.display(), dest.display()))?;
+    #[cfg(test)]
+    fault::after_copy(dest);
     let original = fs::read(source)
         .map_err(|e| format!("cannot read {}: {e}", source.display()))?;
     let copied = fs::read(dest)
@@ -391,6 +393,8 @@ pub(crate) fn roll_forward_with_fault(
         // original was already vacated (phase 1 runs to completion first).
         if !phase1_done {
             vacate(pack_dir, &steps)?;
+            conn.execute("UPDATE rename_journal SET phase = 1 WHERE pack_id = ?1", params![pack_id])
+                .map_err(|e| format!("cannot mark rename phase: {e}"))?;
         }
         fault(FaultPoint::AfterPhase1)?;
         // Complete phase 2 for any remaining temp (absent = already done, or
@@ -414,6 +418,7 @@ pub(crate) mod fault {
         /// 1-based number of the `copy_verified` call that fails, counted from when it was set.
         static FAIL_COPY_NUMBER: Cell<Option<usize>> = const { Cell::new(None) };
         static COPY_CALLS: Cell<usize> = const { Cell::new(0) };
+        static CORRUPT_NEXT_COPY: Cell<bool> = const { Cell::new(false) };
         /// Engine renames/removes, folder renames and folder deletes at or
         /// under this path fail, like a folder held open by another process.
         static BLOCKED: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -425,6 +430,11 @@ pub(crate) mod fault {
         FAIL_COPY_NUMBER.set(Some(n));
     }
 
+    /// Change one byte of the next nonempty copy on disk before verification.
+    pub(super) fn corrupt_next_copy() {
+        CORRUPT_NEXT_COPY.set(true);
+    }
+
     /// Make every engine file move, pack-folder rename and pack-folder
     /// delete at or under `path` fail until `reset()`.
     pub(crate) fn block(path: &Path) {
@@ -434,6 +444,7 @@ pub(crate) mod fault {
     pub(crate) fn reset() {
         FAIL_COPY_NUMBER.set(None);
         COPY_CALLS.set(0);
+        CORRUPT_NEXT_COPY.set(false);
         BLOCKED.with(|b| *b.borrow_mut() = None);
     }
 
@@ -457,6 +468,17 @@ pub(crate) mod fault {
             ));
         }
         Ok(())
+    }
+
+    pub(super) fn after_copy(dest: &Path) {
+        if CORRUPT_NEXT_COPY.get() {
+            let mut bytes = std::fs::read(dest).unwrap();
+            if let Some(first) = bytes.first_mut() {
+                *first ^= 0xff;
+                std::fs::write(dest, bytes).unwrap();
+                CORRUPT_NEXT_COPY.set(false);
+            }
+        }
     }
 
     pub(crate) fn check_blocked(path: &Path) -> std::io::Result<()> {
@@ -714,10 +736,8 @@ mod tests {
         }
     }
 
-    /// A recovery interrupted at each of its own steps must itself be
-    /// recoverable: replaying it lands on the committed state (ADR-0004).
-    /// Interrupting after the vacate pass or before the first placement is
-    /// safe today; the ignored SPM-100 tests below are the cases that are not.
+    /// A recovery interrupted before placing any files must be replayable
+    /// to the committed state (ADR-0004).
     #[test]
     fn an_interrupted_recovery_that_has_not_placed_anything_replays_cleanly() {
         for point in [FaultPoint::AfterPhase1, FaultPoint::Phase2Step(0)] {
@@ -747,14 +767,10 @@ mod tests {
         }
     }
 
-    /// SPM-100: `roll_forward` vacates and places without first writing
-    /// `phase = 1`, so a recovery interrupted after placing some files leaves
-    /// phase 0, and the next replay vacates again, re-permuting files that
-    /// already sit under their final names. Today the replay errors as
-    /// "conflicting files" (the temp of a later step is already occupied);
-    /// either way the pack does not reach the committed state.
+    /// SPM-100: after a partial placement, replay must skip vacating the
+    /// originals again. Otherwise it sees the placed file and a remaining
+    /// temp as a conflict.
     #[test]
-    #[ignore = "SPM-100: roll_forward re-permutes after an interrupted recovery"]
     fn an_interrupted_recovery_replays_to_the_committed_state() {
         let mut h = four_files();
         let steps = rotation_plan();
@@ -768,7 +784,7 @@ mod tests {
         })
         .unwrap_err();
         // Recovery dies after placing step 1 (001.png's content now sits at 002.png).
-        roll_forward_with_fault(&h.conn, h.path(), 1, &|p| {
+        let err = roll_forward_with_fault(&h.conn, h.path(), 1, &|p| {
             if p == FaultPoint::Phase2Step(1) {
                 Err("recovery crash".to_string())
             } else {
@@ -776,17 +792,15 @@ mod tests {
             }
         })
         .unwrap_err();
+        assert_eq!(err, "recovery crash");
         let replay = recover(&h.conn, h.path(), 1);
         assert!(replay.is_ok(), "the replay of an interrupted recovery failed: {replay:?}");
         assert_rotation_final(&h);
     }
 
-    /// SPM-100, the last-step case: recovery places every file but dies
-    /// before `clear_journal`. Phase is still 0, so the next replay vacates
-    /// the already-placed final files and permutes them a second time,
-    /// leaving filenames that hold the wrong sticker bytes.
+    /// SPM-100: after the last placement, replay must leave the final
+    /// files in place. Otherwise it silently permutes them a second time.
     #[test]
-    #[ignore = "SPM-100: roll_forward re-permutes after recovery dies before clearing the journal"]
     fn a_recovery_interrupted_after_every_placement_replays_to_the_committed_state() {
         let mut h = four_files();
         let steps = rotation_plan();
@@ -801,7 +815,7 @@ mod tests {
         .unwrap_err();
         // Recovery dies right after its last placement (step 3), before the journal is cleared.
         let last = steps.len() - 1;
-        roll_forward_with_fault(&h.conn, h.path(), 1, &|p| {
+        let err = roll_forward_with_fault(&h.conn, h.path(), 1, &|p| {
             if p == FaultPoint::Phase2Step(last) {
                 Err("recovery crash".to_string())
             } else {
@@ -809,6 +823,7 @@ mod tests {
             }
         })
         .unwrap_err();
+        assert_eq!(err, "recovery crash");
         let replay = recover(&h.conn, h.path(), 1);
         assert!(replay.is_ok(), "the replay of an interrupted recovery failed: {replay:?}");
         assert_rotation_final(&h);
@@ -856,6 +871,38 @@ mod tests {
         fs::write(h.path().join(temp_name(1)), "forged").unwrap();
         let err = recover(&h.conn, h.path(), 1).unwrap_err();
         assert!(err.contains("outside the app"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn recovery_preserves_a_file_put_at_a_final_name() {
+        let mut h = four_files();
+        let Harness { dir, conn } = &mut h;
+        let err = apply_plan_with_fault(conn, dir.path(), 1, &rotation_plan(), rotation_mutate, &|p| {
+            if p == FaultPoint::AfterPhase1Marked {
+                Err("simulated crash".to_string())
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap_err();
+        assert_eq!(err, "simulated crash");
+        let final_path = h.path().join("002.png");
+        fs::write(&final_path, "outside file").unwrap();
+
+        let replay = recover(&h.conn, h.path(), 1);
+        assert_eq!(
+            fs::read(&final_path).unwrap(),
+            b"outside file",
+            "recovery overwrote the outside file at 002.png"
+        );
+        let err = replay.unwrap_err();
+        assert!(err.contains("002.png") && err.contains("outside the app"), "unexpected error: {err}");
+        assert_eq!(h.read(&temp_name(1)).as_deref(), Some("A"));
+        assert_eq!(h.journal_count(), 1);
+
+        fs::remove_file(final_path).unwrap();
+        recover(&h.conn, h.path(), 1).unwrap();
+        assert_rotation_final(&h);
     }
 
     #[test]
@@ -955,6 +1002,48 @@ mod tests {
         assert_eq!(h.read(&staged), None);
         // Removing an already-absent name is not an error (rollback retry).
         remove_names(h.path(), &[staged]).unwrap();
+    }
+
+    #[test]
+    fn copy_verification_rejects_and_removes_same_length_corruption() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.png");
+        let dest = dir.path().join(".spm-tmp-copy.png");
+        let _reset = fault::Reset;
+        fault::corrupt_next_copy();
+
+        fs::write(&source, b"").unwrap();
+        copy_verified(&source, &dir.path().join(".spm-tmp-empty.png"))
+            .expect("an empty copy should leave the corruption armed for the next nonempty copy");
+
+        let original = b"sticker bytes";
+        fs::write(&source, original).unwrap();
+        let err = copy_verified(&source, &dest)
+            .expect_err("copy verification accepted bytes different from the source");
+        assert_eq!(err, format!("copy verification failed for {}", dest.display()));
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert!(!dest.exists(), "the corrupted copy was left on disk");
+    }
+
+    #[test]
+    fn remove_names_reports_the_first_error_and_continues() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("blocked-first");
+        let second = dir.path().join("blocked-second");
+        for path in [&first, &second] {
+            fs::create_dir(path).unwrap();
+            fs::write(path.join("keep"), b"keep these bytes").unwrap();
+        }
+        let staged = dir.path().join("staged.tmp");
+        fs::write(&staged, b"staged bytes").unwrap();
+
+        let names = ["missing.tmp", "blocked-first", "blocked-second", "staged.tmp"].map(str::to_string);
+        let err = remove_names(dir.path(), &names).expect_err("removal should report the first blocked name");
+        assert!(err.starts_with(&format!("cannot remove {}:", first.display())), "unexpected error: {err}");
+        assert!(!staged.exists(), "an earlier failure prevented later removal");
+        for path in [first, second] {
+            assert_eq!(fs::read(path.join("keep")).unwrap(), b"keep these bytes");
+        }
     }
 
     #[test]
