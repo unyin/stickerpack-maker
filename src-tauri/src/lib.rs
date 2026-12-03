@@ -67,13 +67,18 @@ pub fn model_cache_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Build the `main` window from its tauri.conf.json entry, which sets
-/// `create: false` so this is its only creation point: the e2e-seams build
-/// must hold the builder to hand msedgedriver's WebView2 variables to the
-/// webview before it exists (a built webview's browser arguments cannot
-/// change; `e2e_seams::webview2_driver_overrides`). The plain build gets
-/// the window tauri itself would have built from the same config: tauri's
-/// own setup runs this very `from_config(...).build()` for `create: true`
-/// windows right before the app's setup callback (tauri src/app.rs).
+/// `create: false` so this is its only creation point. The e2e-seams build
+/// marks the webview (the `__SPM_E2E_SEAMS__` initialization script the
+/// frontend's picker seam reads, src/dialog-seam.ts — a plain build makes no
+/// seam IPC at all), hands msedgedriver's WebView2 variables to the webview
+/// before it exists (a built webview's browser arguments cannot change;
+/// `e2e_seams::webview2_driver_overrides`), and logs the URL the webview
+/// ENDS UP on from the page-load hook (the builder-time `window.url()` reads
+/// `about:blank`, before navigation — a smoke check on it is vacuous). The
+/// plain build gets the window tauri itself would have built from the same
+/// config: tauri's own setup runs this very `from_config(...).build()` for
+/// `create: true` windows right before the app's setup callback (tauri
+/// src/app.rs).
 fn build_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config = app
         .config()
@@ -85,26 +90,20 @@ fn build_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
         .ok_or("no `main` window in tauri.conf.json")?;
     let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
     #[cfg(feature = "e2e-seams")]
+    let builder = builder
+        .initialization_script("window.__SPM_E2E_SEAMS__ = true;")
+        .on_page_load(|_webview, payload| {
+            // The URL after the load FINISHES: the smoke step waits for this
+            // line and fails on the dev server or about:blank (SPM-110, W5
+            // CI round 6 — the old builder-time note logged about:blank for
+            // a healthy build, so checking it could fail nothing).
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                e2e_seams::note(&format!("page load finished at {}", payload.url()));
+            }
+        });
+    #[cfg(feature = "e2e-seams")]
     let builder = e2e_seams::webview2_driver_overrides(builder);
-    #[cfg(feature = "e2e-seams")]
-    let window = builder.build()?;
-    #[cfg(not(feature = "e2e-seams"))]
     builder.build()?;
-    // The URL tauri resolved for the webview: the embedded frontend's
-    // custom protocol in a `tauri/custom-protocol` build, devUrl in one
-    // built without it (tauri src/manager/mod.rs `get_app_url`). The smoke
-    // step and the suite's launch wait both fail fast when it is the dev
-    // server — a binary like that can load nothing else (SPM-110, W5).
-    #[cfg(feature = "e2e-seams")]
-    e2e_seams::note(&format!(
-        "main window at {}",
-        window
-            .url()
-            .map(|url| url.to_string())
-            .unwrap_or_else(|e| format!("<no url: {e}>"))
-    ));
-    #[cfg(feature = "e2e-seams")]
-    e2e_seams::note("main window built");
     Ok(())
 }
 
@@ -184,8 +183,6 @@ pub fn run() {
             pack_commands::thumbnail_image,
             drag_commands::drag_sticker,
             drag_commands::drag_thumbnail,
-            #[cfg(feature = "e2e-seams")]
-            e2e_seams::e2e_seam_enabled,
             #[cfg(feature = "e2e-seams")]
             e2e_seams::e2e_dialog_open,
         ])

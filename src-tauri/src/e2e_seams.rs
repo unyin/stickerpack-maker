@@ -6,8 +6,10 @@
 //! absent there (see `.github/workflows/real-app-e2e.yml`).
 //!
 //! The suite drives the real app through WebDriver (`tauri-driver`), which
-//! cannot operate native OS dialogs. The seam replaces the webview's picker
-//! calls, and only those, with answers the test runner controls:
+//! cannot operate native OS dialogs. The seams mark the webview (the
+//! `__SPM_E2E_SEAMS__` initialization script, set in `lib.rs`
+//! `build_main_window`) and replace the webview's picker calls, and only
+//! those, with answers the test runner controls:
 //!
 //! - `SPM_E2E_DIALOG_ANSWERS` names a JSON file holding an array of answers,
 //!   consumed first in, first out: each picker call pops one. An element is
@@ -38,12 +40,10 @@ pub const DIALOG_ANSWERS_VAR: &str = "SPM_E2E_DIALOG_ANSWERS";
 /// Environment variable naming the crash directive file.
 pub const CRASH_FILE_VAR: &str = "SPM_E2E_CRASH_FILE";
 
-/// True whenever the seam build is running; lets the webview route picker
-/// calls to `e2e_dialog_open` instead of the native dialog (src/dialog-seam.ts).
-#[tauri::command]
-pub fn e2e_seam_enabled() -> bool {
-    true
-}
+/// The exit code of a simulated crash at a fault point (below): a number the
+/// suite and the driver log can tell apart from a panic (101) or a runtime
+/// abort, instead of a bare magic 80.
+pub const CRASH_EXIT_CODE: i32 = 80;
 
 /// One popped answer, as `open` would have returned it; None is cancel.
 #[tauri::command]
@@ -76,26 +76,33 @@ pub fn e2e_dialog_open() -> Option<Value> {
 }
 
 /// Kill the process if the crash file names this fault point. Called at the
-/// engine's phase boundaries (library/files.rs `production_fault`); `point` is
-/// the `FaultPoint` Debug name. Removing the file first keeps the directive
-/// one-shot even though the environment variable stays set in the driver.
-pub fn maybe_crash_at(point: &str) {
+/// engine's phase boundaries (library/files.rs `production_fault`) with the
+/// TYPED fault point, not a pre-formatted name: the directive file holds the
+/// `FaultPoint` Debug form ("AfterCommit", "Phase2Step(3)", …) because that
+/// is what the suite writes and the e2e_seams module owns the comparison.
+/// Removing the file first keeps the directive one-shot even though the
+/// environment variable stays set in the driver.
+pub fn maybe_crash_at(point: crate::library::files::FaultPoint) {
     let Ok(path) = std::env::var(CRASH_FILE_VAR) else { return };
     let Ok(named) = fs::read_to_string(&path) else { return };
-    if named.trim() != point {
+    if named.trim() != format!("{point:?}") {
         return;
     }
     if let Err(e) = fs::remove_file(&path) {
         eprintln!("e2e-seams: cannot remove the crash file: {e}");
     }
-    eprintln!("e2e-seams: exiting at fault point {point} as {CRASH_FILE_VAR} requested");
-    std::process::exit(80);
+    eprintln!("e2e-seams: exiting at fault point {point:?} as {CRASH_FILE_VAR} requested");
+    std::process::exit(CRASH_EXIT_CODE);
 }
 
-// The CI grep uses the `DIALOG_ANSWERS_VAR`/`CRASH_FILE_VAR` strings (and the
-// `e2e_seam_enabled` command name) as markers: all three live only in this
-// module, so a release binary built without the feature contains none of
-// them (see `.github/workflows/real-app-e2e.yml`).
+// The CI grep proves the plain release binary contains none of this module.
+// Its markers are the `SPM_E2E_*` environment variable NAMES above: those
+// strings exist only in this Rust module, so a plain build genuinely cannot
+// contain them. The webview flag (`__SPM_E2E_SEAMS__`) and the
+// `e2e_dialog_open` command name are NOT markers: both also appear in the
+// frontend bundle (src/dialog-seam.ts) — brotli-compressed into the binary's
+// embedded assets, so a byte grep would pass while the string is really
+// there (see `.github/workflows/real-app-e2e.yml`).
 
 // ---- msedgedriver's WebView2 variables (SPM-110, W5 CI round 3) ----
 
@@ -143,8 +150,12 @@ pub fn webview2_driver_overrides<'a>(
 
 // ---- the seam build's own log ----
 
-/// Where the seam build's log lines go: the suite's per-test directory,
-/// derived from the answers file's folder so no extra variable is needed.
+/// Where the seam build's log lines go: the SUITE'S PER-TEST DIRECTORY,
+/// derived as the answers file's parent — the file this process and the
+/// harness share through `SPM_E2E_DIALOG_ANSWERS` (tests/real-app/src/lib.rs
+/// `TestEnv` writes it there; the workflow's smoke step does the same), so
+/// no extra variable is needed. The log file is `app.log` beside the
+/// answers file.
 static APP_LOG: OnceLock<PathBuf> = OnceLock::new();
 
 /// Start the seam build's log and capture its panics. The app is a

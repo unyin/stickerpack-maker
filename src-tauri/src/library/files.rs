@@ -197,9 +197,11 @@ pub(crate) enum FaultPoint {
 /// feature is on, when the e2e suite can instead kill the process at a given
 /// fault point (tests/real-app, SPM-110) — exactly what a crash between the
 /// phases would do, leaving the committed journal for `recover` (ADR-0004).
+/// The fault point is passed TYPED; the seam owns the directive file's
+/// Debug-name format.
 pub(crate) fn production_fault(point: FaultPoint) -> Result<(), String> {
     #[cfg(feature = "e2e-seams")]
-    crate::e2e_seams::maybe_crash_at(&format!("{point:?}"));
+    crate::e2e_seams::maybe_crash_at(point);
     #[cfg(not(feature = "e2e-seams"))]
     let _ = point;
     Ok(())
