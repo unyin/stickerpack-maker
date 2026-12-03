@@ -90,7 +90,7 @@ the Windows system menu.
 - [PL-03] New pack… derives the Short Name from the Title, opens the new Draft pack, and puts it at the top of the list; a create the Library cannot save shows the core's reason in the dialog and creates nothing.
 - [PL-04] New pack… refuses a taken Short Name with the core's message; an edited Short Name is never derived again; a derived duplicate is made unique; a folder holding someone else's files counts as taken (refused when typed, skipped when derived, its files untouched).
 - [PL-05] Delete asks first: Cancel is the safe default (focused), Esc keeps the pack, nothing is deleted.
-- [PL-06] Deleting a pack removes its row, its folder and its files, and says so; a folder that cannot be removed is reported with the path to delete and its files stay (the OLD folder when a Short Name rename is pending); a folder already gone deletes cleanly.
+- [PL-06] Delete removes the row and its files, or reports the blocked folder path and keeps its files (the OLD folder for a pending rename). An already-absent folder deletes cleanly without a warning. The test-only remove-dir fault seam reports a blocked parent even when the pack folder is already gone.
 - [PL-06b] Deleting a Live pack: the dialog "Delete this Live pack locally?" says the folder and files go from this computer only and the pack stays on Telegram, plus the warning line; "Delete locally" / "Cancel" with Cancel focused; Esc keeps the pack and its files; confirming deletes the local folder and files.
 - [PL-07] A row's badge is the most severe issue plus "+N" for the others (Missing over emoji, a Missing thumbnail over emoji); hovering it opens the styled tooltip with each issue on a line of its own.
 - [PL-08] The status badge: a clean Draft reads "Ready to upload", a clean Live pack reads nothing.
@@ -104,17 +104,19 @@ the Windows system menu.
 - [PV-01] Title: Enter commits it; an empty or over-long Title is refused with the reason and the field reverts; `aria-invalid` follows the keystroke; a Title the Library cannot save shows the core's reason and the field reverts.
 - [PV-02] Short Name: editable in Draft (the pack folder and its files move on disk), refused with the core's slug rules or when a folder of that name holds other files; a blocked folder rename keeps the new name, says so, and Refresh finishes the move.
 - [PV-03] Go Live asks first ("Go Live" / "Keep Draft", Keep Draft focused; Esc keeps the Draft) and locks the Short Name; a Go Live the Library cannot save shows the core's reason and the pack stays a Draft.
-- [PV-04] Revert to Draft asks first ("Make Draft" / "Keep Live", Keep Live focused) and unlocks the Short Name.
+- [PV-04] Revert to Draft asks first ("Make Draft" / "Keep Live", Keep Live focused); a failed write reports the reason, keeps Live and leaves the Short Name locked. A successful retry unlocks it.
 - [PV-05] A Missing sticker: a write (deleting another sticker) reloads the view without re-scanning, so the vanished file is not flagged yet; Refresh finds it; then the tile flag, the count's warn state and its reason, the panel banner, disabled Edit and Send with the reason as the tooltip.
-- [PV-06] Add images… imports the valid files (the new file on disk holds the picked file's bytes), reports the rejected ones ("Not added" listing every rejected file with its own reason, two different reasons) and the empty-emoji flag on what arrived.
+- [PV-06] Add images… appends the valid file (the new file on disk matches the picked file's fingerprint), flags it as having no emoji, and lists both rejected files with their distinct reasons under "Not added".
 - [PV-07] Reorder mode: the toggle and its label, a drag that moves a sticker (`reorder_sticker`), the files on disk renamed to match with their bytes intact and nothing else left, Esc exits, selection is off in the mode.
 - [PV-08] Selection: click, Ctrl+click, Shift+click and Esc pick the detail or the aggregate panel.
 - [PV-09] The Emoji String box: the live count, both warnings (empty and >20), warn-only rather than blocking, and what is stored.
-- [PV-10] Send to pack… duplicates to another pack: the picker's gate, the source pack excluded, two stickers picked last-first appended in source order with their Emoji Strings, the copied files on the target's disk under the next names, and the source's files untouched.
+- [PV-10] Send to pack… duplicates to another pack: the picker's gate, the source pack excluded, and the visible copy count. Fake contract checks: two stickers picked last-first append in source order with their Emoji Strings, the target gets the next file names with the copied bytes, and source files stay untouched.
 - [PV-11] Send to pack… with "Delete originals after sending" (Move): the target gains the row and the file at its end, the source loses them and is renumbered on disk.
-- [PV-12] Send to pack… of three stickers where two copies fail reports both files with the core's `cannot copy …` reason, and changes nothing: both packs' files and the target's rows as before, no staged copy left.
+- [PV-12] Send to pack… of three stickers where two copies fail reports both `cannot copy …` reasons with Rust-shaped staging names, and changes nothing: both packs' files and the target's rows as before, no staged copy left.
 - [PV-12b] Send to pack… (Move) whose delete phase cannot finish: the notice reports the move and the core's "Not finished" reason, the reload's error shows beside it, the copy is at the target's end, and showing the Pack list (its recovery) finishes the deletion (files renumbered).
 - [PV-12c] Send to pack… whose append cannot be saved reports the core's reason ("…; nothing was changed") in the dialog, and the target is unchanged.
+- [PV-12d] Move whose source deletion cannot commit reports that originals were kept, with the original rows and files in place and the copy at the target's end.
+- [PV-12e] Move whose target append commits but cannot place a copy reports saved copies and kept originals. The target holds the staged bytes until the Pack list recovers it; opening the target then shows the new sticker and the final filename.
 - [PV-13] Deleting one sticker and several: the confirmation (Cancel the safe default for both, Esc deletes nothing), the renumbering of the rows and of the files on disk, and the notice.
 - [PV-14] Over 120 stickers: the count warns with the reason and the pack is not ready to go live.
 - [PV-15] The thumbnail slot: empty, present, deleted (with its confirmation) and Missing.
@@ -143,13 +145,15 @@ the Windows system menu.
 
 - [ST-01] Appearance: Light and Dark flip `data-theme`; a Dark choice survives a reload on a light OS; Follow system tracks the OS setting live and removes the override.
 - [ST-02] Emoji font: all four styles change the drawing stack; Custom asks for a file through the picker, reads it, names it in the "Using:" row, offers "Choose another file…", and switching away and back reuses the remembered file with no picker.
-- [ST-02b] Emoji font: Choose another file… repicks the Custom font (named, stored and drawn); a cancelled repick keeps it silently; a file the engine refuses shows the reason and the current font stays stored and drawn.
+- [ST-02b] Emoji font: Choose another file… repicks the Custom font (named, stored and drawn); a cancelled repick keeps it silently; a file the engine refuses shows the exact message with the browser's reason and the current font stays stored and drawn.
 - [ST-02c] Emoji font: a choice whose config write fails shows the core's "cannot write config <path>: <error>" and nothing changes (select, drawing stack, stored style); the same choice works once the write can succeed.
 - [ST-03] Emoji font: a wrong suffix is refused with the core's message and nothing sticks; a file the web engine refuses is reported as `<file name> looks like a font, but the app's embedded web engine refused to load it. (<the engine's raw error>)` (file name only, no directory, no further sentence, the bracket holding exactly the error this browser's engine gives for the same bytes) and the earlier style keeps rendering.
 - [ST-04] Library path: re-pointing at a picked library.db switches the Library (the file's folder is what is passed), says "Status: Ready", and lands back on Settings.
+- [ST-04b] Re-pointing at an intact Library when the config cannot be written reports the config error and keeps the previous Library.
 - [ST-05] Library path: a picked file that is not library.db is refused with Settings' own wording; Cancel keeps the Library and says nothing.
 - [ST-06] Library path: a folder without an intact Library is refused with the core's message and the old path stays.
 - [ST-07] Library path: Create fresh Library… confirms the folder first (Cancel holds the focus; Esc creates nothing and keeps the Library), then creates it, lands back on Settings and shows the new path.
+- [ST-07b] Creating a fresh Library when the config cannot be written leaves the new database on disk, reports the config error and keeps the previous Library selected.
 - [ST-08] Credits: Open licence texts asks the core to open them and says nothing on success, and shows the core's message on failure.
 - [ST-11] Library path: Create fresh Library… on a folder that already holds files is refused with the core's "is not empty" message and the old path stays.
 - [ST-09] An unusable Library boots on Settings with the shell's banner and the card's "Not usable: …" status.
@@ -184,14 +188,18 @@ the Windows system menu.
 `window.e2e.ts` and `tests/window-config.test.ts` (SPM-108, the window sizes and layout jumps outside the Editor; SPEC §6 Window):
 
 - [SPM-108] tauri.conf.json's one window opens at 1350×1000 with a 1100×600 minimum (unit test).
-- [SPM-108] At both sizes, read from tauri.conf.json, the Editor (an image open), the Pack list, a pack's view and Settings have no page-level overflow and no shown button leaves the window sideways.
-- [SPM-108] At 1350×1000, pointing at each Pack list row and row button, and at each pack-view header and panel button, moves or resizes no row, badge, tile, panel or button; the Refresh notice appearing moves none of them; a Settings card's message line filling in moves no card.
+- [SPM-108] At both sizes, read from tauri.conf.json, the Editor (an image open), the Pack list, a pack's view and Settings have no page-level overflow and no shown button leaves the window sideways. At 1100×600 the New pack dialog and its controls fit without clipping or overflow after the entrance animation.
+- [SPM-108] At 1350×1000, hovering the Pack list rows and row controls and pack-view header and panel buttons moves none of the measured elements. The Pack list reserves one line each for an error and a notice with no paragraph margins; a reorder error and a successful delete notice leave the list origin fixed. A Refresh notice moves no grid or panel; a Settings Library message moves no card.
+- [SPM-108] Android and Windows reserve no space for a font problem. A persisted Custom font that fails to load shows its reason without moving the Settings content below it.
 
 `disabled-hover.e2e.ts` (SPM-102, disabled controls keep hover hit-testing so their title shows; SPEC §2):
 
-- [SPM-102] Editor: disabled Undo, Redo and Crop receive the pointer at their centre and carry a title.
-- [SPM-102] Editor, busy: disabled Save and the Long/Short side select receive the pointer at their centre and carry a title.
-- [SPM-102] Pack Manager: a disabled Upload… (empty pack) and a Missing sticker's Open in explorer receive the pointer at their centre and carry a title.
+- [SPM-102] Editor: disabled Undo, Redo and Crop receive the pointer at their centre and carry their expected blocker titles.
+- [SPM-102] Editor, busy: disabled Save and the Long/Short side select receive the pointer at their centre and carry their expected descriptive titles.
+- [SPM-102] Pack Manager: disabled Upload… and From a copy of a sticker… (empty pack), and a Missing sticker's Open in explorer, receive the pointer at their centre and carry their expected blocker titles.
+- [SPM-108] Disabled Live Short Name, Missing Edit, Send, and the inline New pack… and Create and select controls receive the pointer at their centre and show their reasons.
+- [SPM-108] First-run Create Library receives the pointer at its centre and carries the missing-folder or creation-in-progress reason in its title and tooltip markup.
+- [SPM-108] Pack list Open, Delete, badge and grip, pack-view Refresh, and the Missing sticker in the thumbnail picker: moving away or clicking the hit-tested popup dismisses it. Each popup click makes no IPC call and leaves the measured UI state unchanged. For the Missing sticker, clicking the trigger also dismisses its tooltip without making an IPC call or changing the measured UI state.
 
 ### Native core and command contract (unit tests)
 

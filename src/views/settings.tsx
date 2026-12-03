@@ -241,7 +241,7 @@ function EmojiCard() {
       <Button variant="outline" type="button" hidden={preference !== "custom"} onClick={repick}>
         Choose another file…
       </Button>
-      <p className="message" role="alert" hidden={problem === null}>{problem ?? ""}</p>
+      <p className="message emoji-font-problem" role="alert" hidden={preference !== "custom"}>{problem ?? ""}</p>
       <p className="message" role="alert">{styleMessage.text}</p>
       <p className="muted">
         How emoji are drawn everywhere in the app. Android bundles Noto Color Emoji; Windows uses the system's Segoe UI Emoji; Custom uses a font file of yours, read from where it is — a broken or deleted file falls back to Android.

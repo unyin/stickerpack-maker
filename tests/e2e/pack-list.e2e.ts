@@ -8,7 +8,7 @@
 // packs avoid that Title.
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
-import { Pm } from "./harness/pack-manager";
+import { filesIn, Pm } from "./harness/pack-manager";
 
 /** Seed packs straight into the Library (no files: the list reads facts only). */
 const seed = (pm: Pm, ...packs: [string, string][]) =>
@@ -197,13 +197,6 @@ e2e("[PL-05] Delete asks first: Cancel is the safe default, and Esc keeps the pa
   expect((await pm.calls()).includes("delete_pack")).toBe(false);
 });
 
-/** The fake disk's files under a folder of the Library, by name inside it. */
-const filesIn = (pm: Pm, dir: string) =>
-  pm.run(
-    (b, d: string) => [...b.files.keys()].filter((k: string) => k.startsWith(`${d}\\`)).map((k: string) => k.slice(d.length + 1)).sort(),
-    dir,
-  );
-
 e2e("[PL-06] deleting a pack removes its row, its folder and files; a folder that cannot be removed is reported", async (e) => {
   const pm = new Pm(e);
   await pm.run(async (b) => {
@@ -251,21 +244,37 @@ e2e("[PL-06] deleting a pack removes its row, its folder and files; a folder tha
   expect(await filesIn(pm, "C:\\Library\\old_birds")).toEqual(["001.png"]);
 });
 
-e2e("[PL-06] a pack whose folder is already gone deletes cleanly, even where a lock is set", async (e) => {
+e2e("[PL-06] deleting a pack whose folder is already absent succeeds without a warning", async (e) => {
   const pm = new Pm(e);
   await pm.showList();
-  // The folder vanished outside the app after the list was shown; nothing is left to remove.
+  await pm.run((b) => {
+    for (const path of b.files.keys()) if (path.startsWith("C:\\Library\\cats\\")) b.files.delete(path);
+    b.folders.delete("cats");
+  }, null);
+  await pm.row("Cats").getByRole("button", { name: "Delete" }).click();
+  await pm.clickDialog("Delete pack");
+  expect(await titles(pm)).toEqual([]);
+  expect(await pm.listNotice()).toBe("Deleted “Cats”.");
+  expect(await pm.listMessage()).toBe("");
+});
+
+e2e("[PL-06] the remove-dir fault seam reports a blocked parent even when the pack folder is absent", async (e) => {
+  const pm = new Pm(e);
+  await pm.showList();
+  // files.rs engine_remove_dir_all checks the cfg(test) fault before touching the filesystem.
   await pm.run((b) => {
     for (const k of [...b.files.keys()]) if (k.startsWith("C:\\Library\\cats\\")) b.files.delete(k);
     b.folders.delete("cats");
-    b.blockedPaths.set("C:\\Library\\cats", "Access is denied. (os error 5)");
+    b.blockedPaths.set("C:\\Library", "Access is denied. (os error 5)");
   }, null);
   await pm.row("Cats").locator('button:has-text("Delete")').click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
   await pm.settle(150);
   await pm.clickDialog("Delete pack");
   expect(await titles(pm)).toEqual([]);
-  expect(await pm.listNotice()).toBe("Deleted “Cats”.");
+  expect(await pm.listNotice()).toBe(
+    "“Cats” is gone from the Library, but its folder could not be removed (Access is denied. (os error 5)). Delete C:\\Library\\cats yourself.",
+  );
 });
 
 e2e("[PL-06b] deleting a Live pack warns that Telegram keeps it, asks first, and deletes only the local folder", async (e) => {

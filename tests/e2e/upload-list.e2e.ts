@@ -8,7 +8,7 @@
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
 import type { Ed } from "./harness/editor";
-import { Pm } from "./harness/pack-manager";
+import { callsOf, Pm } from "./harness/pack-manager";
 
 const DRAFT_NOTE = "This pack is a Draft: press Go Live once @Stickers' /publish succeeds.";
 const SIZE_WARNING = "This pack has 121 stickers; Telegram allows at most 120. Remove 1 before uploading.";
@@ -43,8 +43,6 @@ async function openFruit(e: Ed): Promise<{ pm: Pm; ids: number[] }> {
 /** The stored Emoji Strings of these stickers. */
 const stored = (pm: Pm, ids: number[]) =>
   pm.run((b, list: number[]) => list.map((id) => b.stickers.find((s: any) => s.id === id).emojiString), ids);
-
-const callsOf = async (pm: Pm, cmd: string) => (await pm.calls()).filter((c) => c === cmd);
 
 /** The Upload list's row by index (0-based). */
 const rowAt = (pm: Pm, index: number) => pm.page.locator(".ul-list > li").nth(index);
@@ -494,7 +492,7 @@ e2e("[UL-10] the copy button copies that row's Emoji String and flashes the resu
   expect(await rowAt(pm, 1).locator("[role=status]").innerText()).toBe("Copied");
   // Only that row flashes.
   expect(await rowAt(pm, 0).locator(".ul-copy-cell button svg.icon-copy").count()).toBe(1);
-  await pm.settle(1400);
+  await copy.and(pm.page.locator(".tone-success")).waitFor({ state: "hidden", timeout: 5000 });
   expect(await copy.getAttribute("class")).not.toContain("tone-success");
   expect(await copy.locator("svg.icon-copy").count()).toBe(1);
   expect(await copy.locator("svg.icon-check").count()).toBe(0);

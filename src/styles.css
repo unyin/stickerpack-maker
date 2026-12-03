@@ -363,6 +363,11 @@ button:not([data-slot]):has(> .icon) {
   font-size: 14px;
 }
 
+.message.emoji-font-problem {
+  /* The persisted Custom font's fallback message can wrap to two lines. */
+  min-height: 2lh;
+}
+
 .first-run {
   max-width: 640px;
   margin: 8vh auto 0;

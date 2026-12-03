@@ -113,15 +113,7 @@ e2e("[ST-03] Emoji font: a wrong suffix and a file the web engine refuses are bo
   await pm.emojiSelect.selectOption("custom");
   await pm.settle(700);
   // The engine's own raw refusal of the same 40 zero bytes, asked of this browser directly.
-  const engineError = await pm.page.evaluate(async () => {
-    try {
-      await new FontFace("SPM probe", new Uint8Array(40)).load();
-      return "loaded";
-    } catch (err) {
-      return err instanceof Error ? err.message : String(err);
-    }
-  });
-  expect(engineError).not.toBe("loaded");
+  const engineError = await brokenFontError(pm);
   // Exact text: file NAME first (no directory), no second sentence, the engine's raw error in brackets.
   expect(await pm.cardMessages("Emoji font")).toEqual([
     `broken.ttf looks like a font, but the app's embedded web engine refused to load it. (${engineError})`,
@@ -131,6 +123,37 @@ e2e("[ST-03] Emoji font: a wrong suffix and a file the web engine refuses are bo
   expect(await emojiStack(pm)).toContain("SPM Noto Color Emoji");
   expect(await emojiStack(pm)).not.toContain("SPM Custom Emoji");
   expect((await pm.calls()).includes("set_emoji_style")).toBe(false);
+});
+
+async function brokenFontError(pm: Pm): Promise<string> {
+  const message = await pm.page.evaluate(async () => {
+    try {
+      await new FontFace("SPM probe", new Uint8Array(40)).load();
+      return "loaded";
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  });
+  expect(message).not.toBe("loaded");
+  return message;
+}
+
+e2e("[ST-04b] a re-point the app cannot save reports the config error and keeps the old Library", async (e) => {
+  const pm = new Pm(e);
+  await pm.showSettings();
+  const before = await pm.libraryPath();
+  await pm.run((b) => {
+    b.addLibraryDir("D:\\Restored");
+    b.configWriteFailure = "Access is denied. (os error 5)";
+  }, null);
+  await e.answerDialog("D:\\Restored\\library.db");
+  await pm.page.getByRole("button", { name: "Re-point to another Library…" }).click();
+  await pm.page.getByText(/^cannot write config /).waitFor({ timeout: 5000 });
+  expect(await pm.cardMessage("Library path")).toBe(
+    "cannot write config C:\\Users\\owner\\AppData\\Roaming\\com.stickerpackmaker.desktop\\config.json: Access is denied. (os error 5)",
+  );
+  expect(await pm.libraryPath()).toBe(before);
+  expect(await pm.run((b) => b.libraryPath, null)).toBe(before);
 });
 
 e2e("[ST-04] Library path: re-pointing at a picked library.db switches the Library and lands back on Settings", async (e) => {
@@ -238,6 +261,27 @@ e2e("[ST-07] Library path: Create fresh Library… confirms the folder first and
   expect(await pm.libraryPath()).toBe("E:\\Packs\\New Library");
   expect(await pm.libraryStatus()).toBe("Status: Ready");
   expect((await pm.calls()).filter((c) => c === "create_library")).toHaveLength(1);
+});
+
+e2e("[ST-07b] creating a fresh Library when config cannot be saved reports the error and keeps the old Library", async (e) => {
+  const pm = new Pm(e);
+  const folder = "E:\\Packs\\New Library";
+  await pm.showSettings();
+  const before = await pm.libraryPath();
+  await pm.run((b) => void (b.configWriteFailure = "Access is denied. (os error 5)"), null);
+
+  await e.answerDialog(folder);
+  await pm.card("Library path").getByRole("button", { name: "Create fresh Library…" }).click();
+  await pm.clickDialog("Create Library");
+  await pm.page.getByText(/^cannot write config /).waitFor({ timeout: 5000 });
+  expect(await pm.cardMessage("Library path")).toBe(
+    "cannot write config C:\\Users\\owner\\AppData\\Roaming\\com.stickerpackmaker.desktop\\config.json: Access is denied. (os error 5)",
+  );
+  expect(await pm.libraryPath()).toBe(before);
+  expect(await pm.libraryStatus()).toBe("Status: Ready");
+  expect(await pm.run((b) => b.libraryPath, null)).toBe(before);
+  // commands.rs creates the database before it tries to persist the selection.
+  expect(await pm.run((b, path) => b.libraryDirs.get(path)?.entries, folder)).toEqual(["library.db"]);
 });
 
 e2e("[ST-11] Library path: Create fresh Library… on a folder that already holds files is refused with the core's message", async (e) => {
@@ -348,8 +392,9 @@ e2e("[ST-02b] Emoji font: Choose another file… repicks the Custom font; a canc
   await e.answerDialog("C:\\fixtures\\broken.ttf");
   await repick.click();
   await pm.settle(700);
-  const [message] = await pm.cardMessages("Emoji font");
-  expect(message.startsWith("broken.ttf looks like a font, but the app's embedded web engine refused to load it. (")).toBe(true);
+  expect(await pm.cardMessages("Emoji font")).toEqual([
+    `broken.ttf looks like a font, but the app's embedded web engine refused to load it. (${await brokenFontError(pm)})`,
+  ]);
   expect(flat(await pm.emojiUsing())).toBe("Using: D:\\Fonts\\other.ttf");
   expect(await pm.run((b) => b.customEmojiFontPath, null)).toBe("D:\\Fonts\\other.ttf");
   expect(await pm.emojiSelect.inputValue()).toBe("custom");

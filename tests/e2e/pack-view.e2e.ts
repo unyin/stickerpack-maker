@@ -4,7 +4,7 @@
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
 import type { Ed } from "./harness/editor";
-import { Pm } from "./harness/pack-manager";
+import { callsOf, disk, Pm } from "./harness/pack-manager";
 
 /** The pack view of "Cats" (the page's seed pack: 3 stickers, no thumbnail). */
 async function openCats(e: Ed): Promise<Pm> {
@@ -13,10 +13,6 @@ async function openCats(e: Ed): Promise<Pm> {
   await pm.openByRowClick("Cats");
   return pm;
 }
-
-const disk = (pm: Pm, folder: string) => pm.run((b, f: string) => b.disk(f), folder) as Promise<Record<string, string>>;
-
-const callsOf = async (pm: Pm, cmd: string) => (await pm.calls()).filter((c) => c === cmd);
 
 e2e("[PV-01] Title: Enter commits it; an empty or over-long Title is refused and the field reverts", async (e) => {
   const pm = await openCats(e);
@@ -165,7 +161,7 @@ e2e("[PV-03] Go Live asks first (Keep Draft is the safe default) and locks the S
   );
 });
 
-e2e("[PV-04] Revert to Draft asks first (Keep Live is the safe default) and unlocks the Short Name", async (e) => {
+e2e("[PV-04] Revert to Draft asks first, keeps Live on a failed write, and unlocks the Short Name on retry", async (e) => {
   const pm = await openCats(e);
   await pm.run((b) => void (b.packs[0].status = "live"), null);
   await pm.refreshButton.click(); // an open check re-reads the row
@@ -182,6 +178,15 @@ e2e("[PV-04] Revert to Draft asks first (Keep Live is the safe default) and unlo
   expect(await pm.focusedLabel()).toBe("Keep Live");
   await pm.esc();
   expect(await pm.phaseBadge()).toBe("Live");
+
+  await pm.run((b) => void b.dbFailures.set("updatePack", "database is locked"), null);
+  const packId = await pm.run((b) => b.packs[0].id, null);
+  await pm.statusButton.click();
+  await pm.clickDialog("Make Draft");
+  expect(await pm.message()).toBe(`cannot update pack ${packId}: database is locked`);
+  expect(await pm.phaseBadge()).toBe("Live");
+  expect(await pm.shortNameInput.isDisabled()).toBe(true);
+  expect(await pm.run((b) => b.packs[0].status, null)).toBe("live");
 
   await pm.statusButton.click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
@@ -254,12 +259,7 @@ e2e("[PV-06] Add images… imports the valid files, reports every rejected one w
   // Only the valid file arrived, as #4, with wide.png's bytes.
   const files = await disk(pm, "cats");
   expect(Object.keys(files)).toEqual(["001.png", "002.png", "003.png", "004.png"]);
-  const wideFingerprint = await pm.run((b) => {
-    const bytes: Uint8Array = b.files.get("C:\\fixtures\\wide.png").bytes;
-    let h = 0x811c9dc5;
-    for (const byte of bytes) h = Math.imul(h ^ byte, 0x01000193) >>> 0;
-    return `${bytes.length}:${h.toString(16)}`;
-  }, null);
+  const wideFingerprint = await pm.run((b) => b.fingerprintOf("C:\\fixtures\\wide.png"), null);
   expect(files["004.png"]).toBe(wideFingerprint);
 
   await pm.showRejected.click();
@@ -408,7 +408,7 @@ e2e("[PV-09] the Emoji String box: the live count, both warnings, and what is st
   expect(await pm.emojiCount()).toBe("2 / 20");
 });
 
-e2e("[PV-10] Send to pack… copies to another pack: the picker, its gate, the append order and the files", async (e) => {
+e2e("[PV-10] Send to pack… copies to another pack: picker and gate; fake contract checks append order, emoji and files", async (e) => {
   const { pm, ids } = await openColors(e);
   await pm.run((b, list: number[]) => ["🍎", "🍏", "🫐"].forEach((emoji, i) => b.setEmoji(list[i], emoji)), ids);
   const source = await disk(pm, "colors");
@@ -537,10 +537,10 @@ e2e("[PV-12] Send to pack… that cannot copy reports every failed file in the c
   const lines = (await pm.dialog.locator("li").allInnerTexts()).map((t) => t.trim());
   expect(lines).toHaveLength(2);
   expect(lines[0]).toMatch(
-    /^001\.png: cannot copy C:\\Library\\colors\\001\.png to C:\\Library\\dogs\\\.spm-tmp-add-\d+: The device is not ready\. \(os error 21\)$/,
+    /^001\.png: cannot copy C:\\Library\\colors\\001\.png to C:\\Library\\dogs\\\.spm-tmp-add-\d+-\d+: The device is not ready\. \(os error 21\)$/,
   );
   expect(lines[1]).toMatch(
-    /^003\.png: cannot copy C:\\Library\\colors\\003\.png to C:\\Library\\dogs\\\.spm-tmp-add-\d+: The process cannot access the file because it is being used by another process\. \(os error 32\)$/,
+    /^003\.png: cannot copy C:\\Library\\colors\\003\.png to C:\\Library\\dogs\\\.spm-tmp-add-\d+-\d+: The process cannot access the file because it is being used by another process\. \(os error 32\)$/,
   );
   await pm.esc();
   // Nothing changed: the source keeps all three, the target holds no copy and no leftover temp.
@@ -555,17 +555,17 @@ e2e("[PV-12b] Send to pack… (Move) whose delete phase cannot finish reports th
   const { pm, ids } = await openColors(e);
   await addDogs(pm);
   const before = await disk(pm, "colors");
-  // The first original is held open elsewhere: the deletion commits but its file cannot move yet.
-  await pm.run((b) => void b.blockedPaths.set("C:\\Library\\colors\\001.png", "Access is denied. (os error 5)"), null);
+  // The deletion commits and vacates its files, but removing the first temp fails in place().
+  await pm.run((b) => void b.blockedPaths.set("C:\\Library\\colors\\.spm-tmp-0", "Access is denied. (os error 5)"), null);
   await pm.tile(ids[0]).click();
   await pm.settle(150);
   await sendToDogs(pm, true);
   expect(await pm.notice()).toBe(
-    "Moved 1 sticker to “Dogs”. Not finished: cannot rename C:\\Library\\colors\\001.png to temp: Access is denied. (os error 5); " +
+    "Moved 1 sticker to “Dogs”. Not finished: cannot delete C:\\Library\\colors\\.spm-tmp-0: Access is denied. (os error 5); " +
       "the deletion is saved and finishes the next time the pack is opened.",
   );
   // The view's reload hits the same lock; its reason shows beside the report.
-  expect(await pm.message()).toBe("cannot rename C:\\Library\\colors\\001.png to temp: Access is denied. (os error 5)");
+  expect(await pm.message()).toBe("cannot delete C:\\Library\\colors\\.spm-tmp-0: Access is denied. (os error 5)");
   // The copy is safe in the target, at its end, with the original's bytes.
   const dogs = await disk(pm, "dogs");
   expect(Object.keys(dogs)).toEqual(["001.png", "002.png"]);
@@ -597,6 +597,47 @@ e2e("[PV-12c] Send to pack… whose append cannot be saved reports the core's re
   // The staged copy was removed again: the target is as it was.
   expect(await disk(pm, "dogs")).toEqual(dogsBefore);
   expect(await pm.stickerCount()).toBe("3 stickers");
+});
+
+e2e("[PV-12d] Move whose source deletion cannot commit reports originals kept and keeps both sets of files", async (e) => {
+  const { pm, ids } = await openColors(e);
+  await addDogs(pm);
+  const source = await disk(pm, "colors");
+  const target = await disk(pm, "dogs");
+  await pm.run((b) => {
+    const colors = b.packs.find((p: any) => p.shortName === "colors");
+    b.dbFailures.set(`plan:${colors.id}`, "database is locked");
+  }, null);
+  await pm.tile(ids[0]).click();
+  await sendToDogs(pm, true);
+  expect(await pm.notice()).toBe(
+    "Copied 1 sticker to “Dogs”. Not finished: cannot write rename journal: database is locked; the originals were kept.",
+  );
+  expect((await pm.tiles()).map((t) => t.id)).toEqual(ids);
+  expect(await disk(pm, "colors")).toEqual(source);
+  expect(await disk(pm, "dogs")).toEqual({ ...target, "002.png": source["001.png"] });
+});
+
+e2e("[PV-12e] Move whose target append commits but cannot place a copy reports saved copies and keeps originals", async (e) => {
+  const { pm, ids } = await openColors(e);
+  await addDogs(pm);
+  const source = await disk(pm, "colors");
+  const target = await disk(pm, "dogs");
+  await pm.run((b) => void b.blockedPaths.set("C:\\Library\\dogs\\.spm-tmp-0", "Access is denied. (os error 5)"), null);
+  await pm.tile(ids[0]).click();
+  await sendToDogs(pm, true);
+  expect(await pm.notice()).toBe(
+    "Copied 1 sticker to “Dogs”. Not finished: cannot rename temp to C:\\Library\\dogs\\002.png: Access is denied. (os error 5); " +
+      "the copies are saved and finish the next time the target pack is opened; originals were kept.",
+  );
+  expect((await pm.tiles()).map((t) => t.id)).toEqual(ids);
+  expect(await disk(pm, "colors")).toEqual(source);
+  expect(await disk(pm, "dogs")).toEqual({ ...target, ".spm-tmp-0": source["001.png"] });
+  await pm.run((b) => b.blockedPaths.clear(), null);
+  await pm.backToList();
+  await pm.openByRowClick("Dogs");
+  expect(await pm.stickerCount()).toBe("2 stickers");
+  expect(await disk(pm, "dogs")).toEqual({ ...target, "002.png": source["001.png"] });
 });
 
 e2e("[PV-13] deleting one sticker and several: the confirmation, its safe default, the renumbered files and the notice", async (e) => {
@@ -726,19 +767,10 @@ e2e("[PV-16] the copy button copies the Emoji String and flashes the result", as
   // The flash: a green button, the check icon, and the polite live region's text.
   expect(await copy.getAttribute("class")).toContain("tone-success");
   expect((await pm.page.locator(".pm-emoji-side [role=status]").innerText()).trim()).toBe("Copied");
-  await pm.settle(1400);
+  await copy.and(pm.page.locator(".tone-success")).waitFor({ state: "hidden", timeout: 5000 });
   expect(await copy.getAttribute("class")).not.toContain("tone-success");
   expect((await pm.page.locator(".pm-emoji-side [role=status]").innerText()).trim()).toBe("");
 });
-
-/** A file's fingerprint on the fake disk, in the same form as `disk()` gives (bytes:FNV-1a). */
-const fingerprintOf = (pm: Pm, path: string) =>
-  pm.run((b, p: string) => {
-    const bytes: Uint8Array = b.files.get(p).bytes;
-    let h = 0x811c9dc5;
-    for (const byte of bytes) h = Math.imul(h ^ byte, 0x01000193) >>> 0;
-    return `${bytes.length}:${h.toString(16)}`;
-  }, path) as Promise<string>;
 
 /** Wait until the Editor shows an opened image. */
 async function editorOpened(e: Ed): Promise<void> {
@@ -778,7 +810,10 @@ e2e("[PV-17] Edit asks Edit / Replace… / Cancel: Cancel is the safe default, R
   await pm.clickDialog("Replace…");
   await pm.settle(600);
   expect(await pm.notice()).toBe("Sticker #2 replaced.");
-  expect(await disk(pm, "colors")).toEqual({ ...before, "002.png": await fingerprintOf(pm, "C:\\fixtures\\wide.png") });
+  expect(await disk(pm, "colors")).toEqual({
+    ...before,
+    "002.png": await pm.run((b, path: string) => b.fingerprintOf(path), "C:\\fixtures\\wide.png"),
+  });
   expect((await pm.tiles()).map((t) => [t.id, t.position])).toEqual([
     [ids[0], "1"],
     [ids[1], "2"],

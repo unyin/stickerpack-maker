@@ -420,13 +420,19 @@ export class Backend {
   disk(folder: string): Record<string, string> {
     const prefix = `${this.folderDir(folder)}\\`;
     const out: Record<string, string> = {};
-    for (const [path, file] of [...this.files].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const path of [...this.files.keys()].sort()) {
       if (!path.startsWith(prefix)) continue;
-      let h = 0x811c9dc5;
-      for (const byte of file.bytes) h = Math.imul(h ^ byte, 0x01000193) >>> 0;
-      out[path.slice(prefix.length)] = `${file.bytes.length}:${h.toString(16)}`;
+      out[path.slice(prefix.length)] = this.fingerprintOf(path);
     }
     return out;
+  }
+
+  /** Test control: fingerprint the bytes of a Library or fixture file. */
+  fingerprintOf(path: string): string {
+    const { bytes } = this.fileOf(path);
+    let hash = 0x811c9dc5;
+    for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+    return `${bytes.length}:${hash.toString(16)}`;
   }
 
   /** Test control: the sticker as the Library holds it now (a test that sends ones it did not create needs the ids). */
@@ -690,7 +696,8 @@ export class Backend {
 
   /** files::stage_copy + copy_verified: copy `source` into the pack folder under a fresh temp name. */
   private stageCopy(dir: string, source: string): string {
-    const name = `${TEMP_PREFIX}add-${this.stageSeq++}`;
+    const nanos = BigInt(Date.now()) * 1_000_000n;
+    const name = `${TEMP_PREFIX}add-${nanos}-${this.stageSeq++}`;
     const dest = join(dir, name);
     const failure = this.copyFailures.get(source);
     if (failure) throw new Error(`cannot copy ${source} to ${dest}: ${failure}`);
@@ -707,7 +714,17 @@ export class Backend {
 
   /** A path the fault lever blocks (files::fault::check_blocked); the io error's text, else null. */
   private blockedError(path: string): string | null {
-    return this.blockedPaths.get(path) ?? null;
+    for (const [dir, error] of this.blockedPaths) {
+      if (path === dir || path.startsWith(dir.endsWith("\\") ? dir : `${dir}\\`)) return error;
+    }
+    return null;
+  }
+
+  /** commands.rs set_library_path / set_emoji_style save before assigning the config. */
+  private saveConfig(): void {
+    if (this.configWriteFailure !== null) {
+      throw new Error(`cannot write config ${CONFIG_FILE}: ${this.configWriteFailure}`);
+    }
   }
 
   /** A one-shot SQLite failure for `op` (dbFailures lever): throws `wrap(error)` and clears it. */
@@ -727,8 +744,10 @@ export class Backend {
   private applyPlan(packId: number, steps: Step[], mutate: () => void): void {
     this.rollForward(packId);
     const dir = this.packDirOf(packId);
+    // A pack-scoped "plan:<id>" fault can fail the second plan of a Send.
+    const dbOp = this.dbFailures.has(`plan:${packId}`) ? `plan:${packId}` : "plan";
     if (steps.length === 0) {
-      this.dbStep("plan", (e) => `cannot start transaction: ${e}`);
+      this.dbStep(dbOp, (e) => `cannot start transaction: ${e}`);
       mutate();
       return;
     }
@@ -744,7 +763,7 @@ export class Backend {
         );
       }
     }
-    this.dbStep("plan", (e) => `cannot write rename journal: ${e}`);
+    this.dbStep(dbOp, (e) => `cannot write rename journal: ${e}`);
     mutate();
     this.pendingPlans.set(packId, { steps, phase: 0 });
     this.rollForward(packId);
@@ -775,10 +794,14 @@ export class Backend {
       const temp = join(dir, `${TEMP_PREFIX}${i}`);
       const file = this.files.get(temp);
       if (!file) return;
+      const blocked = this.blockedError(temp);
       if (step.to !== null) {
         const dest = join(dir, step.to);
         if (this.files.has(dest)) throw tampered(dest);
+        if (blocked) throw new Error(`cannot rename temp to ${dest}: ${blocked}`);
         this.files.set(dest, file);
+      } else if (blocked) {
+        throw new Error(`cannot delete ${temp}: ${blocked}`);
       }
       this.files.delete(temp);
     });
@@ -869,7 +892,8 @@ export class Backend {
         if (this.documentsFailure) throw new Error(`cannot resolve Documents folder: ${this.documentsFailure}`);
         return "C:\\Users\\owner\\Documents\\Stickerpack Library";
       case "create_library": {
-        // library::create_fresh: a new folder, or an existing EMPTY one.
+        // commands.rs create_library creates the database before set_library_path saves the config.
+        // library::create_fresh requires a new folder or an existing EMPTY one.
         const dir = String(args.path);
         const existing = this.libraryDirs.get(dir);
         if (existing && existing.entries.length > 0) {
@@ -879,6 +903,7 @@ export class Backend {
           );
         }
         this.libraryDirs.set(dir, { entries: ["library.db"], schemaOk: true });
+        this.saveConfig();
         this.libraryPath = dir;
         this.libraryStatus = "ready";
         this.libraryError = null;
@@ -887,6 +912,7 @@ export class Backend {
       }
       case "repoint_library": {
         this.validateIntact(String(args.path));
+        this.saveConfig();
         this.libraryPath = args.path;
         this.libraryStatus = "ready";
         this.libraryError = null;
@@ -899,10 +925,7 @@ export class Backend {
         if (!["android", "twemoji", "windows", "custom"].includes(args.style)) {
           throw new Error(`unknown emoji style: ${args.style}`);
         }
-        // commands.rs set_emoji_style: the config is written before memory changes (config.rs save).
-        if (this.configWriteFailure) {
-          throw new Error(`cannot write config ${CONFIG_FILE}: ${this.configWriteFailure}`);
-        }
+        this.saveConfig();
         this.emojiStyle = args.style;
         if (args.customPath) this.customEmojiFontPath = args.customPath;
         return this.appState();
@@ -989,12 +1012,13 @@ export class Backend {
         let leftover: { path: string; reason: string } | null = null;
         for (const folder of folders) {
           const dir = this.folderDir(folder);
-          if (!this.folderExists(folder)) continue; // ErrorKind::NotFound
+          // packs::delete_pack calls engine_remove_dir_all, which checks the fault before fs.
           const blocked = this.blockedError(dir);
           if (blocked) {
             leftover ??= { path: dir, reason: blocked };
             continue;
           }
+          if (!this.folderExists(folder)) continue; // ErrorKind::NotFound
           this.folders.delete(folder);
           for (const path of [...this.files.keys()]) if (path.startsWith(`${dir}\\`)) this.files.delete(path);
         }
@@ -1047,9 +1071,9 @@ export class Backend {
       }
       case "reorder_sticker": {
         const sticker = this.sticker(args.stickerId);
+        this.openPackFiles(sticker.packId);
         const list = this.stickersOf(sticker.packId);
         if (args.newPosition < 1 || args.newPosition > list.length) throw new Error(`position ${args.newPosition} is outside 1-${list.length}`);
-        this.openPackFiles(sticker.packId);
         const from = list.findIndex((s) => s.id === sticker.id);
         const [moved] = list.splice(from, 1);
         list.splice(args.newPosition - 1, 0, moved!);
@@ -1058,13 +1082,13 @@ export class Backend {
         return this.packView(sticker.packId, false);
       }
       case "delete_stickers": {
+        this.openPackFiles(args.packId);
         const list = this.stickersOf(args.packId);
         const ids: number[] = args.stickerIds;
         if (ids.length === 0) throw new Error("no stickers selected");
         const wanted = new Set(ids);
         const selected = list.filter((s) => wanted.has(s.id));
         if (selected.length !== wanted.size) throw new Error(`some selected stickers are not in pack ${args.packId}`);
-        this.openPackFiles(args.packId);
         const kept = list.filter((s) => !wanted.has(s.id));
         this.applyNewOrder(args.packId, kept.map((s) => this.keep(s)), selected);
         return this.packView(args.packId, false);
