@@ -72,7 +72,11 @@ export function Tip({ text, children }: TipProps) {
       {/* A click closes through Base UI's own close action. The popup is a
           portal element, so the pointer is the popup's: the control beneath
           never receives that click, and no event gymnastics are needed. */}
-      <TooltipContent onClick={() => actions.current?.close()}>{text}</TooltipContent>
+      {/* pre-line: a multi-line text (the Pack list's status badge lists one issue per
+          line, SPEC §6) breaks where its "\n"s are, instead of running together. */}
+      <TooltipContent className="whitespace-pre-line" onClick={() => actions.current?.close()}>
+        {text}
+      </TooltipContent>
     </Tooltip>
   );
 }

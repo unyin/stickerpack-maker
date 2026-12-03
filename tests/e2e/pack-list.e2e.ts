@@ -322,6 +322,28 @@ e2e("[PL-07] a row's badge is the most severe issue plus the others, each as a t
   const catsRow = (await pm.rows()).find((r) => r.title === "Cats")!;
   expect(catsRow.status).toBe("Ready to upload");
   expect(catsRow.thumb).toBe("No thumbnail: Telegram shows the first sticker");
+  // What the owner sees: hovering the badge opens the styled tooltip, one issue per line.
+  const badge = pm.row("Dogs").locator(".pm-status-cell [data-slot=badge]");
+  expect(await e.hoverTip(badge)).toBe("1 sticker is Missing\n2 stickers' Emoji Strings are outside 1–20");
+  const tip = pm.page.locator("[data-slot=tooltip-content]").last();
+  const lineHeight = parseFloat(await tip.evaluate((n) => getComputedStyle(n).lineHeight));
+  expect((await tip.boundingBox())!.height).toBeGreaterThanOrEqual(2 * lineHeight);
+});
+
+e2e("[PL-07] a Missing thumbnail outranks an emoji issue, and both show in the tooltip", async (e) => {
+  const pm = new Pm(e);
+  await pm.run(async (b) => {
+    const id = b.addPackRow("Birds", "birds");
+    for (let i = 1; i <= 2; i++) await b.addSticker(id, 512, 512, "🐦");
+    await b.addThumbnail(id);
+    b.dropThumbnailFile(id);
+    b.setEmoji(b.stickerIds(id)[1], "");
+  }, null);
+  await pm.showList();
+  const row = (await pm.rows()).find((r) => r.title === "Birds")!;
+  expect(row.status).toBe("Thumbnail Missing +1");
+  const badge = pm.row("Birds").locator(".pm-status-cell [data-slot=badge]");
+  expect(await e.hoverTip(badge)).toBe("The thumbnail file is Missing\n1 sticker's Emoji String is outside 1–20");
 });
 
 e2e("[PL-08] the status badge: a clean Draft reads Ready to upload, a clean Live pack reads nothing", async (e) => {
@@ -353,6 +375,24 @@ e2e("[PL-09] a grip drag reorders the list; Esc mid-drag cancels it", async (e) 
   expect((await pm.calls()).filter((c) => c === "reorder_pack")).toHaveLength(1);
   // The drag's trailing click must not open the pack either.
   expect(await pm.page.locator(".pm-list").count()).toBe(1);
+});
+
+e2e("[PL-09b] a drop the Library cannot store is reported in the core's words and the list keeps its order", async (e) => {
+  const pm = new Pm(e);
+  await seed(pm, ["Dogs", "dogs"], ["Birds", "birds"]);
+  await pm.showList();
+  await pm.run((b) => void b.dbFailures.set("reorderPacks", "database is locked"), null);
+  await pm.dragRow("Birds", "Cats");
+  await pm.settle(300);
+  expect(await pm.listMessage()).toBe("cannot reorder packs: database is locked");
+  // The list shows the stored order, not the dropped one, and the Library kept it.
+  expect(await titles(pm)).toEqual(["Cats", "Dogs", "Birds"]);
+  expect(await pm.run((b) => b.packs.map((p: any) => p.title), null)).toEqual(["Cats", "Dogs", "Birds"]);
+  // The next drop works and clears the message.
+  await pm.dragRow("Birds", "Cats");
+  await pm.settle(300);
+  expect(await titles(pm)).toEqual(["Birds", "Cats", "Dogs"]);
+  expect(await pm.listMessage()).toBe("");
 });
 
 e2e("[PL-10] a row click opens its pack; the tab names it and the back button returns to the list", async (e) => {

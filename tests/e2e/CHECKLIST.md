@@ -92,9 +92,10 @@ the Windows system menu.
 - [PL-05] Delete asks first: Cancel is the safe default (focused), Esc keeps the pack, nothing is deleted.
 - [PL-06] Deleting a pack removes its row, its folder and its files, and says so; a folder that cannot be removed is reported with the path to delete and its files stay (the OLD folder when a Short Name rename is pending); a folder already gone deletes cleanly.
 - [PL-06b] Deleting a Live pack: the dialog "Delete this Live pack locally?" says the folder and files go from this computer only and the pack stays on Telegram, plus the warning line; "Delete locally" / "Cancel" with Cancel focused; Esc keeps the pack and its files; confirming deletes the local folder and files.
-- [PL-07] A row's badge is the most severe issue plus "+N" for the others, each issue as a tooltip line.
+- [PL-07] A row's badge is the most severe issue plus "+N" for the others (Missing over emoji, a Missing thumbnail over emoji); hovering it opens the styled tooltip with each issue on a line of its own.
 - [PL-08] The status badge: a clean Draft reads "Ready to upload", a clean Live pack reads nothing.
 - [PL-09] A grip drag reorders the list (`reorder_pack`); Esc mid-drag cancels a drop that would have changed the order.
+- [PL-09b] A drop the Library cannot store shows the core's "cannot reorder packs: …" in the list's message line, the list and the Library keep the old order, and the next drop works and clears the line.
 - [PL-10] A row click opens its pack; the tab names it and the back button returns to the list.
 - [PL-11] A pack whose full open check fails says so in its row, and opening it reports the reason.
 
