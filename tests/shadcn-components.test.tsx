@@ -81,7 +81,8 @@ test("a picker with a choice shows it and keeps its list closed", () => {
   const html = picker({ value: "DejaVu Sans" });
   expect(html).toContain('value="DejaVu Sans"');
   // The list is drawn but hidden and empty, so nothing hangs open under the field.
-  expect(html).toMatch(/<div hidden="" class="absolute top-full left-0[^"]*"/);
+  // The font list sits at its static position under the field (SPM-107/G14: its root is unpositioned).
+  expect(html).toMatch(/<div hidden="" class="absolute [^"]*w-\[300px\]" data-picker-popup="font"/);
   expect(html).toContain('data-picker="font"');
 });
 

@@ -82,7 +82,10 @@ export function Picker<T>({
       vimBindings={false}
       value={open ? highlight : ""}
       onValueChange={setHighlight}
-      className="relative size-auto min-w-0 overflow-visible rounded-none! bg-transparent p-0"
+      // The font root is deliberately NOT positioned (a block, so the popup's static position is
+      // right under the field): the popup's containing block is then outside the panel body, whose
+      // shrunk-window scroll mode (overflow, SPM-95) cannot clip it. It stays a DOM descendant.
+      className={`size-auto min-w-0 overflow-visible rounded-none! bg-transparent p-0 ${kind === "font" ? "block" : "relative"}`}
       data-picker={kind}
     >
       <Tip text={tooltip}>
@@ -114,8 +117,8 @@ export function Picker<T>({
       </Tip>
       <div
         hidden={!open}
-        className={`absolute top-full left-0 z-30 mt-1 overflow-hidden rounded-lg border border-input bg-popover shadow-lg ${
-          kind === "font" ? "w-[300px]" : "w-full"
+        className={`absolute z-30 mt-1 overflow-hidden rounded-lg border border-input bg-popover shadow-lg ${
+          kind === "font" ? "w-[300px]" : "top-full left-0 w-full"
         }`}
         data-picker-popup={kind}
         onMouseDown={(event) => {
