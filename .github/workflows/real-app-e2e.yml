@@ -127,10 +127,63 @@ jobs:
           cargo build --release --features tauri/custom-protocol
           $binary = "target\release\stickerpack-maker.exe"
           $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($binary))
-          foreach ($marker in @("e2e_seam_enabled", "SPM_E2E_DIALOG_ANSWERS", "SPM_E2E_CRASH_FILE")) {
+          # The markers are the SPM_E2E_* environment variable NAMES: those
+          # strings exist ONLY in the Rust seam module
+          # (src-tauri/src/e2e_seams.rs), so a plain build genuinely cannot
+          # contain them. The webview flag (__SPM_E2E_SEAMS__) and the
+          # e2e_dialog_open command name are NOT markers: both also appear
+          # in the frontend bundle (src/dialog-seam.ts), brotli-compressed
+          # into the binary's embedded assets, so a byte grep for them would
+          # pass while the string is really there.
+          foreach ($marker in @("SPM_E2E_DIALOG_ANSWERS", "SPM_E2E_CRASH_FILE")) {
             if ($text.Contains($marker)) { throw "the release build contains the seam marker $marker" }
           }
           Write-Host "the plain release binary contains none of the seam markers"
+
+      # build.rs embeds windows-app-manifest.xml into EVERY linked exe via
+      # /MANIFEST:EMBED (the MSVC linker), because tauri-build's own
+      # resource-compiler embedding cannot reach test targets. That is one
+      # of the plain build's two deliberate deviations from a stock
+      # tauri-build app (the other: main window `create: false` +
+      # build_main_window in src-tauri/src/lib.rs), so prove the embedded
+      # manifest is exactly what tauri-build itself would have embedded:
+      # the repo's windows-app-manifest.xml is copied verbatim from
+      # tauri-build 2.7.6's default (tauri-build/src/windows-app-manifest.xml,
+      # embedded through include_str! at tauri-build/src/lib.rs
+      # `WindowsAttributes::app_manifest`) — the Common Controls v6
+      # dependency the dialog plugin needs. This step runs BEFORE the seams
+      # build overwrites the plain exe in target/release.
+      - name: Check the plain exe's embedded app manifest
+        working-directory: src-tauri
+        shell: pwsh
+        run: |
+          $mt = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter mt.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "\\x64\\mt\.exe$" } |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $mt) { throw "no mt.exe under the Windows Kits (it ships with the Windows SDK on the runner)" }
+          Write-Host "using $($mt.FullName)"
+          $out = Join-Path $env:RUNNER_TEMP "app-manifest.xml"
+          & $mt.FullName -inputresource:"target\release\stickerpack-maker.exe;#1" -out:$out
+          if ($LASTEXITCODE -ne 0) { throw "mt.exe could not extract the manifest (exit $LASTEXITCODE)" }
+          $extracted = [xml](Get-Content $out -Raw)
+          $default = [xml](Get-Content "windows-app-manifest.xml" -Raw)
+          $dep = $extracted.assembly.dependency.dependentAssembly.assemblyIdentity
+          $want = $default.assembly.dependency.dependentAssembly.assemblyIdentity
+          foreach ($name in @("type", "name", "version", "processorArchitecture", "publicKeyToken", "language")) {
+            if ($dep.$name -ne $want.$name) {
+              throw "the embedded manifest's Common Controls dependency $name is '$($dep.$name)', the repo file (tauri-build's default) says '$($want.$name)'"
+            }
+          }
+          Write-Host "the embedded manifest carries tauri-build's default Common Controls v6 dependency:"
+          Write-Host "  name=$($dep.name) version=$($dep.version) processorArchitecture=$($dep.processorArchitecture) publicKeyToken=$($dep.publicKeyToken) language=$($dep.language)"
+          Copy-Item $out "app-manifest.xml"
+
+      - name: Upload the embedded app manifest
+        uses: actions/upload-artifact@v7
+        with:
+          name: plain-release-app-manifest
+          path: src-tauri/app-manifest.xml
+          if-no-files-found: error
 
       - name: Build the release app with the seams
         working-directory: src-tauri
@@ -139,11 +192,11 @@ jobs:
         run: cargo build --release --features e2e-seams,tauri/custom-protocol
 
       # A cheap gate before the suite: launch the built exe directly, no
-      # driver, and check it is still alive ~10 s later, dumping its own log
-      # (the seam build writes app.log beside its seam files) and its
-      # stderr. This tells "the app cannot start" apart from "the driver
-      # cannot attach" without reading WebDriver tea leaves. Killed by the
-      # captured PID, tree-wide, like the suite kills its drivers.
+      # driver, and watch its own log (the seam build writes app.log beside
+      # its seam files) and its stderr. This tells "the app cannot start"
+      # apart from "the driver cannot attach" without reading WebDriver tea
+      # leaves. Killed by the captured PID, tree-wide, like the suite kills
+      # its drivers — on every path, the try/finally sees to that.
       - name: Smoke-launch the built app (no driver)
         working-directory: src-tauri
         shell: pwsh
@@ -152,41 +205,79 @@ jobs:
         run: |
           $logs = Join-Path $env:SPM_E2E_LOGS "smoke"
           New-Item -ItemType Directory -Force -Path $logs | Out-Null
-          # The seam variables the suite sets too: the answers file's folder
-          # is where the app's own log lands; [] answers every picker with
-          # cancel, and the crash file never names a fault point.
+          # The seam variables the suite sets too: the app's own log lands
+          # in the answers file's folder (e2e_seams.rs init_log derives its
+          # directory from the answers file's parent — the one shared
+          # contract with the harness and this step); [] answers every
+          # picker with cancel, and the crash file never names a fault point.
           $env:SPM_E2E_DIALOG_ANSWERS = Join-Path $logs "dialog-answers.json"
           Set-Content -Path $env:SPM_E2E_DIALOG_ANSWERS -Value "[]"
           $env:SPM_E2E_CRASH_FILE = Join-Path $logs "crash-point.txt"
+          $appLog = Join-Path $logs "app.log"
           $exe = (Resolve-Path "target\release\stickerpack-maker.exe").Path
-          $p = Start-Process -FilePath $exe -PassThru `
-            -RedirectStandardError (Join-Path $logs "stderr.txt") `
-            -RedirectStandardOutput (Join-Path $logs "stdout.txt")
-          Start-Sleep -Seconds 10
-          Write-Host "--- the app's own log:"
-          Get-Content (Join-Path $logs "app.log") -ErrorAction SilentlyContinue
-          Write-Host "--- its stderr:"
-          Get-Content (Join-Path $logs "stderr.txt") -ErrorAction SilentlyContinue
-          if ($p.HasExited) {
-            throw "smoke: the app exited by itself with code $($p.ExitCode) — an app-start problem, not a driver problem"
+          $p = $null
+          try {
+            $p = Start-Process -FilePath $exe -PassThru `
+              -RedirectStandardError (Join-Path $logs "stderr.txt") `
+              -RedirectStandardOutput (Join-Path $logs "stdout.txt")
+            # "setup complete" is the seam log's last setup milestone
+            # (src-tauri/src/lib.rs: config loaded, then setup complete).
+            # Poll the app's own log for it under a deadline instead of
+            # sleeping a fixed 10 s: a fixed sleep says nothing about
+            # readiness, and an app that hangs before setup never gets
+            # caught by a liveness check alone.
+            $deadline = (Get-Date).AddSeconds(60)
+            $ready = $false
+            while ((Get-Date) -lt $deadline) {
+              if ($p.HasExited) { throw "smoke: the app exited by itself with code $($p.ExitCode) — an app-start problem, not a driver problem" }
+              if ((Test-Path $appLog) -and (Select-String -Path $appLog -Pattern "setup complete" -Quiet)) { $ready = $true; break }
+              Start-Sleep -Milliseconds 250
+            }
+            if (-not $ready) {
+              throw "smoke: the app's log shows no 'setup complete' line within 60 s — the app never finished its setup; the log and stderr in this step's tail say why"
+            }
+            Write-Host "smoke: setup complete, and the app is still running"
+
+            # The URL the webview ENDS UP on: the seams build logs the
+            # page-load Finished event ("page load finished at <url>",
+            # src-tauri/src/lib.rs on_page_load). The old builder-time URL
+            # note always read about:blank — the URL before navigation —
+            # so a check on it could fail nothing (CI round 6). Wait for
+            # the page-load line, then refuse the dev server and
+            # about:blank: a binary built without tauri/custom-protocol
+            # lands the webview on the dev server, and no test can pass
+            # after that (CI round 5).
+            $urlLine = $null
+            $deadline = (Get-Date).AddSeconds(30)
+            while (-not $urlLine -and ((Get-Date) -lt $deadline)) {
+              $urlLine = Get-Content $appLog -ErrorAction SilentlyContinue |
+                Where-Object { $_ -like "e2e-seams: page load finished at *" } | Select-Object -First 1
+              if (-not $urlLine) { Start-Sleep -Milliseconds 250 }
+            }
+            if (-not $urlLine) {
+              throw "smoke: the app's log has no 'page load finished at <url>' line — the webview never finished loading"
+            }
+            $url = $urlLine -replace "^e2e-seams: page load finished at ", ""
+            if ($url -like "http://localhost:5173*") {
+              throw "smoke: the webview is on the dev server ($url): the binary was built without tauri/custom-protocol"
+            }
+            if ($url -like "*about:blank*") {
+              throw "smoke: the webview finished on $url — the frontend never loaded"
+            }
+            Write-Host "smoke: the webview finished loading at $url"
+          } finally {
+            # Every path dumps the logs and kills the app by its captured
+            # PID, tree-wide (the try/finally is the round-1 review item:
+            # taskkill used to run on the success path only).
+            Write-Host "--- the app's own log:"
+            Get-Content $appLog -ErrorAction SilentlyContinue
+            Write-Host "--- its stderr:"
+            Get-Content (Join-Path $logs "stderr.txt") -ErrorAction SilentlyContinue
+            if ($p -and -not $p.HasExited) {
+              taskkill /PID $p.Id /T /F | Out-Null
+              Write-Host "smoke: the app was killed by its captured PID"
+            }
           }
-          # The seam build logs the URL tauri resolved for the webview
-          # ("main window at <url>", src-tauri/src/lib.rs). It must not be
-          # devUrl: a binary built without tauri/custom-protocol lands the
-          # webview on the dev server, and no test can pass after that (CI
-          # round 5). Failing here names the build mistake, not a timeout.
-          $urlLine = Get-Content (Join-Path $logs "app.log") -ErrorAction SilentlyContinue |
-            Where-Object { $_ -like "e2e-seams: main window at *" } | Select-Object -First 1
-          if (-not $urlLine) {
-            throw "smoke: the app's log has no 'main window at <url>' line — the seam build never reached the window"
-          }
-          $url = $urlLine -replace "^e2e-seams: main window at ", ""
-          if ($url -like "http://localhost:5173*") {
-            throw "smoke: the webview is on the dev server ($url): the binary was built without tauri/custom-protocol"
-          }
-          Write-Host "smoke: the webview is at $url (not the dev server)"
-          Write-Host "the app is still running after 10 s"
-          taskkill /PID $p.Id /T /F | Out-Null
 
       - name: Run the real-app suite
         working-directory: tests/real-app
@@ -204,7 +295,7 @@ jobs:
       # matched: a step's %TEMP% is not the runner's temp dir.
       - name: Upload the logs and screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: real-app-e2e-logs
           path: real-app-logs
