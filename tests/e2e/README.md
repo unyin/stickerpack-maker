@@ -11,8 +11,11 @@ side replaced by an in-memory fake that lives in the page. Nothing under `src/` 
 first run) for the Pack Manager and Settings. The Sheet-reviewed items' measured halves are `[S-xx]`
 (`sheet-review.e2e.ts`), the Owner-only items' page halves are `[O-xx]` (`owner-only.e2e.ts`), and
 regression tests outside the checklist start with the Trekker task id instead, e.g. `[SPM-98] ...`.
-`tests/checklist-ids.test.ts` cross-checks every id against `CHECKLIST.md`: an id the suite runs must
-appear there, and an id claimed as automated must have a test. The results of the last full run are in
+`tests/checklist-ids.test.ts` cross-checks every id against `CHECKLIST.md`: every id a test runs must be
+claimed by the id table (a sub-letter test like `#8b` is claimed by its number's range), every id claimed as
+automated must have a test (a claimed number is backed by its sub-letter tests; the only ids allowed to go
+untested are the ones a manual section owns and nothing claims), and every id-bearing file must be listed in
+the table, under a name that is a real file. The results of the last full run are in
 `e2e-results.md`, beside the worktree directory (`spm-worktrees/e2e-results.md`).
 
 ## Run
