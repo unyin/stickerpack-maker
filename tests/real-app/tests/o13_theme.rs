@@ -22,6 +22,26 @@ async fn body(env: &h::TestEnv) -> h::R {
         // The Settings tab needs a configured Library (the first-run screen
         // has no shell), so create one through the real flow first.
         h::create_library(&app, &library.to_string_lossy()).await?;
+
+        // The theme preference lives in the WebView's localStorage
+        // (theme.ts, key "stickerpack.theme"), which survives both the
+        // config wipe and this process: a previous run that failed after a
+        // choice left it behind, and booting on it would make the
+        // "Follow system" expectation compare against a stale override.
+        // Clear it and reload, so the boot state is the OS's own theme.
+        app.client
+            .execute(
+                "window.localStorage.removeItem('stickerpack.theme')",
+                vec![],
+            )
+            .await
+            .map_err(|e| format!("clear the stored theme preference: {e}"))?;
+        app.client
+            .refresh()
+            .await
+            .map_err(|e| format!("reload the app: {e}"))?;
+        h::wait_for(&app.client, h::by_text("button", "Settings"), 30).await?;
+
         h::show_tab(&app, "Settings").await?;
 
         // The window theme before any choice: the OS's own (Follow system).
