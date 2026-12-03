@@ -207,6 +207,13 @@ export class Backend {
   /** What `open_licence_texts` answers: null = opens, else the failure. */
   licenceFailure: string | null = null;
   /**
+   * What `editor_background_model_status` answers (ml::ModelStatus,
+   * src-tauri/src/ml/mod.rs:28-30): `downloaded` mirrors the cached model file
+   * being present (ml/download.rs:41). The default is cached; a test sets
+   * `downloaded: false` to reach the app's download question.
+   */
+  backgroundModel: { downloaded: boolean; sizeBytes: number } = { downloaded: true, sizeBytes: 176_000_000 };
+  /**
    * The folders that exist on the fake disk, by path, with their entries and whether a
    * `library.db` in them carries our schema marker (library::validate_intact /
    * create_fresh read exactly this). The current Library's folder is intact.
@@ -334,6 +341,32 @@ export class Backend {
   addLibraryDir(path: string, entries: string[] = ["library.db"], schemaOk = true): void {
     this.libraryDirs.set(path, { entries, schemaOk });
   }
+
+  /**
+   * Test control: prepare a SECOND Library at `path` holding one pack whose
+   * stickers carry the given ids. Re-pointing at it loads ITS rows, ids
+   * included — exactly what the real core does (`set_library_path` swaps the
+   * open database and `lock.reset()` clears the presence memo,
+   * src-tauri/src/commands.rs:79-98), so ids that collide between the two
+   * databases are the app's generation bookkeeping to survive (O-06).
+   */
+  async prepareOtherLibrary(path: string, title: string, shortName: string, stickerIds: number[], emoji = "😀"): Promise<void> {
+    this.addLibraryDir(path);
+    const pack: Pack = { id: stickerIds[0]!, title, shortName, status: "draft", thumbnail: null, folderRenameFrom: null };
+    const stickers: Sticker[] = stickerIds.map((id, i) => ({
+      id,
+      packId: pack.id,
+      position: i + 1,
+      fileName: `${String(i + 1).padStart(2, "0")}.png`,
+      format: "png" as const,
+      emojiString: emoji,
+    }));
+    const { bytes, mime } = await this.makeImage(512, 512);
+    for (const s of stickers) this.files.set(join(join(path, shortName), s.fileName), { bytes, mime, width: 512, height: 512 });
+    this.otherLibrary = { path, packs: [pack], stickers };
+  }
+  /** The prepared second Library (see `prepareOtherLibrary`); loaded by `repoint_library`. */
+  otherLibrary: { path: string; packs: Pack[]; stickers: Sticker[] } | null = null;
 
   /** Test control: a loadable font file (the app's own bundled Twemoji face) at a path. */
   async addFontFile(path: string): Promise<void> {
@@ -685,12 +718,22 @@ export class Backend {
       }
       case "repoint_library": {
         this.validateIntact(String(args.path));
+        // set_library_path (commands.rs:79-98): the new database's rows load,
+        // and `lock.reset()` clears the presence memo — per Library, not per pack.
+        this.presence.clear();
+        if (this.otherLibrary && this.otherLibrary.path === args.path) {
+          this.packs = this.otherLibrary.packs;
+          this.stickers = this.otherLibrary.stickers;
+          this.folders = new Set(this.otherLibrary.packs.map((p) => p.shortName));
+          this.nextId = Math.max(...this.otherLibrary.stickers.map((s) => s.id), ...this.otherLibrary.packs.map((p) => p.id)) + 1;
+        }
         this.libraryPath = args.path;
         this.libraryStatus = "ready";
         this.libraryError = null;
         this.generation++;
-        // The new Library here is the same data restored elsewhere: ids still resolve in the
-        // backend, so "gone" can only come from the app's own Library-generation bookkeeping.
+        // The re-pointed Library is a different database: whether its ids collide
+        // with the previous one's is the app's bookkeeping to survive (O-06);
+        // the backend keeps no memory of the old Library.
         return this.appState();
       }
       case "set_emoji_style": {
@@ -1061,7 +1104,7 @@ export class Backend {
         return im.effect(layer, m.effect);
       }
       case "editor_background_model_status":
-        return { downloaded: true, sizeBytes: 176_000_000 };
+        return this.backgroundModel;
       case "editor_remove_background": {
         const m = header("x-remove-background");
         return im.frameOf(im.removeBackground(this.rasterOf(body, m)));
