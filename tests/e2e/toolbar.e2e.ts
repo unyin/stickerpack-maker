@@ -5,17 +5,40 @@ import { FIX, type Ed } from "./harness/editor";
 
 const TOOL_TAB_OF: Record<string, string> = { Move: "Select", Rectangle: "Select", Lasso: "Select", Wand: "Select", Erase: "Paint", Restore: "Paint", Warp: "Paint", Outline: "Effects", Glow: "Effects" };
 
-e2e("[#10b] an enabled control shows its SPEC §2 tooltip (Name (Shortcut) — description) in the styled Tooltip, not the native title; a disabled one (Undo) falls back to its contract text", async (e) => {
+// The SPEC §2 copy of three controls, spelled out: the Name (Shortcut) — description the owner reads.
+// A typo in either half, or a shortcut rebound away from SPEC §6's table (V, Shift+E, Ctrl+Z), has to fail
+// here — comparing the popup with the control's own attribute could not, both came from one string.
+const MOVE_TIP = "Move (V) — Drag layers to move them, or empty space to pan";
+const RESTORE_TIP =
+  "Restore (Shift+E) — Paint on the selected image layer (or the base image) to bring back what was removed or erased";
+const FIT_TIP =
+  "Fit in 512 — Scale everything on the canvas together, as one image, so its longest side is 512 px; the canvas becomes 512×512 with transparent padding";
+const UNDO_BLOCKED_TIP = "Undo (Ctrl+Z) — Nothing to step back to yet";
+
+e2e("[#10b] an enabled control's styled tooltip carries the SPEC §2 text (Name (Shortcut) — description) with SPEC §6's shortcut, not the native title; a disabled one (Undo) keeps its contract text as the native title", async (e) => {
   await e.openImage(FIX.photo);
   const undo = e.btn("Undo");
-  const fit = e.btn("Fit in 512");
-  for (const [loc, stem] of [[fit, "Fit in 512"], [e.tool("Move"), "Move"]] as const) {
-    const text = await e.hoverTip(loc);
-    expect(text, `${stem}: the popup carries the control's contract text`).toBe(await e.title(loc));
-    expect(text, `${stem}: Name — description`).toMatch(/^.+ — .+/);
-    expect(await loc.getAttribute("title"), `${stem}: no native title while enabled`).toBeNull();
-  }
-  expect(await e.title(undo)).toMatch(/^Undo \(Ctrl\+Z\) — /);
+  const fitted = e.btn("Fit in 512");
+  expect(await e.hoverTip(fitted), "Fit: the popup shows the SPEC copy").toBe(FIT_TIP);
+  expect(await fitted.getAttribute("title"), "Fit: no native title while enabled").toBeNull();
+  // A popup takes the pointer (SPEC §2, #10c) and hangs over the tabs beside its trigger: move off both and
+  // wait for it to go before clicking anything else, or the click lands on the popup instead.
+  const park = async () => {
+    await e.page.mouse.move(0, 0);
+    await e.page.locator("[data-slot=tooltip-content][data-open]").first().waitFor({ state: "hidden", timeout: 5000 });
+  };
+  await park();
+  await e.toolTab("Paint"); // each tool button only shows on its own category
+  const restore = e.tool("Restore");
+  expect(await e.hoverTip(restore), "Restore: the popup shows the SPEC copy").toBe(RESTORE_TIP);
+  expect(await restore.getAttribute("title"), "Restore: no native title while enabled").toBeNull();
+  await park();
+  await e.toolTab("Select");
+  const move = e.tool("Move");
+  expect(await e.hoverTip(move), "Move: the popup shows the SPEC copy").toBe(MOVE_TIP);
+  expect(await move.getAttribute("title"), "Move: no native title while enabled").toBeNull();
+  // A disabled control has no styled popup: its reason is the native title (Name (Shortcut) — reason).
+  expect(await e.title(undo)).toBe(UNDO_BLOCKED_TIP);
 });
 
 e2e("[#10c] a tooltip stays open while hovered and its popup takes the pointer: clicking the popup dismisses it without reaching the control beneath, clicking the trigger closes it, and moving off both closes it", async (e) => {
@@ -66,7 +89,7 @@ e2e("[#10c] a tooltip stays open while hovered and its popup takes the pointer: 
   await tip.first().waitFor({ state: "hidden", timeout: 5000 });
 });
 
-e2e("[#10] disabled controls carry their reason in the title, never empty (fresh session, sizing, Crop, Cut, text-only targets, Save while busy)", async (e) => {
+e2e("[#10] disabled controls' titles start with their own name; the fresh session's name a reason after the dash; Cut, Remove background (text layer), busy Save, busy Add image as layer…, Reset view and Undo are pinned word for word; the Add cell is enabled again once the work ends", async (e) => {
   await e.openImage(FIX.square);
   // Fresh 512x512 session: Undo/Redo, Fit/Cover/Long side, Resize (empty field), Crop, Cut, Delete, Move up/down, Merge.
   let disabled = await e.disabledButtons();
@@ -78,30 +101,45 @@ e2e("[#10] disabled controls carry their reason in the title, never empty (fresh
   expect(byText("Long side 512").title).toBe("Long side 512 — The image's longest side is already 512 px.");
   expect(byText("Resize").title).toContain("The longest side must be a whole number of pixels from 1 to 2000");
   expect(byText("Crop to 512×512").title).toBe("Crop to 512×512 — Everything is already inside the 512×512 box.");
-  expect(byText("Cut").title).toContain("Cut (Ctrl+X) — ");
+  // The exact blocker, not just a prefix: a wrong reason (no selection vs a text layer vs a missed selection)
+  // reads differently, and this session's Cut has no layer selected at all (view/geometry.ts cutBlocker).
+  expect(byText("Cut").title).toBe("Cut (Ctrl+X) — Select the one image layer to cut from.");
   for (const d of disabled) {
-    expect(d.title.length, `"${d.text}" has a title`).toBeGreaterThan(0);
-    expect(d.title, `"${d.text}" names itself and says why`).toMatch(/ — /);
+    expect(d.title.startsWith(d.text), `"${d.text}" names itself first: "${d.title}"`).toBe(true);
+    expect(d.title, `"${d.text}" names itself and says why`).toMatch(/ — .+/);
   }
-  // A text layer selected: Remove background (and the raster-only tools) say why.
+  // A text layer selected: Remove background (and the raster-only tools) say why, in their own words.
   await e.addText("Hi");
   await e.page.locator(".editor-layers-list li", { hasText: "Hi" }).click();
   await e.toolTab("Paint");
   disabled = await e.disabledButtons();
-  const removeBg = await e.title(e.btn("Remove background"));
   expect(await e.btn("Remove background").isDisabled()).toBe(true);
-  expect(removeBg).toMatch(/^Remove background — .+/);
+  expect(await e.title(e.btn("Remove background"))).toBe(
+    "Remove background — Text layers have no background: merge the text into an image layer first.",
+  );
   // Save while busy: hold the next image import and start "Add image as layer…".
   await e.backend((b) => b.hold("editor_import_image"));
   await e.answerDialog(FIX.small);
   await e.page.locator("button.editor-cell-add").click();
   await e.page.waitForFunction(() => (document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement)?.disabled);
   disabled = await e.disabledButtons();
-  expect(disabled.find((d) => d.text === "Save…")!.title.length).toBeGreaterThan(0);
-  for (const d of disabled) expect(d.title.length, `busy: "${d.text}" has a title`).toBeGreaterThan(0);
+  // Busy is not a reason of its own (SPEC §2): an otherwise idle control keeps its idle copy while it waits.
+  expect(disabled.find((d) => d.text === "Save…")!.title).toBe("Save… (Ctrl+S) — Save the canvas as a sticker in a pack");
+  // The Add cell that started the work is disabled too, and keeps its own idle copy.
+  const addCell = e.page.locator("button.editor-cell-add");
+  expect(await addCell.isDisabled(), "Add image as layer… is disabled while busy").toBe(true);
+  expect(await e.title(addCell)).toBe("Add image as layer… — Pick an image and place it on top of the canvas at its native pixel size");
   expect(await e.btn("Reset view").isDisabled(), "Reset view is disabled while busy").toBe(true);
+  expect(await e.title(e.btn("Reset view"))).toBe("Reset view — Zoom and centre the canvas in view (changes the view only)");
+  expect(await e.title(e.btn("Undo"))).toBe("Undo (Ctrl+Z) — Step back: the selection's own steps first, then the document's changes");
+  // The text layer is still the selection while the import is held, so Cut's own reason is the text one.
+  expect(await e.title(e.btn("Cut"))).toBe("Cut (Ctrl+X) — Text layers can't be cut: merge the text into an image layer first.");
+  for (const d of disabled) {
+    expect(d.title.startsWith(d.text), `busy: "${d.text}" names itself first: "${d.title}"`).toBe(true);
+  }
   await e.backend((b) => b.release("editor_import_image"));
   await e.page.waitForFunction(() => !(document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement).disabled);
+  expect(await addCell.isEnabled(), "and ready again once the work is done").toBe(true);
 });
 
 /** What each sizing tool should do for a single image on the 512 canvas (the rule, not the app's function). */
@@ -147,10 +185,26 @@ e2e("[#11] Fit / Cover / Long side / Resize are enabled exactly when their block
       await input.fill("");
     }
   }
-  // the readout says the same about Fit: using it makes the canvas pass
+  // Clicking Fit really scales the image and fills the canvas: the layer's own size follows, the action is one
+  // step, and the blocker then says the image already fills the box (sizeToolBlocker: fitToBox is a no-op).
   await e.btn("Close").click();
-  await e.openImage(FIX.odd);
-  expect(await e.readout()).toContain("sticker size OK");
+  await e.openImage(FIX.odd); // 333x177
+  const before = (await e.sessionDoc()).layers[0];
+  expect(await e.btn("Fit in 512").isEnabled(), "odd 333x177: Fit can still fill the box").toBe(true);
+  await e.btn("Fit in 512").click();
+  await e.settle(300);
+  expect((await e.actions()).at(-1)).toBe("Fit in 512");
+  const fitted = (await e.sessionDoc()).layers[0];
+  expect(Math.max(fitted.transform.scaleX * fitted.w, fitted.transform.scaleY * fitted.h), "the longest side is now 512").toBeCloseTo(512, 0);
+  expect(fitted.transform.scaleX * fitted.w, "the width fills the 512 canvas").toBeCloseTo(512, 0);
+  expect(fitted.transform.x, "and the image is centred on it").toBeCloseTo(0, 0);
+  expect(fitted.transform.scaleX, "the layer's own pixels are untouched: only its scale changed").toBeCloseTo(512 / before.w, 2);
+  expect(await e.btn("Fit in 512").isDisabled(), "the same click makes Fit a no-op, so it is disabled").toBe(true);
+  expect(await e.title(e.btn("Fit in 512"))).toBe("Fit in 512 — The image already fills 512×512.");
+  // one undo step, and the blocker goes with it
+  await e.btn("Undo").click();
+  await e.settle(300);
+  expect(await e.btn("Fit in 512").isEnabled(), "Undo brings the pre-Fit image back, so Fit can run again").toBe(true);
 });
 
 e2e("[#12] the side-length field: Resize follows the typed value and the typed text is never rewritten", async (e) => {
@@ -373,14 +427,63 @@ e2e("[#14] Apply / Cancel on a raster layer and a text layer: Outline keeps text
   expect((await e.actions()).length).toBe(nActions + 1);
   expect((await rows()).filter((r) => r.startsWith("Image:")).length).toBe(1);
   expect(await e.tool("Outline").getAttribute("aria-pressed")).toBe("false"); // back to Move
-  // Cancel discards the preview and returns to Move
+  // Cancel discards the preview and returns to Move. The preview is the canvas itself (Rust draws it with Apply's
+  // own code), so it is read off the canvas's pixels. Only the Konva content layer's own <canvas> is read (never
+  // a screenshot: that would also catch DOM overlays such as the hovered Cancel's tooltip, and the pointer).
+  // While the preview shows, the glow's halo lies outside the photo's top edge, where the plain canvas shows the
+  // backdrop: a band of pixels there must differ. After Cancel the whole content layer must equal the plain one.
   await layerRow("photo.png").click();
   await e.toolTab("Effects");
-  await e.tool("Glow").click();
-  await e.page.locator('.editor-effect-actions button:has-text("Cancel")').click();
+  const photo = (await e.sessionDoc()).layers.find((l) => l.name === "photo.png")!;
+  const halfWidth = (photo.w * photo.transform.scaleX) / 2;
+  // Document-space band above the photo's top edge, left of the top-centre handle and its rotate anchor.
+  const band = { x0: photo.transform.x + 40, x1: photo.transform.x + halfWidth - 30, y0: photo.transform.y - 12, y1: photo.transform.y - 3 };
+  const snap = (name: string) =>
+    e.page.evaluate((n) => {
+      const cv = document.querySelector(".editor-canvas .konvajs-content canvas") as HTMLCanvasElement;
+      ((window as any).__shots ??= {})[n] = cv.getContext("2d")!.getImageData(0, 0, cv.width, cv.height);
+    }, name);
+  /** Pixels that differ between two snapshots: over the whole content layer, and inside the band. */
+  const differing = (a: string, b: string) =>
+    e.page.evaluate(
+      ([x, y, r]) => {
+        const shots = (window as any).__shots as Record<string, ImageData>;
+        const cv = document.querySelector(".editor-canvas .konvajs-content canvas") as HTMLCanvasElement;
+        const view = (globalThis as any).__spmController.stage.view();
+        const ratio = cv.width / cv.clientWidth;
+        const px = (d: number, origin: number) => Math.round((d * view.scale + origin) * ratio);
+        const [bx0, bx1, by0, by1] = [px(r.x0, view.x), px(r.x1, view.x), px(r.y0, view.y), px(r.y1, view.y)];
+        const A = shots[x], B = shots[y];
+        let all = 0, inBand = 0;
+        for (let i = 0; i < A.data.length; i += 4) {
+          if (A.data[i] === B.data[i] && A.data[i + 1] === B.data[i + 1] && A.data[i + 2] === B.data[i + 2] && A.data[i + 3] === B.data[i + 3]) continue;
+          all++;
+          const p = i / 4, cx = p % A.width, cy = (p / A.width) | 0;
+          if (cx >= bx0 && cx <= bx1 && cy >= by0 && cy <= by1) inBand++;
+        }
+        return { all, inBand, bandPixels: (bx1 - bx0 + 1) * (by1 - by0 + 1) };
+      },
+      [a, b, band] as [string, string, typeof band],
+    );
+  const renders = () => e.metas("editor_apply_effect").then((m) => m.length);
   await e.settle(200);
+  await snap("plain");
+  const rendersBefore = await renders();
+  await e.tool("Glow").click();
+  await e.page.waitForFunction((n) => (window as any).__e2e.backend.calls.filter((c: any) => c.cmd === "editor_apply_effect").length > n, rendersBefore);
+  await e.settle(300);
+  expect(await renders(), "the preview asked Rust to draw it").toBeGreaterThan(rendersBefore);
+  await snap("preview");
+  const shown = await differing("plain", "preview");
+  expect(shown.inBand, `the glow's halo is drawn above the photo's edge (of ${shown.bandPixels} band pixels)`).toBeGreaterThan(shown.bandPixels / 4);
+  await e.page.locator('.editor-effect-actions button:has-text("Cancel")').click();
+  await e.settle(300);
   expect((await e.actions()).length).toBe(nActions + 1);
   expect(await e.tool("Glow").getAttribute("aria-pressed")).toBe("false");
+  await snap("cancelled");
+  const left = await differing("plain", "cancelled");
+  expect(left.inBand, "Cancel leaves no halo behind above the photo's edge").toBe(0);
+  expect(left.all, "Cancel leaves no preview behind: every pixel of the canvas is the layer as it was").toBe(0);
   // text: Outline Apply restyles in place (still a Text layer, text kept)
   await layerRow("Hey").click();
   await e.toolTab("Effects");
@@ -517,9 +620,15 @@ e2e("[#18] the zoom label follows wheel zoom and pan; Reset view fits again and 
   const out = await e.view();
   expect(out.scale).toBeLessThan(zoomed.scale);
   expect(await e.zoomText()).toBe(`${Math.round(out.scale * 100)}%`);
-  // pan does not change the label, but the view moves
+  // pan does not change the label, but the view really moves: a middle-drag of 50x30 document pixels shifts the
+  // view by exactly that many client pixels at the current scale (view/geometry.ts panView) and changes nothing else.
   const label = await e.zoomText();
+  const pre = await e.view();
   await e.dragDoc([100, 100], [150, 130], { button: "middle" });
+  const panned = await e.view();
+  expect(panned.x - pre.x, "the pan moved the view right by the drag's horizontal delta").toBeCloseTo(50 * pre.scale, 0);
+  expect(panned.y - pre.y, "and down by its vertical delta").toBeCloseTo(30 * pre.scale, 0);
+  expect(panned.scale, "a pan never zooms").toBeCloseTo(pre.scale, 5);
   expect(await e.zoomText()).toBe(label);
   // Reset view
   await e.page.mouse.wheel(0, -400);
@@ -538,4 +647,285 @@ e2e("[#18] the zoom label follows wheel zoom and pan; Reset view fits again and 
   await e.page.waitForFunction(() => (document.querySelector('button[data-tooltip^="Reset view"]') as HTMLButtonElement).disabled);
   await e.backend((b) => b.release("editor_import_image"));
   await e.page.waitForFunction(() => !(document.querySelector('button[data-tooltip^="Reset view"]') as HTMLButtonElement).disabled);
+});
+
+e2e("[#10d] the Cut button lifts the drawn selection's pixels into a Cutout layer, leaves a hole in the source as one undo step, and then says why it cannot cut again", async (e) => {
+  await e.openImage(FIX.photo); // 300x200 base image, centred on the 512 canvas
+  await e.toolTab("Select");
+  const cut = e.btn("Cut");
+  expect(await cut.isDisabled(), "no layer selected yet").toBe(true);
+  expect(await e.title(cut)).toBe("Cut (Ctrl+X) — Select the one image layer to cut from.");
+  await e.page.locator(".editor-layers-list li").first().click();
+  expect(await e.title(cut), "a layer, but nothing drawn on it yet").toBe(
+    "Cut (Ctrl+X) — Draw a selection on the canvas with Rectangle, Lasso or Wand first.",
+  );
+  await e.tool("Rectangle").click();
+  await e.dragDoc([200, 220], [280, 280]);
+  expect(await cut.isEnabled(), "Rectangle drew a region on the one image layer, so Cut can run").toBe(true);
+  const before = await e.layers();
+  // The base layer's own pixels, addressed through its transform: document point -> layer pixel.
+  const t = (await e.sessionDoc()).layers[0].transform;
+  const alphaAt = async (docX: number, docY: number) => (await e.pixel(0, Math.round(docX - t.x), Math.round(docY - t.y)))[3];
+  expect(await alphaAt(240, 250), "the pixel inside the rectangle is opaque before the cut").toBe(255);
+  await cut.click();
+  await e.settle(400);
+  const after = await e.layers();
+  expect(after.length, "the button lifted the pixels into one new layer").toBe(before.length + 1);
+  expect(after.map((l) => l.name), "named Cutout").toContain("Cutout");
+  expect(after.find((l) => l.name === "Cutout")!.selected, "and selected, ready to drag").toBe(true);
+  expect((await e.actions()).at(-1), "one undo step").toBe("Cut");
+  expect(await alphaAt(240, 250), "the source is transparent where the pixels were").toBe(0);
+  expect(await alphaAt(120, 170), "and untouched outside the rectangle").toBe(255);
+  expect(await e.tool("Move").getAttribute("aria-pressed"), "the Move tool comes back with the cutout").toBe("true");
+  expect(await cut.isDisabled(), "the selection was used up, so Cut is blocked again").toBe(true);
+  expect(await e.title(cut), "with its own reason").toBe(
+    "Cut (Ctrl+X) — Draw a selection on the canvas with Rectangle, Lasso or Wand first.",
+  );
+  // The cutout really carries the lifted pixels: its own size is the rectangle's box, and it is not transparent.
+  const cutout = (await e.sessionDoc()).layers.find((l) => l.name === "Cutout")!;
+  expect(cutout.w, "the cutout is about the rectangle's width").toBeGreaterThan(70);
+  expect(cutout.h, "and its height").toBeGreaterThan(50);
+  expect((await e.pixel(1, Math.floor(cutout.w / 2), Math.floor(cutout.h / 2)))[3], "with the lifted pixels opaque").toBe(255);
+  // One undo step puts everything back: one layer, the hole filled.
+  await e.btn("Undo").click();
+  await e.settle(300);
+  expect((await e.layers()).length).toBe(before.length);
+  expect(await alphaAt(240, 250), "Undo brings the cut pixels back").toBe(255);
+});
+
+e2e("[#10e] the Crop button discards what lies outside the 512×512 box as one undo step, leaves the canvas and the view alone, and then says everything is inside", async (e) => {
+  await e.openImage(FIX.big); // 1000x800 on a 512 canvas: the layer hangs outside the box
+  const crop = e.btn("Crop to 512×512");
+  expect(await crop.isEnabled(), "content outside the box, so Crop can run").toBe(true);
+  expect(await e.title(crop)).toBe(
+    "Crop to 512×512 — Discard everything outside the 512×512 box; drag the image to choose what stays. The canvas size stays",
+  );
+  const before = await e.sessionDoc();
+  expect(before.layers[0].w, "the layer is wider than the canvas before the crop").toBe(1000);
+  const viewBefore = await e.view();
+  await crop.click();
+  await e.settle(500);
+  const after = await e.sessionDoc();
+  expect(after.width, "the canvas size stays 512").toBe(512);
+  expect(after.height).toBe(512);
+  expect(after.layers[0].w, "the layer's pixels are clipped to the box").toBe(512);
+  expect(after.layers[0].h).toBe(512);
+  expect([after.layers[0].transform.x, after.layers[0].transform.y], "sitting at the box's own origin").toEqual([0, 0]);
+  expect((await e.actions()).at(-1), "one undo step").toBe("Crop");
+  expect(await e.view(), "a Crop never moves the view").toEqual(viewBefore);
+  expect(await crop.isDisabled(), "nothing is outside the box any more").toBe(true);
+  expect(await e.title(crop)).toBe("Crop to 512×512 — Everything is already inside the 512×512 box.");
+  await e.btn("Undo").click();
+  await e.settle(300);
+  expect((await e.sessionDoc()).layers[0].w, "Undo brings the discarded pixels back").toBe(1000);
+  expect(await crop.isEnabled(), "and Crop is needed again").toBe(true);
+});
+
+e2e("[#10f] the Guide button shows and hides the crop box on the canvas without editing anything", async (e) => {
+  await e.openImage(FIX.photo);
+  const guide = e.btn("Guide");
+  const boxShown = () =>
+    e.page.evaluate(() => {
+      const stage = (globalThis as any).__spmController.stage;
+      return { box: stage.box.visible(), outline: stage.outline.visible() };
+    });
+  expect(await guide.getAttribute("aria-pressed"), "a session shows the guide").toBe("true");
+  expect(await boxShown(), "so the crop box is drawn").toEqual({ box: true, outline: true });
+  await guide.click();
+  await e.idle();
+  expect(await guide.getAttribute("aria-pressed"), "the press hides it").toBe("false");
+  expect(await boxShown(), "and the box leaves the canvas").toEqual({ box: false, outline: false });
+  await guide.click();
+  await e.idle();
+  expect(await guide.getAttribute("aria-pressed"), "a second press shows it again").toBe("true");
+  expect(await boxShown(), "and the box is back").toEqual({ box: true, outline: true });
+  expect(await e.actions(), "showing a guide is not an edit").toHaveLength(1);
+  expect(await e.undoEnabled(), "so there is nothing to undo").toBe(false);
+});
+
+e2e("[#10g] the Feather checkbox governs the wand's mask: checked (the default) the boundary is half-covered, unchecked the same click is hard-edged, and each click sends its own feather flag", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.toolTab("Select");
+  const feather = e.page.locator('[role=checkbox][aria-label="Feather"]').first();
+  expect(await feather.getAttribute("aria-checked"), "Feather is on by default").toBe("true");
+  // Every coverage value the mask carries (its bounding box, so it holds the unselected 0 too): 255 inside the
+  // region, 128 on the 1-px feather ring (wand.rs INSIDE/FEATHER). Hard edges never produce anything between.
+  const coverage = () =>
+    e.page.evaluate(() => {
+      const c = (globalThis as any).__spmController.session.region.contributions[0];
+      return Array.from(new Set(Array.from(c.mask.coverage as Uint8Array))).sort((a, b) => a - b);
+    });
+  const wandCalls = async () => (await e.metas("editor_wand_select")).length;
+  const lastFeather = async () => ((await e.metas("editor_wand_select")).at(-1) as any).feather;
+  await e.tool("Wand").click();
+  const c0 = await wandCalls();
+  await e.clickDoc(180, 220); // inside the top-left quadrant of the photo
+  await e.idle();
+  expect(await wandCalls(), "the click asked Rust for one mask").toBe(c0 + 1);
+  expect(await coverage(), "unselected 0, the half-covered boundary ring, and the fully covered inside").toEqual([0, 128, 255]);
+  expect(await lastFeather(), "and the request asked for it").toBe(true);
+
+  await feather.click();
+  expect(await feather.getAttribute("aria-checked"), "the press unchecks it").toBe("false");
+  await e.clickDoc(180, 220);
+  await e.idle();
+  expect(await wandCalls(), "the same click asked for a fresh mask").toBe(c0 + 2);
+  expect(await coverage(), "the same click is now hard-edged: only unselected 0 and fully covered 255, nothing between").toEqual([0, 255]);
+  expect(await lastFeather(), "because the request said so").toBe(false);
+
+  await feather.click();
+  expect(await feather.getAttribute("aria-checked"), "checking it again").toBe("true");
+  await e.clickDoc(180, 220);
+  await e.idle();
+  expect(await wandCalls()).toBe(c0 + 3);
+  expect(await coverage(), "brings the soft boundary back").toEqual([0, 128, 255]);
+  expect(await lastFeather()).toBe(true);
+});
+
+e2e("[#10h] the Remove background button makes the base image's background transparent as one undo step, asking Rust for the layer's own size", async (e) => {
+  await e.openImage(FIX.photo); // quadrants with a flat black dot: the corner colour is the background
+  await e.toolTab("Paint");
+  const remove = e.btn("Remove background");
+  expect(await remove.isEnabled(), "with nothing selected the base image is the target").toBe(true);
+  const corner = await e.pixel(0, 20, 20);
+  expect(corner[3], "the background pixel is opaque before").toBe(255);
+  await remove.click();
+  await e.settle(800);
+  expect((await e.actions()).at(-1), "one undo step").toBe("Remove background");
+  expect((await e.pixel(0, 20, 20))[3], "the background is transparent now").toBe(0);
+  expect((await e.pixel(0, 260, 20))[3], "the subject (another quadrant) is untouched").toBe(255);
+  expect(await e.metas("editor_remove_background").then((m) => m.at(-1)), "Rust got the layer's own size").toEqual({ width: 300, height: 200 });
+  expect(await e.say(), "the progress note is cleared once the step lands").toBe("");
+  await e.btn("Undo").click();
+  await e.settle(300);
+  expect((await e.pixel(0, 20, 20))[3], "Undo brings the removed pixels back").toBe(255);
+});
+
+e2e("[#10i] Remove background's first use asks before the download, Cancel download stops it and caches nothing, a retry finishes it, and a layer with no subject says so without a step", async (e) => {
+  await e.backend((b) => {
+    b.modelDownloaded = false; // the model is not cached yet (ml/download.rs is_cached: false)
+    b.hold("editor_download_background_model"); // and this download is slow: it stalls after Rust's first report
+  });
+  await e.openImage(FIX.photo);
+  await e.toolTab("Paint");
+  const remove = e.btn("Remove background");
+  const cancel = e.btn("Cancel download");
+  const dialog = e.page.locator("[data-slot=dialog-content]");
+  expect(await cancel.isHidden(), "no Cancel download before a download runs").toBe(true);
+
+  await remove.click();
+  await dialog.waitFor();
+  expect(await dialog.locator("h2").innerText(), "the first use asks (ADR-0006)").toBe("Download the background removal model?");
+  // The pinned size is Rust's ml/model.rs ISNET_GENERAL_USE.size_bytes, 178_648_008 bytes: "179 MB" (download-text.ts).
+  expect(await dialog.innerText(), "with the pinned size").toContain("one-time download of its model (179 MB)");
+  const callsOf = async (cmd: string) => (await e.calls()).filter((c) => c === cmd).length;
+
+  // Declining asks nothing of Rust: no download, no cancel, no step, and the model stays uncached.
+  await dialog.locator("button:has-text('Cancel')").click();
+  await dialog.waitFor({ state: "hidden" });
+  await e.idle();
+  expect(await callsOf("editor_download_background_model"), "declining starts no download").toBe(0);
+  expect(await callsOf("editor_remove_background"), "and removes nothing").toBe(0);
+  expect(await cancel.isHidden(), "no Cancel download after declining").toBe(true);
+  expect(await e.actions(), "and edits nothing").toHaveLength(1);
+  expect(await e.backend((b) => b.modelDownloaded), "the model stays uncached").toBe(false);
+  expect(await remove.isEnabled(), "Remove background is ready again").toBe(true);
+
+  // Download, then Cancel download while it copies.
+  await remove.click();
+  await dialog.waitFor();
+  await dialog.locator("button:has-text('Download')").click();
+  // Cancel download appears with Rust's first progress report (ml/mod.rs download reports 0 once the copy begins).
+  await cancel.waitFor({ state: "visible" });
+  expect(await callsOf("editor_download_background_model"), "the accepted question started the download").toBe(1);
+  expect(await e.note(), "the note is the download's progress").toBe("Downloading the background removal model: 0% (0 of 179 MB)…");
+  expect(await e.page.locator(".editor-message.is-note").count(), "in the neutral tone").toBe(1);
+  expect(await e.title(e.btn("Save…")), "and the disabled Save says the same (SPEC §2)").toBe(
+    "Save… (Ctrl+S) — Downloading the background removal model: 0% (0 of 179 MB)…",
+  );
+
+  await cancel.click();
+  await cancel.waitFor({ state: "hidden" }); // the button goes when the download ends
+  await e.idle();
+  expect(await callsOf("editor_cancel_background_download"), "Cancel download reached Rust").toBe(1);
+  expect(await e.note(), "the outcome is said").toBe("The model download was cancelled.");
+  expect(await e.page.locator(".editor-message.is-note").count(), "still in the neutral tone").toBe(1);
+  expect(await e.backend((b) => b.modelDownloaded), "a cancelled download caches nothing").toBe(false);
+  expect(await callsOf("editor_remove_background"), "a cancelled download removes nothing").toBe(0);
+  expect(await e.actions(), "and edits nothing").toHaveLength(1);
+  expect(await e.undoEnabled()).toBe(false);
+  expect(await remove.isEnabled(), "Remove background is ready again").toBe(true);
+
+  // Retry, slow again: the question comes again, the copy stalls after its first report, and finishing it
+  // lets the removal run as one step.
+  await e.backend((b) => b.hold("editor_download_background_model"));
+  await remove.click();
+  await dialog.waitFor();
+  await dialog.locator("button:has-text('Download')").click();
+  await cancel.waitFor({ state: "visible" });
+  expect(await callsOf("editor_download_background_model"), "the retry is a second download").toBe(2);
+  expect(await callsOf("editor_remove_background"), "the removal waits for the model").toBe(0);
+  await e.backend((b) => b.release("editor_download_background_model"));
+  await e.page.waitForFunction(() => (window as any).__e2e.backend.calls.some((c: any) => c.cmd === "editor_remove_background"));
+  await e.settle(600);
+  expect(await callsOf("editor_cancel_background_download"), "the retry was not cancelled").toBe(1);
+  expect(await e.backend((b) => b.modelDownloaded), "the retry finishes the download").toBe(true);
+  expect((await e.actions()).at(-1), "and the removal lands").toBe("Remove background");
+  expect((await e.pixel(0, 20, 20))[3], "with the background gone").toBe(0);
+  expect(await e.say(), "the notes are cleared").toBe("");
+
+  // No subject: a flat image the model finds nothing to keep, where Rust answers with its own sentence.
+  await e.backend((b) => b.addFile("C:\\fixtures\\flat.png", 64, 48, "image/png", "#123456"));
+  await e.btn("Close").click();
+  await e.page.locator('[data-slot=dialog-content] button:has-text("Discard")').click(); // the removal is unsaved
+  await e.page.waitForSelector(".editor-empty:not([hidden])");
+  await e.openImage("C:\\fixtures\\flat.png");
+  await e.toolTab("Paint");
+  const steps = (await e.actions()).length;
+  expect(await e.pixel(0, 20, 20), "the flat layer is opaque to begin with").toEqual([18, 52, 86, 255]);
+  await e.btn("Remove background").click();
+  await e.settle(800);
+  expect(await e.note(), "the model's own sentence, and the way to do it by hand").toBe(
+    "No subject was found in this layer, so nothing was removed. Use the Erase brush to remove the background by hand.",
+  );
+  expect(await e.page.locator(".editor-message.tone-danger").count(), "in the error tone").toBe(1);
+  expect((await e.actions()).length, "a refused removal is no step").toBe(steps);
+  expect(await e.pixel(0, 20, 20), "and the pixels are untouched").toEqual([18, 52, 86, 255]);
+});
+
+e2e("[#10j] a second model download sent while one copies waits for it, then finds the model cached: \"done\" with no progress of its own (ml/mod.rs one-at-a-time lock)", async (e) => {
+  await e.backend((b) => {
+    b.modelDownloaded = false;
+    b.hold("editor_download_background_model"); // the first copy stalls after its 0 report
+  });
+  await e.openImage(FIX.photo);
+  await e.toolTab("Paint");
+  const cancel = e.btn("Cancel download");
+  const dialog = e.page.locator("[data-slot=dialog-content]");
+  await e.btn("Remove background").click();
+  await dialog.waitFor();
+  await dialog.locator("button:has-text('Download')").click();
+  await cancel.waitFor({ state: "visible" }); // the app's download is copying
+
+  // A second download, sent through the same invoke the app uses, with its own progress channel.
+  await e.page.evaluate(() => {
+    const w = window as any;
+    w.__second = { reports: [] as unknown[], outcome: null as unknown };
+    const id = w.__TAURI_INTERNALS__.transformCallback((m: { message: unknown }) => w.__second.reports.push(m.message));
+    w.__TAURI_INTERNALS__.invoke("editor_download_background_model", { onProgress: { id } }).then(
+      (o: unknown) => (w.__second.outcome = o),
+      (err: unknown) => (w.__second.outcome = `error: ${String(err)}`),
+    );
+  });
+  const second = () => e.page.evaluate(() => JSON.parse(JSON.stringify((window as any).__second)) as { reports: unknown[]; outcome: unknown });
+  await e.idle();
+  expect(await second(), "while the first copies, the second waits: no report, no outcome").toEqual({ reports: [], outcome: null });
+
+  await e.backend((b) => b.release("editor_download_background_model"));
+  const after = await e.until(second, (s) => s.outcome !== null);
+  expect(after, "once the first has cached the model, the second answers done without copying").toEqual({ reports: [], outcome: "done" });
+  expect(await e.backend((b) => b.modelDownloaded)).toBe(true);
+  expect(await e.until(async () => (await e.actions()).at(-1), (a) => a === "Remove background"), "the app's own removal still lands").toBe(
+    "Remove background",
+  );
 });

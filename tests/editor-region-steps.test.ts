@@ -3,15 +3,13 @@
 // Undo/Redo share — the selection's steps first, then the document. The
 // selection still never enters the document's history (ADR-0005).
 import { expect, test } from "bun:test";
+import { EditorController } from "../src/editor/app/editor-controller";
 import type { RgbaImage } from "../src/editor/model/image";
 import { startCanvas, STICKER } from "../src/editor/model/constraints";
 import { newDocument, setLayerImage } from "../src/editor/model/document";
 import { EditorSession } from "../src/editor/model/session";
 import { rectRegion, type ComposedRegion, type PolygonRegion } from "../src/editor/model/region";
-
-function image(width: number, height: number): RgbaImage {
-  return { width, height, pixels: new Uint8ClampedArray(width * height * 4) };
-}
+import { blankImage } from "./editor-fixtures";
 
 /** The canvas a Sticker-mode session starts with. */
 const STICKER_CANVAS = startCanvas(STICKER);
@@ -26,7 +24,7 @@ function composed(points: PolygonRegion): ComposedRegion {
 }
 
 function session(): EditorSession {
-  return new EditorSession(newDocument(image(4, 4), "base", STICKER_CANVAS));
+  return new EditorSession(newDocument(blankImage(4, 4), "base", STICKER_CANVAS));
 }
 
 test("a committed selection change is one step; an amendment replaces that step", () => {
@@ -101,7 +99,7 @@ test("Ctrl+Z steps the selection first, then falls through to the document", () 
   const s = session();
   const base = s.doc.layers[0].id;
   const a = rect(0, 0, 2, 2);
-  s.apply("Edit", (doc) => setLayerImage(doc, base, image(4, 4)));
+  s.apply("Edit", (doc) => setLayerImage(doc, base, blankImage(4, 4)));
   const changed = s.doc;
   s.commitRegion(a);
   expect(s.canUndoAny).toBe(true);
@@ -131,7 +129,7 @@ test("the buttons' enablement follows either history: a selection step or a docu
   expect(s.canUndoAny).toBe(false);
   expect(s.canRedoAny).toBe(true); // only a stepped-back selection state
   s.redoRegion();
-  s.apply("Edit", (doc) => setLayerImage(doc, s.doc.layers[0].id, image(4, 4)));
+  s.apply("Edit", (doc) => setLayerImage(doc, s.doc.layers[0].id, blankImage(4, 4)));
   expect(s.canUndoAny).toBe(true);
   // The edit cleared the selection's trail: only the document has steps left.
   expect(s.canUndoRegion).toBe(false);
@@ -145,6 +143,8 @@ test("the buttons' enablement follows either history: a selection step or a docu
 });
 
 test("Esc and a consume clear the selection with its whole trail", () => {
+  // The session's clear, the one path Esc, Cut and Delete share. The key's wiring is EditorApp's (a DOM keydown):
+  // canvas.e2e.ts [#1] presses Esc and reads the Actions panel's trail; Cut and Delete are driven below.
   const s = session();
   s.commitRegion(rect(0, 0, 2, 2));
   s.commitRegion(rect(1, 1, 3, 3));
@@ -160,19 +160,70 @@ test("Esc and a consume clear the selection with its whole trail", () => {
   expect(s.canRedoRegion).toBe(false);
 });
 
+/**
+ * A controller on a 4x4 layer (centred on the sticker canvas: 254..258) with a plain rectangle drawn over it, a
+ * second one stepped back so the trail has a past AND a future, and the layer selected, as Cut and Delete need.
+ * The pixel work is Rust's: the controller's two workers are replaced with fixed results, so the test drives the
+ * commands' own wiring (blocker, edit, the selection consumed) and nothing else.
+ */
+function drawnOverLayer(): { controller: EditorController; s: EditorSession } {
+  const controller = new EditorController();
+  const s = session();
+  controller.session = s;
+  s.select(s.doc.layers[0].id);
+  s.commitRegion(rect(250, 250, 260, 260));
+  s.commitRegion(rect(252, 252, 260, 260));
+  s.undoRegion();
+  expect([s.canUndoRegion, s.canRedoRegion], "the trail has a past and a future before the command").toEqual([true, true]);
+  const hole: RgbaImage = { width: 4, height: 4, pixels: new Uint8ClampedArray(64).fill(7) };
+  const workers = controller as unknown as {
+    cutFor: () => Promise<{ hole: RgbaImage; cutout: RgbaImage; x: number; y: number }>;
+    eraseFor: () => Promise<RgbaImage>;
+  };
+  workers.cutFor = async () => ({ hole, cutout: blankImage(2, 2), x: 1, y: 1 });
+  workers.eraseFor = async () => hole;
+  return { controller, s };
+}
+
+/** Until the controller's run() has finished (deletePressed starts it without returning its promise). */
+async function settled(controller: EditorController): Promise<void> {
+  for (let i = 0; i < 100 && controller.busy; i++) await new Promise((r) => setTimeout(r, 0));
+  expect(controller.busy, "the command finished").toBe(false);
+}
+
+test("Cut uses the selection up: the cutout lands as one step and the drawn rectangle goes with its trail", async () => {
+  const { controller, s } = drawnOverLayer();
+  await controller.cutSelection();
+  expect(s.doc.layers, "the cut made its layer").toHaveLength(2);
+  expect(s.actionTrail().labels, "one Cut step").toEqual([null, "Cut"]);
+  expect(s.region, "the plain rectangle (which a document edit alone keeps) is consumed").toBeNull();
+  expect([s.canUndoRegion, s.canRedoRegion], "and its whole trail with it").toEqual([false, false]);
+});
+
+test("Delete with a selection drawn erases it and uses the selection up, trail and all", async () => {
+  const { controller, s } = drawnOverLayer();
+  controller.deletePressed();
+  await settled(controller);
+  const layer = s.doc.layers[0] as { image: RgbaImage };
+  expect(Array.from(layer.image.pixels.slice(0, 4)), "the erase landed: the layer holds the hole").toEqual([7, 7, 7, 7]);
+  expect(s.actionTrail().labels, "one Erase step").toEqual([null, "Erase selection"]);
+  expect(s.region, "the plain rectangle is consumed").toBeNull();
+  expect([s.canUndoRegion, s.canRedoRegion], "and its whole trail with it").toEqual([false, false]);
+});
+
 test("a document edit drops a floating selection with its trail; a plain one survives it, trailless", () => {
   const s = session();
   const base = s.doc.layers[0].id;
   const plan = rect(0, 0, 2, 2);
   s.commitRegion(plan);
   s.commitRegion(composed(rect(1, 1, 3, 3)));
-  s.apply("Edit", (doc) => setLayerImage(doc, base, image(4, 4)));
+  s.apply("Edit", (doc) => setLayerImage(doc, base, blankImage(4, 4)));
   expect(s.region).toBeNull();
   expect(s.canUndoRegion).toBe(false);
   expect(s.canRedoRegion).toBe(false);
   // A plain Rectangle/Lasso survives an edit, but the edit clears its trail.
   s.commitRegion(plan);
-  s.apply("Edit", (doc) => setLayerImage(doc, base, image(4, 4)));
+  s.apply("Edit", (doc) => setLayerImage(doc, base, blankImage(4, 4)));
   expect(s.region).toBe(plan);
   expect(s.canUndoRegion).toBe(false);
   expect(s.canRedoRegion).toBe(false);
@@ -183,7 +234,7 @@ test("a document edit clears a surviving plain selection's trail: Ctrl+Z then un
   const base = s.doc.layers[0].id;
   const plan = rect(0, 0, 2, 2);
   s.commitRegion(plan);
-  s.apply("Edit", (doc) => setLayerImage(doc, base, image(4, 4)));
+  s.apply("Edit", (doc) => setLayerImage(doc, base, blankImage(4, 4)));
   const changed = s.doc;
   expect(s.region).toBe(plan);
   expect(s.canUndoRegion).toBe(false);
@@ -200,7 +251,7 @@ test("a document edit kills stepped-back selection states even with no selection
   s.undoRegion();
   expect(s.region).toBeNull();
   expect(s.canRedoRegion).toBe(true);
-  s.apply("Edit", (doc) => setLayerImage(doc, base, image(4, 4)));
+  s.apply("Edit", (doc) => setLayerImage(doc, base, blankImage(4, 4)));
   expect(s.region).toBeNull();
   expect(s.canUndoRegion).toBe(false);
   // Ctrl+Y cannot resurrect a pre-edit selection state.
@@ -210,7 +261,7 @@ test("a document edit kills stepped-back selection states even with no selection
 test("a document undo that leaves the selection alone keeps its trail", () => {
   const s = session();
   const base = s.doc.layers[0].id;
-  s.apply("Edit", (doc) => setLayerImage(doc, base, image(4, 4)));
+  s.apply("Edit", (doc) => setLayerImage(doc, base, blankImage(4, 4)));
   const plan = rect(0, 0, 2, 2);
   const next = rect(1, 1, 3, 3);
   s.commitRegion(plan);

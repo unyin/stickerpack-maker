@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import limits from "../src/shared/limits.json";
 import { KB } from "../src/shared/units";
-import { STICKER, THUMBNAIL } from "../src/editor/model/constraints";
+import { startCanvas, STICKER, THUMBNAIL } from "../src/editor/model/constraints";
 import {
   declinedText,
   exhaustedText,
@@ -27,6 +27,10 @@ import {
   type TooLarge,
 } from "../src/editor/save";
 import type { Pack } from "../src/pack-manager/api";
+import { EditorController } from "../src/editor/app/editor-controller";
+import { addRasterLayer, centeredPlacement, newDocument } from "../src/editor/model/document";
+import { EditorSession } from "../src/editor/model/session";
+import { blankImage } from "./editor-fixtures";
 
 const S = limits.sticker.side;
 const T = limits.thumbnail.side;
@@ -201,8 +205,43 @@ test("only a clean session with a gone origin warns on close (owner decision 202
   expect(originGoneCloseWarning(origin, present)).toBe(false);
   // No origin (a plain file, never saved into a slot): never warns.
   expect(originGoneCloseWarning(null, deleted)).toBe(false);
-  // A dirty session never reaches the check: its own warning decides.
-  expect(originGoneCloseWarning(null, present)).toBe(false);
+});
+
+test("Close: a dirty session with a gone origin asks only the unsaved-changes question; a clean one asks the gone one", async () => {
+  // The controller's real closeSession, with a recording dialogs port: the owner discards unsaved changes, and
+  // keeps editing when told the origin is gone. The origin belongs to another Library, so the shared lookup
+  // (originNow) calls it gone without asking the core.
+  const asked: string[] = [];
+  const answer = (name: string, yes: boolean) => async () => (asked.push(name), yes);
+  const controller = new EditorController();
+  controller.attachDialogs({
+    confirmScaleToFit: answer("scale", false),
+    confirmDiscard: answer("discard", true),
+    confirmCloseOriginGone: answer("origin gone", false),
+    confirmWebp: answer("webp", false),
+    confirmGiveUp: answer("give up", false),
+    confirmModelDownload: answer("model", false),
+  });
+  const start = () => {
+    const session = new EditorSession(newDocument(blankImage(4), "image", startCanvas(STICKER)));
+    controller.session = session;
+    controller.origin = { ...origin, otherLibrary: true };
+    return session;
+  };
+
+  const dirty = start();
+  dirty.apply("Add image as layer", (doc) => addRasterLayer(doc, blankImage(2), "Layer", centeredPlacement(doc, blankImage(2))));
+  expect(dirty.isDirty, "the session has an unsaved change").toBe(true);
+  expect(await controller.closeSession(), "Discard closes it").toBe(true);
+  expect(asked, "a dirty session's own question decides; the gone-origin one never follows it").toEqual(["discard"]);
+  expect(controller.session).toBeNull();
+
+  asked.length = 0;
+  const clean = start();
+  expect(clean.isDirty).toBe(false);
+  expect(await controller.closeSession(), "Keep editing keeps the clean session").toBe(false);
+  expect(asked, "a clean session with a gone origin asks before closing").toEqual(["origin gone"]);
+  expect(controller.session).toBe(clean);
 });
 
 test("the saved note's link names the sticker; a gone sticker is reported", () => {

@@ -191,10 +191,10 @@
      useToolsBodyScroll keeps true in that case, for all of the panel's tabs
      at once so that no tab switch changes the contents' width. The right
      panel shares this body; its lists scroll inside their own boxes.
-     The residual trade-off, on purpose: in the shrunk scroll mode the font
-     popup is clipped at the panel edge. Its list scrolls internally, so every
-     font stays reachable, and the icon pass (EPIC-10) will compact the panels
-     so the mode becomes rarer. */
+     The font popup is not clipped in the scroll mode either (SPM-107/G14):
+     the picker's root is unpositioned, so the popup's containing block lies
+     outside this body and its overflow cannot cut it. It does not follow
+     the body's scroll, so the picker closes it when the body scrolls. */
   overflow: visible;
   background: var(--panel);
   border: 1px solid var(--border);

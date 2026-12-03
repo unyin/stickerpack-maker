@@ -16,7 +16,7 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 
 | Prefix | Area | File | Ids |
 | --- | --- | --- | --- |
-| `#N` | Editor (the original 43 items plus 44–45 from SPM-95; sub-letters where one item has several tests, e.g. `#8a`–`#8d`) | `canvas`, `drop`, `text`, `toolbar`, `rightpanel`, `saves`, `session`, `hmr`, `panel-scroll`, `owner-only` `.e2e.ts` | `#1`–`#45` |
+| `#N` | Editor (the original 43 items plus 44–45 from SPM-95; sub-letters where one item has several tests, e.g. `#8a`–`#8d`) | `canvas`, `drop`, `text`, `toolbar`, `rightpanel`, `saves`, `save-dialog`, `save-errors`, `import`, `session`, `hmr`, `panel-scroll`, `owner-only` `.e2e.ts` | `#1`–`#45` |
 | `PL-NN` | Pack Manager — the pack list | `pack-list.e2e.ts` | `PL-01`–`PL-11` |
 | `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-16` |
 | `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-11` |
@@ -33,43 +33,70 @@ Chromium run can answer).
 
 ### Editor (items 1–45; the original checklist, verbatim)
 
-1. [#1] All tool gestures usable and undoable: Move, Rectangle, Lasso, Wand (incl. Shift-drag and Alt-drag), Warp drag, Erase, Restore.
+1. [#1] Move records a step; Rectangle and Lasso draw polygons; Wand click, Shift-click and Alt-click change the masks and outlines. Ctrl+Z/Ctrl+Y step back and forward before Esc clears the selection, and Esc takes the selection's Select row and its steps out of the Actions list. Erase, Restore and Warp change pixels, and undo restores the pre-Warp pixels and can return the document to its opened state.
+   - [#1b] Lasso: Shift+Enter adds the drawn loop, and Alt pressed only at release on the start point subtracts the loop. Each closure adds one selection step.
+   - [#1c] A wand tolerance drag is one undo step even though it refills several times; its final mask matches a click at the final tolerance.
+   - [#1d] A corner drag keeps aspect ratio about the opposite corner; Alt resizes about the centre, and Shift-dragging the rotation handle snaps to 15°.
 2. [#2] Zoom/pan persists across an app-tab switch and back; a newly opened image still fits.
-3. [#3] After opening an image and after an app-tab round trip, the crop box shows and Fit / Cover / Long side / Resize show their real state (never "There is nothing to resize.").
-4. [#4] Mid-drag Warp / Wand / Erase, switch app tab away and back: session intact, undo trail intact, pan/zoom restored. (Owner 2026-12-02: a stroke held across an app-tab switch is dropped; accepted.)
-6. [#6] Ctrl+S mid-stroke is refused with the reason; Ctrl+V pastes an image as a new layer (synthetic paste event only; the real clipboard's Paste is `O-02`); Ctrl+X is the Cut tool, not a clipboard operation: with nothing selected it says why, and with a Rectangle on one image layer it lifts the selected pixels into a new "Cutout" layer (selected, directly above the source; the source is transparent where they were) as one undo step, and writes nothing to the system clipboard.
+3. [#3] On opening a 300×200 image and after an app-tab round trip, the crop guide is visible at (0,0), 512×512. Fit, Cover and Long side are enabled; Resize and Crop are blocked with their reasons, and Crop's button names the actual box.
+4. [#4] Switching tabs during Erase, Warp or Wand keeps the view and undo trail. The interrupted paint strokes don't change the committed pixels. The Wand press leaves the red-quadrant mask, which Ctrl+Z removes and Ctrl+Y restores before Esc clears it.
+6. [#6] Ctrl+S mid-stroke is refused with the reason; Ctrl+V pastes an image as a new layer (synthetic paste event only; the real clipboard's Paste is `O-02`); Ctrl+X is the Cut tool: with nothing selected it says why, and with a Rectangle on one image layer it lifts the selected pixels into a new "Cutout" layer (selected, directly above the source; the source is transparent where they were) as one undo step. Cut leaves browser clipboard text intact and sends no native clipboard command.
+   - [#6c] The Paste button reads a stubbed browser clipboard: an image becomes a selected "Pasted image" layer at native size, centred, in one undo step. If the read is refused, the message says to use Ctrl+V and nothing is added.
 7. [#7] Esc cascade in order: effect (the layer selection stays, SPM-92), then text, then selection.
 8. [#8a]–[#8d] Drag an image from Explorer onto the empty Editor and onto an open session: drop outline; refused while a dialog is open; after several app-tab switches it opens once, not several times. (Simulated Tauri drag-drop event; the real Explorer drag is `O-03`.)
-9. [#9] Type in a text box while panning; switch app tab mid-typing: the text commits.
-10. [#10], [#10b], [#10c] Hover disabled controls (hit-tested by `disabled-hover.e2e.ts`, SPM-102: the pointer reaches the control itself, so its title can show) (Undo/Redo on a fresh session, sizing tools, Crop, Cut, Remove background, Save while busy): each has its reason in the title, never empty. An enabled control shows its SPEC §2 tooltip in the styled Tooltip, not the native title; the popup takes the pointer and a click dismisses it.
-11. [#11] Fit / Cover / Long side / Resize at odd image sizes: each enabled exactly when its blocker passes.
+9. [#9] Middle-button panning while typing moves the view by the drag without zooming, and typing continues in the open text box. Switching app tabs commits the text.
+10. [#10], [#10b], [#10c] Hover disabled controls (hit-tested by `disabled-hover.e2e.ts`, SPM-102: the pointer reaches the control itself, so its title can show) (Undo/Redo on a fresh session, sizing tools, Crop, Cut, Remove background, Save and the Add cell while busy): each starts with the control's own name, and the fresh session's titles name a reason after the dash; the Cut, Remove background (text layer), busy Save, busy Add image as layer… (its idle copy), Reset view and Undo titles are pinned word for word, and the Add cell is enabled again once the work ends. [#10b] Fit in 512, Restore and Move show their exact SPEC §2 text in the styled Tooltip and carry no native title; a disabled Undo keeps "Undo (Ctrl+Z) — Nothing to step back to yet" as its title. [#10c] The popup takes the pointer and a click dismisses it.
+   - [#10d] The Cut button, with a Rectangle drawn on the one image layer: a selected "Cutout" layer holds the opaque lifted pixels, the source is transparent inside the rectangle and untouched outside, one "Cut" step, Move comes back, and Cut is blocked again with its reason; Undo restores the pixels.
+   - [#10e] Crop to 512×512 on a 1000×800 image: the layer becomes 512×512 at (0,0), the canvas stays 512 and the view does not move, one "Crop" step, then Crop is blocked ("Everything is already inside the 512×512 box."); Undo brings the 1000 px layer back.
+   - [#10f] Guide hides and shows the crop box and its outline on the canvas; it adds no step and leaves Undo disabled.
+   - [#10g] Feather (on by default): the wand mask has a half-covered boundary (coverage 0/128/255) and the request says feather; unchecked, the same click is hard-edged (0/255); checked again, soft again.
+   - [#10h] Remove background on the base image: the background corner turns transparent, another quadrant stays opaque, one "Remove background" step, Rust is sent the layer's own 300×200 size, the progress note clears; Undo restores the pixels.
+   - [#10i] With the model not cached: the first use asks "Download the background removal model?" with "179 MB"; Cancel starts nothing. Download shows the 0% progress note (also as the disabled Save's title) and Cancel download; cancelling says "The model download was cancelled.", caches nothing and edits nothing. A retry downloads, then removes the background as one step. A flat one-colour layer gets the model's no-subject sentence in the error tone, no step and unchanged pixels.
+   - [#10j] The fake's model download mirrors Rust's one-at-a-time lock (ml/mod.rs): a second download sent while the first copies gets no progress report and no outcome until the first ends, then answers "done" with no report of its own; the app's removal still lands.
+11. [#11] Fit / Cover / Long side / Resize at odd image sizes: each enabled exactly when its blocker passes. Fit pressed on a 333×177 image scales the layer (not its pixels) so its width fills 512, centred, as one "Fit in 512" step; Fit is then disabled ("The image already fills 512×512."), and Undo enables it again.
 12. [#12] Type in the side-length field: Resize follows the typed value; the typed value is never rewritten.
 13. [#13] Effect sliders (Outline, Glow, Warp): commit by drag, wheel, typing; invalid value reverts on Enter/blur; Esc reverts and blurs. Brush and Tolerance fields commit on Enter/blur (native change), not per keystroke; a refused entry reverts to the current value (SPM-91).
-14. [#14] Apply / Cancel on a raster layer and on a text layer: Outline on text keeps it a text layer; Glow on text bakes it to raster.
+   - [#13b] Outline's colour row: the swatch starts at #ffffff; a typed #00ff00 reaches the live preview's request and the swatch gives up the focus; Apply bakes a ring that averages to exactly #00ff00, the picture's own red is intact, one "Outline" step, back to Move.
+   - [#13c] Outline's and Glow's eyedroppers: a fully transparent spot refuses with its reason and the pick stays; a sample (#43a047, #1e88e5) goes into the swatch and the request, and Apply bakes that colour.
+   - [#13d] While the Editor is busy (an Add image as layer… import held), Outline's and Glow's swatches and eyedroppers are all disabled; when the import ends they are all enabled again.
+14. [#14] Apply / Cancel on a raster layer and on a text layer: Outline on text keeps it a text layer; Glow on text bakes it to raster. The Glow preview draws a halo above the photo's edge on the canvas, and Cancel leaves every canvas pixel as it was before the preview.
 15. [#15] Switch tools (incl. T and the tool hotkeys): the left panel shows the right category.
 16. [#16] App-tab switch and back: same left-panel category, a half-typed side length still in its field, the Long/Short choice kept.
 17. [#17] Type in Tolerance, then wand-drag: the focused field isn't overwritten; with focus elsewhere it shows the dragged value.
-18. [#18] Zoom label follows zoom/pan; Reset view works and is disabled while busy.
+18. [#18] Zoom label follows zoom/pan; a pan moves the view by the drag's delta without zooming; Reset view works and is disabled while busy.
 19. [#19] Select a layer far down the stack: the list scrolls to reveal it without moving rows already in view.
-20. [#20] Add, Delete, Move up/down, Merge enable/disable as before; disabled ones carry their reason; hint line unchanged.
+20. [#20] Delete, Move up/down and Merge follow the layer selection and stack order; blocked Delete/Move/Merge show their reasons, and the layer hint follows the selection. Pressing Add image as layer… puts the picked image on top at its native size, centred and selected, in one undo step.
 21. [#21] Actions: the current badge follows undo/redo (undo x3, redo).
 22. [#22] Long Actions list, app-tab away and back: the current row is in view.
-23. [#23], [#23b] Emoji box: Enter commits and hands focus back; Shift+Enter adds a line; >20 characters warns without blocking; a blocked box shows its reason; Ctrl+Z, Delete and tool letters typed in the box act on the box only.
+23. [#23], [#23b] Emoji box: Enter commits and hands focus back; Shift+Enter adds a line; 21 emoji shows “21 emoji: Telegram allows at most 20.” without blocking, and 20 shows no warning; a deleted origin blocks the box with its reason; Ctrl+Z, Delete and tool letters typed in the box act on the box only.
 24. [#24] Right panel left on Actions survives a trip to the Pack Manager and back.
-25. [#25] Thumbnail session: Emoji tab hidden and panel on Layers; a sticker session brings Emoji back.
-26. [#26] Thumbnail session on Actions, Close, open another Thumbnail: still on Actions.
+25. [#25] Thumbnail session: Emoji tab hidden and panel on Layers. Edit it, then Close requires “Unsaved changes”; Discard empties the Editor, and a sticker session brings Emoji back.
+   - [#25b] Close with unsaved edits requires “Unsaved changes”. Keep editing preserves the layers, selection, undo trail and dirty state; Esc closes the question and keeps the session, its layers, trail and dirty state the same way (SPEC §2: Esc chooses the safe option); Discard empties the Editor and clears undo and dirty state.
+26. [#26] Edit a Thumbnail session on Actions. Close requires “Unsaved changes”; Discard empties the Editor. Open another Thumbnail: still on Actions.
 27. [#27] No text selected: set font size, colour, outline: a new text starts with them (no outline by default, SPM-18). (The native colour dialog is `O-04`.)
+   - [#27b] At the 1100×600 window floor, with the panel body in its scroll mode (`data-scroll="1"`), the Text tab's open font list keeps its 300 px width past the panel's edge, ends inside the window, no ancestor covers its edges, and its last option takes the click.
+   - [#27c] At the 1100×600 window floor, with the panel body in its scroll mode, a mouse wheel on the panel body scrolls it (the font field moves) and closes the open font list.
+   - [#27d] At the 1100×600 window floor, with the panel body in its scroll mode and more installed fonts than the list shows, the picker lists families in case-insensitive name order. A mouse wheel inside scrolls the list, the font field does not move, and the list stays open with its options showing.
 28. [#28] Both eyedroppers pick; the font picker opens and selects.
 29. [#29] Size and Outline width fields commit on Enter / leaving the field, not per keystroke; a refused entry (e.g. Size 5000) reverts to the current value (SPM-91).
-30. [#30], [#30b] Change font, size, colour, outline colour, outline width, use both eyedroppers (SPM-90): the edit stays open and restyles live; focus returns to the textarea, the caret kept. (The native colour dialog is `O-04`.)
+30. [#30] With an edit open, the font, font size, text colour, outline width and outline colour restyle it live (a refused entry reverts to the pending value); the edit stays open, focus returns to the textarea, and nothing reaches the document until the edit ends. [#30b] Both eyedroppers (SPM-90): a fully transparent spot refuses and the pick stays; a sample restyles the live edit with the textarea focused and the caret kept, and the picks land with the typed text when the edit commits. (The native colour dialog is `O-04`.)
 31. [#31] Press blank space in the Text tab, a caption, the Size / Outline label rows (caption, " px", padding): edit stays open, caret stays.
 32. [#32] Enter, or a press on the canvas, a tool button, another tab, the layer list, a layer-action button, an empty spot of the right panel, Add text, Edit text: ends the edit as ONE undo step (text + style).
 33. [#33] Esc cancels everything; style changes don't reach the next text's style (only a committed non-blank edit carries them).
 34. [#34], [#34b] Tab out of a style control to another button: commits. Middle-button pan while typing: edit stays open. Right-click: on the canvas it ends the edit (owner 2026-12-02: accepted); on the edit field itself it keeps it open.
 35. [#35] Ending an edit leaves the left panel on Text.
 36. [#36] With an edit open, click a layer row: the edit commits AND the row is selected.
-37. [#37a]–[#37f] Save paths: save as new (pack picker), replace origin, save thumbnail, decline, gone-origin save: wording and outcome as before (the Rust side is mocked; the real write is `O-05`).
+37. [#37a]–[#37f] Save paths: save as new (pack picker), replace origin, save thumbnail, decline, gone-origin save: wording and outcome as before (the Rust side is mocked; the real write is `O-05`). [#37a] starts with an unsaved change, writes a 512×512 PNG into the pack's folder, the note names that file and its size, and the change is saved. [#37d] writes a 100×100 PNG thumbnail into the pack's folder and the pack points at it. [#37e] after declining WEBP the PNG radio is still the selected one.
+   - [#37g] No remembered pack: the empty pack field has the focus, and Save is disabled with "Choose a pack to save into".
+   - [#37h] A pack open in the Pack Manager: the field starts on it, Save has the focus, and Enter alone saves a PNG into that pack's folder.
+   - [#37i] New pack… opens an inline form in the same dialog (Title focused, Short Name derived as sea_lions); Create and select chooses the new Draft pack, Esc closes the list and keeps it, and a WEBP save writes the pack's first sticker into its folder.
+   - [#37j] The pack picker narrows by Title (prefix matches first) and by Short Name, says "No pack matches." when nothing matches, and Esc or leaving the field closes the list and puts the chosen pack back; Save then writes into that pack.
+   - [#37k] The pack list fails: the core's message shows, Save stays disabled, Cancel closes, nothing is saved.
+   - [#37l] Replacing a sticker whose pack cannot be read: Replace is disabled with the gone line, "Save as a new sticker" is selected, and the new save goes through.
+   - [#37m], [#37n] A thumbnail whose pack cannot be read, or was deleted after the session opened: Save is disabled with the pack-gone line, and even a forced click writes no file.
+   - [#37o] The write fails: the reason shows in the dialog, the format and pack are kept, the session stays unsaved and no file exists; a second Save writes the file and clears the unsaved change.
 38. [#38a]–[#38c] PNG over the import cap offers WEBP; exhausted inference shows the give-up question (mocked size results; the real encoder is `O-05`).
+   - [#38d] Add image as layer… and the Paste button both prompt at 2100×300. Cancel adds nothing; Scale to fit loads a 2000×286 layer.
 39. [#39] Saved-note links open the Pack Manager (sticker and thumbnail). (The real sticker it lands on is `O-06`.)
 40. [#40a], [#40b] After a Settings re-point the links report gone, with the Editor on screen AND after re-pointing while it is off screen then switching to it (Emoji box disabled, Replace refused at once). (A real moved Library is `O-06`.)
 41. [#41] Save as WEBP once: the next save dialog starts on WEBP. (The real encoding is `O-05`.)
@@ -156,17 +183,17 @@ the Windows system menu.
 - [SPM-98] The save dialog's pack picker: ArrowDown/ArrowUp/Home/End and PageDown/PageUp move the single highlight.
 - [SPM-98] The pack picker keeps one highlight: hovering then ArrowDown moves that same highlight.
 - [SPM-98] Enter picks the highlighted pack: the field shows its Title, the list closes, Save enables.
-- [SPM-98] One line per pack in the four old columns, a long Title ellipsizes, the list is the field's width.
+- [SPM-98] One line per pack in the four old columns, a long Title ellipsizes, the list is the field's width; the cells are each pack's own Title, Short Name, sticker count and Draft/Live badge.
 - [SPM-98] The font picker (the same Picker): arrow keys move its one highlight, its entries are one line.
-- [SPM-102] The pack picker's rows are flush with the dropdown's sides (SPEC §2): row edges equal the list's inner edges, which equal the popup's inner frame; every row's computed border-radius is 0; the popup clips to its own rounded corners; the highlighted row keeps its inset accent bar.
+- [SPM-102] The pack picker's rows are flush with the dropdown's sides (SPEC §2): row edges equal the list's inner edges, which equal the popup's inner frame; every row's computed border-radius is 0; the popup clips to its own rounded corners; the highlighted row carries exactly one inset bar, 3 px of the theme's accent ink on its left edge, and a row that is not highlighted carries none.
 - [SPM-102] The font picker (the same Picker) has the same flush, square rows.
 
 `panel-jump.e2e.ts` (SPM-102, the side panels' tab switching; SPEC §6 Layout; runs in a Chromium that draws classic scrollbars, as WebView2 does):
 
-- [SPM-102] Left tools panel, at 1350x1000 and at the 1100x600 floor: switching Select / Paint / Effects / Text (forward, then back) leaves the panel, tab strip and body boxes, every leaf's x and width, the body's content width and the first content element unchanged.
-- [SPM-102] Right panel, at both window sizes: the same for Layers / Actions / Emoji.
+- [SPM-102] Left tools panel, at 1350x1000 and at the 1100x600 floor: switching Select / Paint / Effects / Text (forward, then back) leaves the panel, tab strip and body boxes, every leaf's x and width, the body's content width and the first content element unchanged; each click shows its own section (populated) and selects its own tab, and nothing else.
+- [SPM-102] Right panel, at both window sizes: the same for Layers / Actions / Emoji, including the click's own section and tab.
 - [SPM-102] Right panel in a Thumbnail session at a 400px-high window: the hidden Emoji tab's taller section does not turn the scroll mode on (a sticker session at the same size does).
-- [SPM-102] Both panels, in both themes: the body's four computed corner radii are equal and above 0 (the top-left corner was square), and the pixel at the top-left corner falls through the rounded curve to a transparent or equally rounded element, never the body or a square painter.
+- [SPM-102] Both panels, in both themes: the body's four computed corner radii are equal and above 0 (the top-left corner was square), and the screenshot pixel 1 px inside the body's top-left corner is the page background seen beside the panel, not the body's fill.
 
 `disabled-hover.e2e.ts` (SPM-102, disabled controls keep hover hit-testing so their title shows; SPEC §2):
 

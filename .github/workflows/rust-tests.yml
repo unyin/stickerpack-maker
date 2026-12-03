@@ -74,6 +74,57 @@ jobs:
         working-directory: src-tauri
         run: cargo test --lib platform_tests -- --nocapture
 
+  # The background removal tests (src-tauri/src/ml/mod.rs) are #[ignore]d in
+  # the plain run because they need the real 179 MB model. This job runs them
+  # against it. The tests download it themselves through the app's own code
+  # (BackgroundRemover::download: the URL, size and SHA-256 pinned in
+  # src-tauri/src/ml/model.rs) into SPM_MODEL_DIR, which actions/cache keeps,
+  # keyed on that pinned hash: a new model is a new key, so the cache never
+  # serves a stale file (and download.rs re-checks the size anyway).
+  background-model:
+    name: Background removal model tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SPM_MODEL_DIR: ${{ github.workspace }}/.test-models
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Install the Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      # The pinned hash, read from the one place the app keeps it.
+      - name: Read the model's pinned hash
+        id: model
+        run: |
+          sha=$(grep -oP 'sha256: "\K[0-9a-f]{64}' src-tauri/src/ml/model.rs | head -n 1)
+          test -n "$sha"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the model
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.SPM_MODEL_DIR }}
+          key: background-model-${{ steps.model.outputs.sha256 }}
+
+      # --ignored runs only the ignored tests; the ml:: filter keeps it to the
+      # model's (the other ignored tests depend on installed fonts or are
+      # parked). --nocapture shows the removal time and the outline overlap.
+      - name: Run the background removal model tests
+        working-directory: src-tauri
+        run: cargo test --lib "ml::" -- --ignored --nocapture
+
   frontend:
     name: Frontend tests and build
     runs-on: ubuntu-latest

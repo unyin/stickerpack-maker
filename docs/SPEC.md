@@ -1227,7 +1227,9 @@ pass.
     field keeps the current font (owner decision 2026-11-22); its open list is WIDER than its
     closed field, so long names stay readable while scrolling, with truncation after a pick
     allowed — scoped to the font picker only, the pack picker unchanged (owner decision
-    2026-11-25); a session's first text uses Impact when installed (else a common sans, else
+    2026-11-25); an open font list closes when the panel body scrolls and its field moves,
+    while scrolling inside the list keeps it open (provisional, 2026-12-03, SPM-107; owner
+    to confirm close vs follow); a session's first text uses Impact when installed (else a common sans, else
     the first family). Size is a whole number of px within the range in
     src/shared/limits.json (1–1000); default 64 px, black. The
     outline controls (SPM-18, owner decision 2026-11-22, SPM-8 grilling R2-Q11) sit with
