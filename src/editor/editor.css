@@ -193,7 +193,8 @@
      panel shares this body; its lists scroll inside their own boxes.
      The font popup is not clipped in the scroll mode either (SPM-107/G14):
      the picker's root is unpositioned, so the popup's containing block lies
-     outside this body and its overflow cannot cut it. */
+     outside this body and its overflow cannot cut it. It does not follow
+     the body's scroll, so the picker closes it when the body scrolls. */
   overflow: visible;
   background: var(--panel);
   border: 1px solid var(--border);

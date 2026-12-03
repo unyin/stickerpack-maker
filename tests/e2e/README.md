@@ -74,6 +74,19 @@ and runs in a second Chromium without that flag, where scrollbars take 15px as t
   remove), `failSendCopy`, `licenceFailure`, plus `addLibraryDir(path, entries, schemaOk)` (folders on the
   fake disk that `repoint_library` validates and `create_library` refuses when non-empty) and
   `addFontFile(path)` (a loadable font; `read_custom_emoji_font` fails on any unregistered path).
+- **Boot query levers.** Pass `{ query: "..." }` in the test options. `?library=unconfigured` opens
+  the first-run screen; `?library=invalid` opens Settings with an unusable Library (add `&error=...`
+  to set its error message). `?fonts=N` adds N installed font families. These levers act at boot,
+  before any `e.backend()` lever can.
+- **Invoke faults.** `Ed.fault(cmd, message, times = 1)` (`harness/editor.ts`) makes the page's next `times`
+  calls of `cmd` fail the way a refusing core does: the invoke promise rejects with Rust's `Err(String)`
+  text. It wraps `__TAURI_INTERNALS__.invoke` in the page (the seam `fake/install.ts` already uses), so
+  the shared fake is untouched, the fault dies with the page, and a refused call never reaches the fake:
+  its call log and disk show that nothing was done. `Ed.refused(cmd)` counts the calls a fault refused,
+  so a test can prove its failure came from the fault. Use it for a failure the fake has no lever for;
+  prefer the fake's own levers (below) where they exist.
+- A held command (`backend.hold(cmd)` / `release(cmd)`) waits on entry; the model download waits inside
+  its copy instead, after its first progress report, as Rust's does (`Backend.GATED_INSIDE`).
 - The fake keeps the core's **presence memo**: `open_pack` (and Refresh) re-read every file and remember
   what each looked like, `load_pack_view` answers from that memo and reads only files it never saw, so a
   file that vanishes shows as Missing only after an explicit check (open or Refresh). Tests drop

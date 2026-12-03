@@ -557,6 +557,25 @@ e2e("[#13b] Outline's colour row: the typed hex reaches the live preview's reque
   expect(await e.tool("Outline").getAttribute("aria-pressed"), "Apply returns to Move").toBe("false");
 });
 
+e2e("[#13d] while the Editor is busy both effect colour rows (swatch and eyedropper, Outline and Glow) are disabled, and they come back when the work ends", async (e) => {
+  await e.openImage(FIX.square);
+  await e.page.locator(".editor-layers-list li").first().click();
+  await e.toolTab("Effects");
+  await e.tool("Outline").click();
+  const rows = [effectRow(e, "Outline settings"), effectRow(e, "Glow settings")];
+  const states = async () => Promise.all(rows.flatMap((r) => [r.swatch.isDisabled(), r.dropper.isDisabled()]));
+  expect(await states(), "idle: every swatch and eyedropper is enabled").toEqual([false, false, false, false]);
+  // Busy on purpose: Add image as layer… with its import held in the fake.
+  await e.backend((b) => b.hold("editor_import_image"));
+  await e.answerDialog(FIX.small);
+  await e.page.locator("button.editor-cell-add").click();
+  await e.page.waitForFunction(() => (document.querySelector("button.editor-cell-add") as HTMLButtonElement | null)?.disabled === true);
+  expect(await e.until(states, (s) => s.every(Boolean)), "busy: every swatch and eyedropper is disabled").toEqual([true, true, true, true]);
+  await e.backend((b) => b.release("editor_import_image"));
+  await e.page.waitForFunction(() => document.querySelectorAll(".editor-layers-list li").length === 2);
+  expect(await e.until(states, (s) => !s.some(Boolean)), "the work done: all enabled again").toEqual([false, false, false, false]);
+});
+
 e2e("[#13c] both effect eyedroppers: a fully transparent spot refuses and the pick stays, a sample recolours the live preview to the canvas colour, and Apply bakes it (Outline and Glow)", async (e) => {
   await e.openImage(FIX.square);
   await e.page.locator(".editor-layers-list li").first().click();
@@ -598,6 +617,8 @@ e2e("[#13c] both effect eyedroppers: a fully transparent spot refuses and the pi
 });
 
 // ---- The Text tab's font list at the window floor (SPM-107 G14; round-1 G9) ----
+const FONT_TOOLS_BODY = ".editor-tools-body:has([data-picker=font])";
+
 /**
  * The open font list against the window and against what is really painted there. Overflow-ancestor rectangles
  * prove nothing (an absolute popup whose containing block lies outside the scrolling panel body legitimately
@@ -645,6 +666,9 @@ e2e(
   async (e) => {
     await e.openImage(FIX.photo);
     await e.toolTab("Text");
+    // the clipping this test guards against exists only in the panel's scroll mode: prove the mode is on
+    const body = e.page.locator(FONT_TOOLS_BODY);
+    expect(await body.getAttribute("data-scroll"), "the panel body is in its scroll mode").toBe("1");
     await e.fontPicker.input.click();
     const list = e.fontPicker.popup;
     await list.waitFor({ state: "visible" });
@@ -663,4 +687,66 @@ e2e(
     expect(await e.fontPicker.input.inputValue(), "the last option was picked").toBe(name);
   },
   { viewport: { width: 1100, height: 600 } },
+);
+
+e2e(
+  "[#27c] the Text tab at the 1100x600 window floor: a wheel on the panel body closes the open font list, which cannot follow its field as the body scrolls",
+  async (e) => {
+    await e.openImage(FIX.photo);
+    await e.toolTab("Text");
+    const body = e.page.locator(FONT_TOOLS_BODY);
+    expect(await body.getAttribute("data-scroll"), "the panel body is in its scroll mode").toBe("1");
+    await e.fontPicker.input.click();
+    const list = e.fontPicker.popup;
+    await list.waitFor({ state: "visible" });
+    const fieldTop = async () => (await e.fontPicker.input.boundingBox())!.y;
+    const before = await fieldTop();
+    // focusing the field scrolled it into view, to the body's bottom: the owner wheels back up, over the
+    // body's top edge, clear of the list that hangs below the field
+    expect(await body.evaluate((b) => b.scrollTop), "the body has room to scroll back up").toBeGreaterThan(0);
+    const box = (await body.boundingBox())!;
+    await e.page.mouse.move(box.x + box.width / 2, box.y + 6);
+    await e.page.mouse.wheel(0, -120);
+    const moved = await e.until(fieldTop, (y) => y !== before);
+    expect(moved, "the body scrolled: the field moved down").toBeGreaterThan(before);
+    expect(await e.until(() => list.isHidden(), (h) => h), "the open list closed with the scroll").toBe(true);
+    expect(await e.fontPicker.options.count(), "no option is left on screen").toBe(0);
+  },
+  { viewport: { width: 1100, height: 600 } },
+);
+
+// The other side of #27c: only a scroll that moves the field closes the list. Wheeling inside the list scrolls the
+// list itself (a scroll event the close-on-scroll listener also sees), and the list must stay open (SPM-107/G14).
+e2e(
+  "[#27d] the Text tab at the 1100x600 window floor: the open font list is sorted; a wheel inside scrolls it and keeps it open without moving the field",
+  async (e) => {
+    await e.openImage(FIX.photo);
+    await e.toolTab("Text");
+    const body = e.page.locator(FONT_TOOLS_BODY);
+    expect(await body.getAttribute("data-scroll"), "the panel body is in its scroll mode").toBe("1");
+    await e.fontPicker.input.click();
+    const list = e.fontPicker.popup;
+    await list.waitFor({ state: "visible" });
+    await e.settle(150);
+    const families = (await e.fontPicker.options.allTextContents()).map((text) => text.trim().toLowerCase());
+    expect(families, "the picker lists installed families in case-insensitive name order").toEqual([...families].sort());
+    const scroller = list.locator("[cmdk-list]");
+    const top = () => scroller.evaluate((l) => l.scrollTop);
+    expect(await scroller.evaluate((l) => l.scrollHeight > l.clientHeight), "the list has more fonts than it shows").toBe(true);
+    expect(await top(), "the list starts at its top").toBe(0);
+    const fieldBefore = (await e.fontPicker.input.boundingBox())!;
+    const box = (await scroller.boundingBox())!;
+    await e.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await e.page.mouse.wheel(0, 120);
+    // a closed list reads scrollTop 0 too: wait for either outcome, then tell them apart
+    const after = await e.until(async () => ({ top: await top(), open: await list.isVisible() }), (a) => a.top > 0 || !a.open);
+    expect(after.open, "the list is still open after scrolling inside it").toBe(true);
+    expect(after.top, "the wheel scrolled the list").toBeGreaterThan(0);
+    await e.settle(200);
+    const fieldAfter = (await e.fontPicker.input.boundingBox())!;
+    expect({ x: fieldAfter.x, y: fieldAfter.y }, "the field did not move").toEqual({ x: fieldBefore.x, y: fieldBefore.y });
+    expect(await list.isVisible(), "the list is still open once the scroll has settled").toBe(true);
+    expect(await e.fontPicker.options.count(), "its options are still on screen").toBeGreaterThan(0);
+  },
+  { viewport: { width: 1100, height: 600 }, query: "?fonts=30" },
 );

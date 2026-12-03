@@ -198,6 +198,12 @@ export class Backend {
   private modelDownloadCancelled = false;
   /** Woken by `editor_cancel_background_download`, so a held copy ends as Rust's does (between chunks). */
   private modelCancelWait: (() => void) | null = null;
+  /**
+   * ml/mod.rs BackgroundRemover's `downloading` mutex (mod.rs:81, `let _one_at_a_time = lock(&self.downloading)`):
+   * a second download waits until the first has ended, then runs its own course, so after a finished first one it
+   * finds the model cached and answers "done" with no progress report. Each download chains onto this promise.
+   */
+  private modelDownloadLock: Promise<void> = Promise.resolve();
 
   constructor() {
     // The Rust config's library path can also be absent: the first-run screen.
@@ -209,6 +215,17 @@ export class Backend {
       this.libraryStatus = "invalid";
       this.libraryError = query.get("error") ?? "the database is missing";
     }
+    // A machine with more installed families than the font list shows at once (a real one has dozens): the
+    // list's own scroll needs them, and the fonts load once at boot (views/editor.ts loadFonts), before any lever.
+    const extra = Number(query.get("fonts") ?? 0);
+    for (let n = 1; n <= extra; n++) this.fonts.push(`Extra Family ${n}`);
+    // commands.rs editor_list_fonts uses editor/text.rs families: lowercase name, then original name.
+    this.fonts.sort((a, b) => {
+      const lowerA = a.toLowerCase();
+      const lowerB = b.toLowerCase();
+      if (lowerA !== lowerB) return lowerA < lowerB ? -1 : 1;
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
   }
 
   // ---- test levers (steering; none of these is an IPC command) ----
@@ -664,6 +681,23 @@ export class Backend {
   release(cmd: string): void {
     this.gates.get(cmd)?.release();
   }
+  /**
+   * Commands whose handler passes its gate itself, at the point where Rust's own slow work runs, instead of on
+   * entry. The model download is one: Rust reports progress 0 once the copy has begun, before any bytes are copied
+   * (ml/mod.rs download), so a held call must still report first, and a cancel must be able to end the wait.
+   */
+  private static readonly GATED_INSIDE = new Set(["editor_download_background_model"]);
+  /**
+   * Wait at `cmd`'s gate if one is held: the one place a gate is passed. `alsoEnds` ends the wait early (a cancel).
+   * The gate stays registered while it waits, so `release` can still end it; once passed it is dropped.
+   */
+  private async passGate(cmd: string, alsoEnds?: Promise<void>): Promise<void> {
+    const gate = this.gates.get(cmd);
+    if (!gate) return;
+    this.calls.push({ cmd: `${cmd} (held)` });
+    await (alsoEnds ? Promise.race([gate.promise, alsoEnds]) : gate.promise);
+    if (this.gates.get(cmd) === gate) this.gates.delete(cmd);
+  }
 
   /**
    * One `Channel` message, as Rust's `on_progress.send` arrives. mockIPC hands the handler the argument
@@ -681,14 +715,7 @@ export class Backend {
   }
 
   async handle(cmd: string, args: any, headers: Record<string, string> | undefined): Promise<unknown> {
-    const gate = this.gates.get(cmd);
-    // The model download holds its gate LATER, in its own case: Rust reports progress 0 once the copy has
-    // begun, before any bytes are copied (ml/mod.rs download), so a held call must still report first.
-    if (gate && cmd !== "editor_download_background_model") {
-      this.calls.push({ cmd: `${cmd} (held)` });
-      await gate.promise;
-      this.gates.delete(cmd);
-    }
+    if (!Backend.GATED_INSIDE.has(cmd)) await this.passGate(cmd);
     this.calls.push({ cmd, info: cmd.startsWith("editor_") && args instanceof Uint8Array ? `[${args.length} bytes]` : args, meta: headers });
     const header = (name: string) => JSON.parse(headers?.[name] ?? "null");
     const body = args instanceof Uint8Array ? args : new Uint8Array(0);
@@ -1096,26 +1123,28 @@ export class Backend {
         // ml/mod.rs BackgroundRemover::status: the cache's state and the pinned size.
         return { downloaded: this.modelDownloaded, sizeBytes: MODEL_BYTES };
       case "editor_download_background_model": {
-        // ml/mod.rs BackgroundRemover::download: one download at a time, the cancel flag cleared as it
-        // begins, a cached model answering "done" with NO progress report, else a 0 report and the copy,
-        // which notices a cancel between chunks (download.rs copy_checked).
-        this.modelDownloadCancelled = false;
-        if (this.modelDownloaded) return "done";
-        let index = 0;
-        this.sendProgress(args.onProgress, index++, { received: 0, total: MODEL_BYTES });
-        // A held call waits here, where Rust's chunk loop runs, so a cancel can win the race (the generic
-        // gate above would have held BEFORE the 0 report, keeping Cancel download off the screen).
-        const gate = this.gates.get(cmd);
-        if (gate) {
-          // The gate stays registered while the copy waits, so `release` can still end it; a cancel ends it too.
-          await Promise.race([gate.promise, new Promise<void>((r) => (this.modelCancelWait = r))]);
+        // ml/mod.rs BackgroundRemover::download: one download at a time (the `downloading` lock, mod.rs:81),
+        // the cancel flag cleared as it begins, a cached model answering "done" with NO progress report, else
+        // a 0 report and the copy, which notices a cancel between chunks (download.rs copy_checked).
+        const before = this.modelDownloadLock;
+        let unlock!: () => void;
+        this.modelDownloadLock = new Promise<void>((r) => (unlock = r));
+        await before;
+        try {
+          this.modelDownloadCancelled = false;
+          if (this.modelDownloaded) return "done";
+          let index = 0;
+          this.sendProgress(args.onProgress, index++, { received: 0, total: MODEL_BYTES });
+          // A held call waits here, where Rust's chunk loop runs, so a cancel can win the race.
+          await this.passGate(cmd, new Promise<void>((r) => (this.modelCancelWait = r)));
           this.modelCancelWait = null;
-          if (this.gates.get(cmd) === gate) this.gates.delete(cmd);
+          if (this.modelDownloadCancelled) return "cancelled";
+          this.sendProgress(args.onProgress, index++, { received: MODEL_BYTES, total: MODEL_BYTES });
+          this.modelDownloaded = true;
+          return "done";
+        } finally {
+          unlock();
         }
-        if (this.modelDownloadCancelled) return "cancelled";
-        this.sendProgress(args.onProgress, index++, { received: MODEL_BYTES, total: MODEL_BYTES });
-        this.modelDownloaded = true;
-        return "done";
       }
       case "editor_cancel_background_download":
         // ml/mod.rs BackgroundRemover::cancel_download: sets the flag the copy checks between chunks.

@@ -5,7 +5,8 @@
 // contents fit: a permanent scroll container would add a gutter and a scroll
 // range to every window size. (The Text tab's 300px font popup overlays the
 // canvas past the 192px edge by design and is never clipped by the mode: its
-// containing block lies outside this body, see Picker.) So the scroll is a
+// containing block lies outside this body, see Picker, which closes the list
+// when this body scrolls, as the list cannot follow it.) So the scroll is a
 // conditional mode: the hook writes `data-scroll="1"` exactly while ANY of the
 // body's sections is taller than its clientHeight (SPM-102: the whole panel is
 // in the mode or out of it, whichever tab is shown, so a scrollbar never

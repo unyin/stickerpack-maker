@@ -13,10 +13,6 @@ const LONG = "A pack whose Title runs on far past the picker's one narrow line";
 /** The picker's own PageDown step: ten rows. */
 const PAGE = 10;
 
-const packField = (e: Ed) => e.saveDialog.locator("[data-picker=pack] input");
-const packPopup = (e: Ed) => e.saveDialog.locator("[data-picker-popup=pack]");
-const packItems = (e: Ed) => e.saveDialog.locator("[data-picker-popup=pack] [cmdk-item]");
-
 /** Twelve numbered packs (so the ten-row PageDown step has room), the long-Titled one, and the seed's Cats. */
 const seedPacks = (e: Ed) =>
   // addPack is async (one addSticker per sticker): await it, or the dialog loads half-built packs
@@ -33,8 +29,8 @@ async function openPackList(e: Ed): Promise<void> {
   await e.openImage(FIX.square);
   await seedPacks(e);
   await e.openSave();
-  await packField(e).click();
-  await packItems(e).first().waitFor();
+  await e.packField.click();
+  await e.packItems.first().waitFor();
   await e.settle();
 }
 
@@ -52,7 +48,7 @@ async function press(e: Ed, key: string): Promise<void> {
 
 e2e("[SPM-98] the save dialog's pack picker: ArrowDown/ArrowUp/Home/End and PageDown/PageUp move the single highlight", async (e) => {
   await openPackList(e);
-  const items = packItems(e);
+  const items = e.packItems;
   expect(await items.count(), "Cats, Pack 1-12 and the long one").toBe(14);
   const [start, startCount] = await highlight(items);
   expect(startCount, "one highlight at most before the first key").toBeLessThanOrEqual(1);
@@ -74,7 +70,7 @@ e2e("[SPM-98] the save dialog's pack picker: ArrowDown/ArrowUp/Home/End and Page
 
 e2e("[SPM-98] the pack picker keeps ONE highlight: hovering then ArrowDown moves that same highlight", async (e) => {
   await openPackList(e);
-  const items = packItems(e);
+  const items = e.packItems;
   await items.nth(3).hover();
   await e.settle(80);
   expect(await highlight(items), "hover highlights the item under the pointer").toEqual([3, 1]);
@@ -97,15 +93,15 @@ e2e("[SPM-98] Enter picks the highlighted pack: the field shows its Title, the l
   const save = e.saveButton;
   expect(await save.isDisabled(), "no pack chosen yet").toBe(true);
   expect(await e.title(save)).toBe("Choose a pack to save into");
-  await packField(e).click();
-  const items = packItems(e);
+  await e.packField.click();
+  const items = e.packItems;
   await items.first().waitFor();
   await press(e, "ArrowDown");
   const [index] = await highlight(items);
   const title = (await items.nth(index).locator(".pm-target-title").innerText()).trim();
   await press(e, "Enter");
-  expect(await packField(e).inputValue(), "the field shows the picked pack's Title").toBe(title);
-  await packPopup(e).waitFor({ state: "hidden" });
+  expect(await e.packField.inputValue(), "the field shows the picked pack's Title").toBe(title);
+  await e.packPopup.waitFor({ state: "hidden" });
   expect(await save.isEnabled(), "and Save is live").toBe(true);
   expect(await e.title(save), "no disability reason left").toBe("");
 });
@@ -114,9 +110,9 @@ e2e("[SPM-98] one line per pack in the four old columns, a long Title ellipsizes
   await openPackList(e);
   // the pre-shadcn list was exactly the field's box (min-w-full let it grow to its content)
   const field = (await e.saveDialog.locator("[data-picker=pack] [data-slot=command-input-wrapper]").boundingBox())!;
-  const popup = (await packPopup(e).boundingBox())!;
+  const popup = (await e.packPopup.boundingBox())!;
   expect(Math.abs(popup.width - field.width), "the list is the field's width, not its content's").toBeLessThan(0.5);
-  const rows = await packItems(e).evaluateAll((els) =>
+  const rows = await e.packItems.evaluateAll((els) =>
     els.map((el) => {
       const spans = Array.from(el.querySelectorAll(":scope > .pack-combo-option > span")) as HTMLElement[];
       const rects = spans.map((s) => s.getBoundingClientRect());
@@ -284,8 +280,8 @@ async function insetBars(row: Locator): Promise<{ ink: string; bars: ShadowLayer
 
 e2e("[SPM-102] the pickers' rows are flush with the dropdown's sides: square, no side inset, the highlight spans the full width, the accent bar stays", async (e) => {
   await openPackList(e);
-  const items = packItems(e);
-  expectFlush(await rowEnds(packPopup(e)), "pack picker");
+  const items = e.packItems;
+  expectFlush(await rowEnds(e.packPopup), "pack picker");
   // The highlighted row's accent bar: 3px of --accent-ink down its LEFT edge, inset (picker.tsx's
   // data-[selected=true]:shadow-[inset_3px_0_var(--accent-ink)]). Any other inset, any other
   // colour, or the bar on every row, fails.

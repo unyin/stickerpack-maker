@@ -278,7 +278,7 @@ e2e("[#25] a Thumbnail session hides the Emoji tab and shows Layers; a sticker s
   expect(await e.page.locator("#editor-layer-tab-emoji").isVisible(), "Emoji tab back").toBe(true);
 });
 
-e2e("[#25b] the Unsaved changes question: Keep editing keeps the session, its edits and its undo trail; Discard ends it and drops them", async (e) => {
+e2e("[#25b] the Unsaved changes question: Keep editing, and Esc (the safe choice, SPEC §2), keep the session, its edits and its undo trail; Discard ends it and drops them", async (e) => {
   await e.openImage(FIX.photo);
   await e.dragDoc([256, 256], [276, 268]); // one Move layer step: dirty
   expect(await e.dirty()).toBe(true);
@@ -306,6 +306,17 @@ e2e("[#25b] the Unsaved changes question: Keep editing keeps the session, its ed
   expect(await e.actions(), "the undo trail").toEqual(["Opened image", "Move layer"]);
   expect(await e.dirty(), "still unsaved").toBe(true);
   expect(await e.undoEnabled()).toBe(true);
+
+  // ---- Esc: the safe choice, exactly as Keep editing (SPEC §2: "Esc and closing choose the safe option") ----
+  await e.btn("Close").click();
+  await dialog("Unsaved changes").waitFor();
+  await e.page.keyboard.press("Escape");
+  expect(await e.until(() => dialog("Unsaved changes").count(), (n) => n === 0), "Esc closed the question").toBe(0);
+  await e.idle();
+  expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "the session is still open").toBe(1);
+  expect(await e.layers(), "the layers, selection and all").toEqual(layers);
+  expect(await e.actions(), "the undo trail").toEqual(["Opened image", "Move layer"]);
+  expect(await e.dirty(), "still unsaved").toBe(true);
 
   // ---- Discard: the session ends, and the edits went with it ----
   await e.btn("Close").click();

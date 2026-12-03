@@ -198,12 +198,14 @@ e2e("[#1] every tool gesture is usable and undoable: Move, Rectangle, Lasso, Wan
   near(triangle.height, 120);
   // The lasso replaced the rectangle, so its undo step is the earlier rectangle itself, not an empty selection.
   expect((await trail()).slice(-3), "both draws are steps of the one Select row").toEqual(["Select", "+ rectangle region", "+ lasso region"]);
+  const documentRows = (await trail()).slice(0, -3);
   await e.page.keyboard.press("Control+z");
   expect(await selection(e), "Ctrl+Z steps the selection back to the earlier rectangle before Esc can clear it").toEqual(rect);
   await e.page.keyboard.press("Control+y");
   expect(await selection(e), "Ctrl+Y brings the drawn lasso back, point for point").toEqual(lasso);
   await e.page.keyboard.press("Escape");
   expect(await selection(e), "Esc clears the selection").toBeNull();
+  expect(await e.until(trail, (t) => t.join("|") === documentRows.join("|")), "and its whole trail: the Select row and its steps leave the Actions list").toEqual(documentRows);
 
   // Wand: plain click, Shift-click adds a second region, Alt-click subtracts the first. The assertions read the
   // FLAGS the merges produce (each fill's mask box, its covered pixel count and two coverage samples), which is

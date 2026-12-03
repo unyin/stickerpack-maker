@@ -40,7 +40,6 @@ e2e("[#6c] the Paste button: a clipboard image becomes a selected \"Pasted image
   await clipboardImage(e, FIX.small); // 64x48
   await paste.click();
   await e.page.waitForFunction(() => document.querySelectorAll(".editor-layers-list li").length === 2);
-  await e.settle(200);
   const pasted = (await e.layers())[1];
   expect(pasted.name, "the layer's own name (SPEC §6)").toBe("Pasted image");
   expect(pasted.kind.trim()).toBe("Image");
@@ -51,11 +50,9 @@ e2e("[#6c] the Paste button: a clipboard image becomes a selected \"Pasted image
   expect(await e.actions(), "one undo step").toEqual(["Opened image", "Paste image"]);
   // one step, untied: a single Undo takes the pasted layer away and Redo brings it back
   await e.btn("Undo").click();
-  await e.settle(200);
-  expect(await e.layers(), "one Undo removes exactly the paste").toHaveLength(1);
+  expect(await e.until(() => e.layers(), (l) => l.length === 1), "one Undo removes exactly the paste").toHaveLength(1);
   await e.btn("Redo").click();
-  await e.settle(200);
-  expect(await e.layers()).toHaveLength(2);
+  expect(await e.until(() => e.layers(), (l) => l.length === 2)).toHaveLength(2);
 
   // ---- the webview refuses the read: the line says so and nothing is added ----
   await e.page.evaluate(() => {
@@ -64,8 +61,8 @@ e2e("[#6c] the Paste button: a clipboard image becomes a selected \"Pasted image
     };
   });
   await paste.click();
-  await e.settle(250);
-  expect(await e.say()).toBe("The clipboard can't be read here: press Ctrl+V to paste an image.");
+  const refusal = "The clipboard can't be read here: press Ctrl+V to paste an image.";
+  expect(await e.until(() => e.say(), (t) => t === refusal)).toBe(refusal);
   expect(await e.layers(), "no layer from a refused read").toHaveLength(2);
   expect(await e.actions()).toEqual(["Opened image", "Paste image"]);
 });
@@ -96,7 +93,6 @@ e2e("[#38d] the import cap holds for Add image as layer… and for the Paste but
   await dlg.waitFor();
   await dlg.locator("button:has-text('Scale to fit')").click();
   await e.page.waitForFunction(() => document.querySelectorAll(".editor-layers-list li").length === 2);
-  await e.settle(200);
   const added = (await e.sessionDoc()).layers[1];
   expect(added.name).toBe("huge.png");
   // import::fit_within (src-tauri/src/editor/import.rs:104): round(side * 2000 / 2100)
@@ -120,7 +116,6 @@ e2e("[#38d] the import cap holds for Add image as layer… and for the Paste but
   await dlg.waitFor();
   await dlg.locator("button:has-text('Scale to fit')").click();
   await e.page.waitForFunction(() => document.querySelectorAll(".editor-layers-list li").length === 3);
-  await e.settle(200);
   const pasted = (await e.sessionDoc()).layers[2];
   expect(pasted.name).toBe("Pasted image");
   expect([pasted.w, pasted.h]).toEqual([2000, 286]);

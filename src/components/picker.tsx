@@ -36,6 +36,23 @@ export function Picker<T>({
   const keyOf = (item: T) => `item:${itemKey(item)}`;
   const active = shown.findIndex((item) => keyOf(item) === highlight);
   const text = value === null ? "" : itemText(value);
+  // The font list is detached from the panel body's scroller (see the root's className below), so it does not move
+  // when that body scrolls. While it is open, a scroll that moves the field closes it, rather than leaving the list
+  // behind as the field slides away; a scroll inside the list moves nothing and keeps it open (SPM-107).
+  const detached = kind === "font";
+  useEffect(() => {
+    if (!open || !detached) return;
+    const field = input.current;
+    if (!field) return;
+    const start = field.getBoundingClientRect();
+    const onScroll = () => {
+      const now = field.getBoundingClientRect();
+      if (now.top !== start.top || now.left !== start.left) setEditing(null);
+    };
+    // Element scrolls do not bubble, but a capturing listener on the document sees every one of them.
+    document.addEventListener("scroll", onScroll, true);
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, [open, detached]);
   // A choice made outside the field — a remembered pack, a pack created inline
   // — closes an open list, so the field shows the committed choice again. The
   // imperative combobox's select() did this; a pick from the list is already
@@ -85,7 +102,7 @@ export function Picker<T>({
       // The font root is deliberately NOT positioned (a block, so the popup's static position is
       // right under the field): the popup's containing block is then outside the panel body, whose
       // shrunk-window scroll mode (overflow, SPM-95) cannot clip it. It stays a DOM descendant.
-      className={`size-auto min-w-0 overflow-visible rounded-none! bg-transparent p-0 ${kind === "font" ? "block" : "relative"}`}
+      className={`size-auto min-w-0 overflow-visible rounded-none! bg-transparent p-0 ${detached ? "block" : "relative"}`}
       data-picker={kind}
     >
       <Tip text={tooltip}>
@@ -118,7 +135,7 @@ export function Picker<T>({
       <div
         hidden={!open}
         className={`absolute z-30 mt-1 overflow-hidden rounded-lg border border-input bg-popover shadow-lg ${
-          kind === "font" ? "w-[300px]" : "top-full left-0 w-full"
+          detached ? "w-[300px]" : "top-full left-0 w-full"
         }`}
         data-picker-popup={kind}
         onMouseDown={(event) => {

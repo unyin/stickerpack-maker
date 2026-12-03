@@ -36,43 +36,6 @@ const thumbnailGone = (title: string) => `The pack “${title}” no longer exis
 const replaceGone =
   "Sticker #2 of “Cats” no longer exists (it was deleted or moved since it was opened), so it cannot be replaced. Save it as a new sticker instead.";
 
-/** The pack field's box in the save dialogs: the shared Picker's input (the same root picker.e2e.ts drives). */
-const packField = (e: Ed) => e.saveDialog.locator("[data-picker=pack] input");
-
-/**
- * Make this page's next `times` calls of `cmd` fail as a refusing core does:
- * Tauri rejects the invoke promise with Rust's `Err(String)`. The layer sits
- * on the seam `fake/install.ts` already left open — `__TAURI_INTERNALS__.invoke`
- * is what `@tauri-apps/api/core` reaches for every command — so the shared fake
- * stays untouched, the fault dies with the page, and a refused call never
- * reaches the fake (which is how "nothing was written" stays checkable).
- */
-async function fault(e: Ed, cmd: string, message: string, times = 1): Promise<void> {
-  await e.page.evaluate(
-    ([name, reason, count]) => {
-      const w = window as any;
-      if (!w.__faults) {
-        const faults: { cmd: string; message: string; left: number }[] = [];
-        const refused: Record<string, number> = {};
-        w.__faults = { faults, refused };
-        const below = w.__TAURI_INTERNALS__.invoke;
-        w.__TAURI_INTERNALS__.invoke = (c: string, a: unknown, o: unknown) => {
-          const one = faults.find((f) => f.cmd === c && f.left > 0);
-          if (!one) return below(c, a, o);
-          one.left -= 1;
-          refused[c] = (refused[c] ?? 0) + 1;
-          return Promise.reject(one.message);
-        };
-      }
-      w.__faults.faults.push({ cmd: name, message: reason, left: count });
-    },
-    [cmd, message, times],
-  );
-}
-
-/** How many calls of `cmd` the page's faults refused. */
-const refused = (e: Ed, cmd: string) => e.page.evaluate((c) => (window as any).__faults?.refused[c] ?? 0, cmd);
-
 /** Whether the fake disk holds a file at `path` (a refused write leaves none). */
 const stored = (e: Ed, path: string) => e.page.evaluate((p) => (window as any).__e2e.backend.files.has(p), path);
 
@@ -105,25 +68,18 @@ const deletePack = (e: Ed, title: string) =>
     title,
   );
 
-/** The pack's row in the fake Library, by Title (null once it is deleted). */
-const packRow = (e: Ed, title: string) =>
-  e.page.evaluate((t) => {
-    const p = (window as any).__e2e.backend.packs.find((q: { title: string }) => q.title === t);
-    return p ? { id: p.id, thumbnail: p.thumbnail } : null;
-  }, title);
-
 e2e("[#37k] the pack list fails: Save stays blocked, the dialog shows the core's message, Cancel still closes it", async (e) => {
   await e.openImage(FIX.square);
   // Every list_packs on this page fails, so the dialog mounts into a Library it cannot read.
-  await fault(e, "list_packs", DB_CLOSED, 99);
+  await e.fault("list_packs", DB_CLOSED, 99);
   await e.openSave();
   const save = e.saveButton;
   expect(await save.isDisabled(), "with no pack to choose, Save is blocked").toBe(true);
   expect(await e.title(save)).toBe("Choose a pack to save into");
   expect(await e.saveDialog.locator(".message").innerText(), "the cause is the core's own message").toBe(DB_CLOSED);
   // The field has nothing to offer: the failed list is empty, not stale.
-  expect(await packField(e).getAttribute("placeholder")).toBe("No packs yet: create one.");
-  expect(await refused(e, "list_packs"), "the failure really came from the fault").toBeGreaterThan(0);
+  expect(await e.packField.getAttribute("placeholder")).toBe("No packs yet: create one.");
+  expect(await e.refused("list_packs"), "the failure really came from the fault").toBeGreaterThan(0);
   // The block is Save's alone: the dialog still cancels, and nothing was written.
   await e.saveDialog.locator("button:has-text('Cancel')").click();
   await e.page.waitForSelector("[data-slot=dialog-content]", { state: "detached" });
@@ -170,7 +126,7 @@ e2e("[#37m] the thumbnail's pack read fails: Save is blocked with the pack-gone 
   expect(await calls(e, "editor_save_image"), "no save was even attempted").toBe(0);
   expect(await e.backend((b) => b.lastSave)).toBeNull();
   expect(await stored(e, "C:\\Library\\cats\\thumbnail.png"), "no thumbnail file was written").toBe(false);
-  expect((await packRow(e, "Cats"))!.thumbnail, "the pack still points at no thumbnail").toBeNull();
+  expect((await e.packRow("Cats"))!.thumbnail, "the pack still points at no thumbnail").toBeNull();
 });
 
 e2e("[#37n] the thumbnail's pack is deleted after the session opened: Save is blocked, and forcing it writes nothing", async (e) => {
@@ -201,18 +157,18 @@ e2e("[#37o] the write fails: the reason stays in the dialog with the chosen form
   await e.openSave();
   await e.pickPack("Cats");
   await e.chooseFormat("webp");
-  await fault(e, "editor_save_image", WRITE_FAILED); // the write itself fails, once
+  await e.fault("editor_save_image", WRITE_FAILED); // the write itself fails, once
   await e.pressSave();
   // The dialog stayed, with the core's reason on its own line.
   expect(await e.saveDialog.count(), "a failed save keeps the dialog up").toBe(1);
   expect(await e.saveDialog.locator(".message").innerText()).toBe(WRITE_FAILED);
   expect(await e.checkedFormat(), "the format picked for this save is kept").toBe("webp");
-  expect(await packField(e).inputValue(), "and the pack it was going into").toBe("Cats");
+  expect(await e.packField.inputValue(), "and the pack it was going into").toBe("Cats");
   // The Editor behind it is untouched: the session is open with its unsaved change.
   expect(await e.page.locator(".editor-workspace:not([hidden])").count()).toBe(1);
   expect(await e.dirty()).toBe(true);
   // Nothing reached the fake: the refused call never left the page, so no row and no file.
-  expect(await refused(e, "editor_save_image"), "the write was attempted and refused").toBe(1);
+  expect(await e.refused("editor_save_image"), "the write was attempted and refused").toBe(1);
   expect(await e.backend((b) => b.lastSave)).toBeNull();
   expect(await e.backend((b) => b.stickers.length)).toBe(3);
   expect(await stored(e, "C:\\Library\\cats\\04.webp"), "no file was written").toBe(false);

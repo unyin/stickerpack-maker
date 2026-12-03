@@ -89,7 +89,7 @@ e2e("[#10c] a tooltip stays open while hovered and its popup takes the pointer: 
   await tip.first().waitFor({ state: "hidden", timeout: 5000 });
 });
 
-e2e("[#10] disabled controls carry their reason in the title, never empty (fresh session, sizing, Crop, Cut, text-only targets, Save while busy)", async (e) => {
+e2e("[#10] disabled controls' titles start with their own name; the fresh session's name a reason after the dash; Cut, Remove background (text layer), busy Save, busy Add image as layer…, Reset view and Undo are pinned word for word; the Add cell is enabled again once the work ends", async (e) => {
   await e.openImage(FIX.square);
   // Fresh 512x512 session: Undo/Redo, Fit/Cover/Long side, Resize (empty field), Crop, Cut, Delete, Move up/down, Merge.
   let disabled = await e.disabledButtons();
@@ -125,6 +125,10 @@ e2e("[#10] disabled controls carry their reason in the title, never empty (fresh
   disabled = await e.disabledButtons();
   // Busy is not a reason of its own (SPEC §2): an otherwise idle control keeps its idle copy while it waits.
   expect(disabled.find((d) => d.text === "Save…")!.title).toBe("Save… (Ctrl+S) — Save the canvas as a sticker in a pack");
+  // The Add cell that started the work is disabled too, and keeps its own idle copy.
+  const addCell = e.page.locator("button.editor-cell-add");
+  expect(await addCell.isDisabled(), "Add image as layer… is disabled while busy").toBe(true);
+  expect(await e.title(addCell)).toBe("Add image as layer… — Pick an image and place it on top of the canvas at its native pixel size");
   expect(await e.btn("Reset view").isDisabled(), "Reset view is disabled while busy").toBe(true);
   expect(await e.title(e.btn("Reset view"))).toBe("Reset view — Zoom and centre the canvas in view (changes the view only)");
   expect(await e.title(e.btn("Undo"))).toBe("Undo (Ctrl+Z) — Step back: the selection's own steps first, then the document's changes");
@@ -132,10 +136,10 @@ e2e("[#10] disabled controls carry their reason in the title, never empty (fresh
   expect(await e.title(e.btn("Cut"))).toBe("Cut (Ctrl+X) — Text layers can't be cut: merge the text into an image layer first.");
   for (const d of disabled) {
     expect(d.title.startsWith(d.text), `busy: "${d.text}" names itself first: "${d.title}"`).toBe(true);
-    expect(d.title.length, `busy: "${d.text}" has a title`).toBeGreaterThan(0);
   }
   await e.backend((b) => b.release("editor_import_image"));
   await e.page.waitForFunction(() => !(document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement).disabled);
+  expect(await addCell.isEnabled(), "and ready again once the work is done").toBe(true);
 });
 
 /** What each sizing tool should do for a single image on the 512 canvas (the rule, not the app's function). */
@@ -887,4 +891,41 @@ e2e("[#10i] Remove background's first use asks before the download, Cancel downl
   expect(await e.page.locator(".editor-message.tone-danger").count(), "in the error tone").toBe(1);
   expect((await e.actions()).length, "a refused removal is no step").toBe(steps);
   expect(await e.pixel(0, 20, 20), "and the pixels are untouched").toEqual([18, 52, 86, 255]);
+});
+
+e2e("[#10j] a second model download sent while one copies waits for it, then finds the model cached: \"done\" with no progress of its own (ml/mod.rs one-at-a-time lock)", async (e) => {
+  await e.backend((b) => {
+    b.modelDownloaded = false;
+    b.hold("editor_download_background_model"); // the first copy stalls after its 0 report
+  });
+  await e.openImage(FIX.photo);
+  await e.toolTab("Paint");
+  const cancel = e.btn("Cancel download");
+  const dialog = e.page.locator("[data-slot=dialog-content]");
+  await e.btn("Remove background").click();
+  await dialog.waitFor();
+  await dialog.locator("button:has-text('Download')").click();
+  await cancel.waitFor({ state: "visible" }); // the app's download is copying
+
+  // A second download, sent through the same invoke the app uses, with its own progress channel.
+  await e.page.evaluate(() => {
+    const w = window as any;
+    w.__second = { reports: [] as unknown[], outcome: null as unknown };
+    const id = w.__TAURI_INTERNALS__.transformCallback((m: { message: unknown }) => w.__second.reports.push(m.message));
+    w.__TAURI_INTERNALS__.invoke("editor_download_background_model", { onProgress: { id } }).then(
+      (o: unknown) => (w.__second.outcome = o),
+      (err: unknown) => (w.__second.outcome = `error: ${String(err)}`),
+    );
+  });
+  const second = () => e.page.evaluate(() => JSON.parse(JSON.stringify((window as any).__second)) as { reports: unknown[]; outcome: unknown });
+  await e.idle();
+  expect(await second(), "while the first copies, the second waits: no report, no outcome").toEqual({ reports: [], outcome: null });
+
+  await e.backend((b) => b.release("editor_download_background_model"));
+  const after = await e.until(second, (s) => s.outcome !== null);
+  expect(after, "once the first has cached the model, the second answers done without copying").toEqual({ reports: [], outcome: "done" });
+  expect(await e.backend((b) => b.modelDownloaded)).toBe(true);
+  expect(await e.until(async () => (await e.actions()).at(-1), (a) => a === "Remove background"), "the app's own removal still lands").toBe(
+    "Remove background",
+  );
 });
