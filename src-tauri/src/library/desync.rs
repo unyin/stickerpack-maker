@@ -350,6 +350,18 @@ mod tests {
     }
 
     #[test]
+    fn a_directory_named_like_a_sticker_still_counts_as_missing() {
+        let mut lib = Lib::new();
+        let pack = lib.pack_with("p", &["A", "B"]);
+        let path = lib.dir_of(pack.id).join("001.png");
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        let view = lib.open(pack.id);
+        assert_eq!(missing(&view), [true, false]);
+        assert_eq!(view.stickers[0].file, None);
+    }
+
+    #[test]
     fn a_view_load_keeps_the_last_check_until_the_next_explicit_one() {
         let mut lib = Lib::new();
         let pack = lib.pack_with("p", &["A", "B", "C"]);
@@ -467,15 +479,32 @@ mod tests {
     }
 
     #[test]
-    fn a_thumbnail_without_its_file_is_flagged() {
+    fn a_thumbnail_view_keeps_the_last_check_until_the_next_explicit_one() {
         let mut lib = Lib::new();
         let pack = lib.pack_with("p", &[]);
         lib.conn
             .execute("UPDATE packs SET thumbnail = 'thumbnail.png' WHERE id = ?1", params![pack.id])
             .unwrap();
         assert!(lib.open(pack.id).thumbnail_missing);
-        fs::write(lib.dir_of(pack.id).join("thumbnail.png"), "t").unwrap();
-        assert!(!lib.open(pack.id).thumbnail_missing);
+        let path = lib.dir_of(pack.id).join("thumbnail.png");
+        let side = crate::limits::THUMBNAIL_SIDE;
+        let png = crate::library::test_images::png_sized(side, side, "thumbnail");
+        fs::write(&path, &png).unwrap();
+        let view = load_pack_view(&lib.conn, lib.path(), pack.id, &lib.memo).unwrap();
+        assert!(view.thumbnail_missing, "a plain view load should keep the last explicit check");
+        assert_eq!(view.thumbnail_file, None);
+
+        let present = lib.open(pack.id);
+        assert!(!present.thumbnail_missing);
+        assert_eq!(
+            present.thumbnail_file,
+            Some(FileInfo { bytes: png.len() as u64, width: Some(side), height: Some(side) })
+        );
+        fs::remove_file(path).unwrap();
+        let view = load_pack_view(&lib.conn, lib.path(), pack.id, &lib.memo).unwrap();
+        assert!(!view.thumbnail_missing);
+        assert_eq!(view.thumbnail_file, present.thumbnail_file);
+        assert!(lib.open(pack.id).thumbnail_missing);
     }
 
     #[test]

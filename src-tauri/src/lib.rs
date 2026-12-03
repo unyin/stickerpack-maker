@@ -43,7 +43,7 @@ pub struct SharedConfig {
 /// Location of the persisted app config file. It lives in the OS app-config
 /// directory, NOT inside the Library: the Library is portable (re-pointable),
 /// the config is machine-local.
-pub fn config_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub fn config_file_path<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_config_dir()
