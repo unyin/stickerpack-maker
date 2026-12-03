@@ -10,6 +10,13 @@
 //! the next open after the handle drops completes it. On other platforms an
 //! open file does not block a rename, so the held-file leg cannot run there
 //! (see src-tauri/src/library/platform_tests.rs for the OS behaviour).
+//!
+//! Last, the externally renamed folder (audit G6): while the app is closed,
+//! the pack's folder is renamed on disk, as an outside file manager would.
+//! The relaunch must recreate the expected folder empty, show every sticker
+//! Missing, and leave the moved folder's files untouched — the real-app half
+//! of the core test packs.rs
+//! opening_an_externally_renamed_pack_recreates_its_folder_and_reports_missing_stickers.
 
 use spm_real_app_e2e as h;
 use spm_real_app_e2e::fixtures::{names, sticker_names, sticker_png, tag_of};
@@ -77,6 +84,9 @@ async fn body(env: &h::TestEnv) -> h::R {
     }
     #[cfg(not(windows))]
     h::note("held-file leg skipped: POSIX does not refuse renames of open files");
+
+    // ---- the externally renamed pack folder (audit G6, every platform) ----
+    external_rename_session(env, &library).await?;
 
     Ok(())
 }
@@ -315,5 +325,99 @@ async fn held_file_session(
     outcome?;
     drop(app);
     let _ = sources;
+    Ok(())
+}
+
+/// The pack folder renamed outside the app (audit G6): with the app closed,
+/// the folder moves under a new name on disk. The relaunch must recreate the
+/// expected folder empty, report every sticker Missing in the pack view, and
+/// leave the moved folder's files byte-for-byte intact — the same behaviour
+/// the core test packs.rs
+/// opening_an_externally_renamed_pack_recreates_its_folder_and_reports_missing_stickers
+/// proves on the Rust core, here through the real app and WebView2.
+async fn external_rename_session(env: &h::TestEnv, library: &Path) -> h::R {
+    // What the pack holds before the outside rename; the count depends on the
+    // legs that ran before (the held-file leg only runs on Windows).
+    let pack_dir = library.join(FOLDER);
+    let before: Vec<(String, Vec<u8>)> = sticker_names(&pack_dir)
+        .into_iter()
+        .map(|name| {
+            let bytes = std::fs::read(pack_dir.join(&name))
+                .unwrap_or_else(|e| panic!("read {}: {e}", pack_dir.join(&name).display()));
+            (name, bytes)
+        })
+        .collect();
+    assert!(
+        !before.is_empty(),
+        "the pack must hold stickers for the external-rename leg"
+    );
+
+    // The outside rename, with the app closed.
+    let moved = library.join(format!("{FOLDER}-moved"));
+    std::fs::rename(&pack_dir, &moved)
+        .unwrap_or_else(|e| panic!("rename the pack folder away: {e}"));
+
+    env.set_answers(&[]);
+    let app = h::App::launch(env, false).await?;
+    let count = before.len();
+    let outcome: h::R = async {
+        h::show_tab(&app, "Pack Manager").await?;
+        h::open_pack(&app, TITLE).await?;
+        h::wait_text_contains(
+            &app.client,
+            h::Locator::Css(".pm-count-text"),
+            &format!("{count} sticker"),
+            60,
+        )
+        .await?;
+
+        // Every tile reads Missing: the tile's aria-label carries the flag
+        // (pack-view.tsx), and the panel shows the File Missing art.
+        for position in 1..=count {
+            h::wait_for(
+                &app.client,
+                h::Locator::XPath(&format!(
+                    "//li[@aria-label='Sticker {position}, Missing']"
+                )),
+                30,
+            )
+            .await?;
+        }
+        h::click_unique(
+            &app.client,
+            h::Locator::XPath("//li[@aria-label='Sticker 1, Missing']"),
+            30,
+        )
+        .await?;
+        h::wait_for(&app.client, h::by_contains_text("div", "File Missing"), 30).await?;
+
+        // The expected folder exists again and is empty (recreated by the
+        // open check); nothing else was touched by the recreate.
+        assert_eq!(
+            names(&pack_dir),
+            Vec::<String>::new(),
+            "the recreated folder should be empty"
+        );
+        // The moved folder keeps exactly the files, byte for byte.
+        let mut moved_names = sticker_names(&moved);
+        let mut expected: Vec<String> = before.iter().map(|(name, _)| name.clone()).collect();
+        moved_names.sort();
+        expected.sort();
+        assert_eq!(moved_names, expected, "the moved folder's file names");
+        for (name, bytes) in &before {
+            assert_eq!(
+                &std::fs::read(moved.join(name)).unwrap(),
+                bytes,
+                "the moved folder's {name} must be untouched"
+            );
+        }
+        Ok(())
+    }
+    .await;
+    if outcome.is_err() {
+        app.screenshot("o16-external-rename").await;
+    }
+    outcome?;
+    drop(app);
     Ok(())
 }
