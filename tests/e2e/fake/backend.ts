@@ -344,15 +344,24 @@ export class Backend {
 
   /**
    * Test control: prepare a SECOND Library at `path` holding one pack whose
-   * stickers carry the given ids. Re-pointing at it loads ITS rows, ids
-   * included — exactly what the real core does (`set_library_path` swaps the
-   * open database and `lock.reset()` clears the presence memo,
+   * stickers carry the given ids. Every id here is an EXPLICIT test value:
+   * the fake stores these rows verbatim and `repoint_library` loads them
+   * wholesale, bumping its own `nextId` past the highest of them. That is NOT
+   * the real id layout: in Rust each table numbers its own INTEGER PRIMARY
+   * KEY rowid (migrations/0002_domain.sql:10 and :25 — packs and stickers
+   * count separately, and a pack id may even equal a sticker id). The
+   * difference does not matter for these tests: O-06 exercises the APP's
+   * bookkeeping when the newly loaded rows reuse ids the OLD Library used —
+   * the collision is chosen here on purpose, and how the real core happens
+   * to number its rows is beside the point. Loading the other database's rows
+   * and clearing the presence memo IS the real behaviour (`set_library_path`
+   * swaps the open database and `lock.reset()` clears the memo,
    * src-tauri/src/commands.rs:79-98), so ids that collide between the two
-   * databases are the app's generation bookkeeping to survive (O-06).
+   * databases are the app's to survive (O-06).
    */
-  async prepareOtherLibrary(path: string, title: string, shortName: string, stickerIds: number[], emoji = "😀"): Promise<void> {
+  async prepareOtherLibrary(path: string, packId: number, title: string, shortName: string, stickerIds: number[], emoji = "😀"): Promise<void> {
     this.addLibraryDir(path);
-    const pack: Pack = { id: stickerIds[0]!, title, shortName, status: "draft", thumbnail: null, folderRenameFrom: null };
+    const pack: Pack = { id: packId, title, shortName, status: "draft", thumbnail: null, folderRenameFrom: null };
     const stickers: Sticker[] = stickerIds.map((id, i) => ({
       id,
       packId: pack.id,

@@ -48,16 +48,101 @@ function luminance([r, g, b]: number[]): number {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
 
-/** The WCAG contrast ratio of two `rgb()` colours; 1..21, higher is better. */
+/** One computed colour number: digits, decimals, a sign and an exponent (`-0.5`, `1e-3`). */
+const NUM = String.raw`[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?`;
+
+/**
+ * Parses a computed colour: `rgb()`/`rgba()` and the `color(srgb r g b [/ a])`
+ * form Chromium computes `color-mix()` down to (e.g. editor.css's format
+ * halves). Returns straight (non-premultiplied) [r, g, b, a] on 0-255 / 0-1.
+ */
+export function parseColor(c: string): [number, number, number, number] {
+  const text = c.trim();
+  let m = new RegExp(`rgba?\\((${NUM}), (${NUM}), (${NUM})(?:, (${NUM}))?\\)`).exec(text);
+  if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+  m = new RegExp(`color\\(srgb (${NUM}) (${NUM}) (${NUM})(?: / (${NUM}))?\\)`).exec(text);
+  if (m) return [Number(m[1]) * 255, Number(m[2]) * 255, Number(m[3]) * 255, m[4] === undefined ? 1 : Number(m[4])];
+  throw new Error(`not a computed colour: ${c}`);
+}
+
+/** `top` composited over `below` (both straight alpha, sRGB). */
+export function over(top: [number, number, number, number], below: [number, number, number, number]): [number, number, number, number] {
+  const a = top[3] + below[3] * (1 - top[3]);
+  const mix = (i: number): number => (a === 0 ? 0 : (top[3] * top[i] + below[3] * (1 - top[3]) * below[i]) / a);
+  return [Math.round(mix(0)), Math.round(mix(1)), Math.round(mix(2)), a];
+}
+
+/**
+ * The WCAG contrast ratio of two colours; 1..21, higher is better. A
+ * translucent `fg` (a tone border, say) is composited over `bg` first —
+ * comparing raw alpha channels against the paint below would overstate the
+ * ratio — and a still-translucent `bg` falls back to opaque white, the
+ * colour a half-painted page ultimately sits on.
+ */
 export function contrast(fg: string, bg: string): number {
-  const parse = (c: string): number[] => {
-    const m = /rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/.exec(c.trim());
-    if (!m) throw new Error(`not a computed colour: ${c}`);
-    return [Number(m[1]), Number(m[2]), Number(m[3])];
-  };
-  const l1 = luminance(parse(fg));
-  const l2 = luminance(parse(bg));
+  let back = parseColor(bg);
+  if (back[3] < 1) back = over(back, [255, 255, 255, 1]);
+  let front = parseColor(fg);
+  if (front[3] < 1) front = over(front, back);
+  const opaque = (c: [number, number, number, number]): number[] => [c[0], c[1], c[2]];
+  const l1 = luminance(opaque(front));
+  const l2 = luminance(opaque(back));
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+/**
+ * ONE in-page implementation, shared by `colors()` and `backgroundBehind()`
+ * through `page.evaluate` (which stringifies it, so it must stay
+ * self-contained: it may reference nothing module-level). It parses the same
+ * computed-colour forms `parseColor` does and runs the same ancestor walk
+ * `over` composites with; the `fromParent` flag says where that walk starts:
+ * at the element itself (its own fill is the background its text paints on),
+ * or at its PARENT (a boundary or a tint measures against what sits BEHIND
+ * the element's own paint). `last` picks the last match of the selector
+ * instead of the first, for a dialog stacked on another (the top one is the
+ * last in document order). Exported for the unit test that runs this exact
+ * serialized source (tests/measure.test.ts).
+ */
+export function pagePaint(arg: { sel: string; fromParent: boolean; last?: boolean }): { color: string; background: string } {
+  const NUM = String.raw`[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?`;
+  const parse = (c: string): [number, number, number, number] => {
+    const text = c.trim();
+    let m = new RegExp(`rgba?\\((${NUM}), (${NUM}), (${NUM})(?:, (${NUM}))?\\)`).exec(text);
+    if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+    m = new RegExp(`color\\(srgb (${NUM}) (${NUM}) (${NUM})(?: / (${NUM}))?\\)`).exec(text);
+    if (m) return [Number(m[1]) * 255, Number(m[2]) * 255, Number(m[3]) * 255, m[4] === undefined ? 1 : Number(m[4])];
+    throw new Error(`not a computed colour: ${c}`);
+  };
+  const over = (top: [number, number, number, number], below: [number, number, number, number]): [number, number, number, number] => {
+    const a = top[3] + below[3] * (1 - top[3]);
+    const mix = (i: number): number => (a === 0 ? 0 : (top[3] * top[i] + below[3] * (1 - top[3]) * below[i]) / a);
+    return [Math.round(mix(0)), Math.round(mix(1)), Math.round(mix(2)), a];
+  };
+  const found = arg.last
+    ? Array.from(document.querySelectorAll(arg.sel)).at(-1)
+    : document.querySelector(arg.sel);
+  const el = arg.fromParent ? (found?.parentElement ?? null) : found;
+  if (!el) throw new Error(`no element for ${arg.sel}`);
+
+  // The background stack, innermost first, down to (and including) the first opaque layer.
+  const layers: [number, number, number, number][] = [];
+  for (let n: Element | null = el; n; n = n.parentElement) {
+    const c = parse(getComputedStyle(n).backgroundColor);
+    if (c[3] > 0) {
+      layers.push(c);
+      if (c[3] >= 1) break;
+    }
+  }
+  let bg: [number, number, number, number] = layers.pop() ?? [255, 255, 255, 1];
+  for (const layer of layers.reverse()) bg = over(layer, bg);
+  const text = over(parse(getComputedStyle(el).color), bg);
+  const fmt = ([r, g, b, a]: [number, number, number, number]) => `rgba(${r}, ${g}, ${b}, ${a})`;
+  return { color: fmt(text), background: fmt(bg) };
+}
+
+/** Which match of a selector to measure (a dialog stacked on another opens last). */
+export interface Match {
+  last?: boolean;
 }
 
 /**
@@ -66,48 +151,35 @@ export function contrast(fg: string, bg: string): number {
  * first opaque one, so a tone fill over a card reads as the blended colour,
  * not the card's own paint.
  */
-export async function colors(page: Page, selector: string): Promise<{ color: string; background: string }> {
-  return page.evaluate((sel) => {
-    const el = document.querySelector(sel);
-    if (!el) throw new Error(`no element for ${sel}`);
-    const parse = (c: string): [number, number, number, number] => {
-      const m = /rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/.exec(c.trim());
-      if (!m) throw new Error(`not a computed colour: ${c}`);
-      return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
-    };
-    /** `top` composited over `below` (both straight alpha). */
-    const over = (top: [number, number, number, number], below: [number, number, number, number]): [number, number, number, number] => {
-      const a = top[3] + below[3] * (1 - top[3]);
-      const mix = (i: number): number => (a === 0 ? 0 : (top[3] * top[i] + below[3] * (1 - top[3]) * below[i]) / a);
-      return [Math.round(mix(0)), Math.round(mix(1)), Math.round(mix(2)), a];
-    };
-
-    // The background stack, innermost first, down to (and including) the first opaque layer.
-    const layers: [number, number, number, number][] = [];
-    for (let n: Element | null = el; n; n = n.parentElement) {
-      const c = parse(getComputedStyle(n).backgroundColor);
-      if (c[3] > 0) {
-        layers.push(c);
-        if (c[3] >= 1) break;
-      }
-    }
-    let bg: [number, number, number, number] = layers.pop() ?? [255, 255, 255, 1];
-    for (const layer of layers.reverse()) bg = over(layer, bg);
-    const text = over(parse(getComputedStyle(el).color), bg);
-    const fmt = ([r, g, b, a]: [number, number, number, number]) => `rgba(${r}, ${g}, ${b}, ${a})`;
-    return { color: fmt(text), background: fmt(bg) };
-  }, selector);
+export async function colors(page: Page, selector: string, opts: Match = {}): Promise<{ color: string; background: string }> {
+  return page.evaluate(pagePaint, { sel: selector, fromParent: false, last: opts.last });
 }
 
 /** The WCAG contrast ratio of the element's text against its real background. */
-export async function textContrast(page: Page, selector: string): Promise<number> {
-  const { color, background } = await colors(page, selector);
+export async function textContrast(page: Page, selector: string, opts: Match = {}): Promise<number> {
+  const { color, background } = await colors(page, selector, opts);
   return contrast(color, background);
 }
 
-/** One resolved CSS property of an element (its border colour, say) and the effective background of ANOTHER element it paints over. */
-export async function propAgainst(page: Page, selector: string, prop: string, bgSelector: string): Promise<{ value: string; background: string }> {
-  const background = (await colors(page, bgSelector)).background;
+/**
+ * The painted background BEHIND an element: the same ancestor walk `colors()`
+ * runs, but starting at the element's PARENT and skipping the element's own
+ * paint (its fill is what sits ON this background), blended down to the first
+ * opaque layer. This is what a boundary, an edge or a tone tint on the element
+ * actually has to contrast against.
+ */
+export async function backgroundBehind(page: Page, selector: string): Promise<string> {
+  return (await page.evaluate(pagePaint, { sel: selector, fromParent: true })).background;
+}
+
+/**
+ * One resolved CSS property of an element (its border colour, say) and the
+ * background it really paints over. Without `bgSelector` that background is
+ * the ancestor walk from the element's own parent — what the named control
+ * actually sits on — never a comma-list guess at the container.
+ */
+export async function propAgainst(page: Page, selector: string, prop: string, bgSelector?: string): Promise<{ value: string; background: string }> {
+  const background = bgSelector ? (await colors(page, bgSelector)).background : await backgroundBehind(page, selector);
   const value = await page.evaluate(
     ([sel, p]) => {
       const el = document.querySelector(sel);

@@ -20,6 +20,7 @@ import type { Browser, BrowserContext, Page } from "playwright-core";
 import { BASE_URL, REPO, closeApp, startHarness, stopHarness, type App } from "./harness/index";
 import { Ed, FIX } from "./harness/editor";
 import { Pm } from "./harness/pack-manager";
+import { seedSheetLibrary } from "./harness/sheet-seed";
 
 const OUT = join(REPO, "tests/e2e/sheet-output");
 const WIDTH = 1280;
@@ -70,7 +71,7 @@ const SCHEDULE: readonly Slot[] = [
   { name: "dialog-send-to-pack", label: "Send to pack dialog" },
   { name: "dialog-go-live", label: "Go Live confirmation" },
   { name: "dialog-not-valid-sticker", label: "Not a valid sticker (Replace… with a bad file)" },
-  { name: "upload-list", label: "Upload list over a 121-sticker Draft (both notes, a ten-emoji row)" },
+  { name: "upload-list", label: "Upload list over a 121-sticker Draft (both notes, a ten-emoji row, the thumbnail row)" },
   { name: "dialog-not-added", label: "Not added dialog (rejected import files)" },
   { name: "dialog-thumbnail-source", label: "Thumbnail source dialog (Replace the thumbnail?)" },
   { name: "dialog-thumbnail-pick", label: "Copy which sticker? dialog" },
@@ -107,21 +108,25 @@ function expectedShots(): Shot[] {
 }
 
 /** A screen name, its label from the schedule, and the path it writes. */
-async function shot(page: Page, theme: Theme, name: string): Promise<void> {
+async function shot(page: Page, name: string): Promise<void> {
   const slot = SCHEDULE.find((s) => s.name === name);
   if (!slot) throw new Error(`unscheduled shot "${name}" — add it to SCHEDULE or fix the step's name`);
   const viewport = page.viewportSize() ?? { width: WIDTH, height: HEIGHT };
-  const file = `${theme}/${name}.png`;
+  const file = `${currentTheme}/${name}.png`;
   // Two frames so a just-opened dialog, a re-render or a re-laid-out window has painted.
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
+  // A fixed wait because nothing is awaitable here: `animations: "disabled`
+  // below only freezes CSS transitions, so this bridges React's post-paint
+  // effects (a tooltip's delayed open, a focus-driven reflow) that no selector
+  // can observe before the screenshot takes the frame.
   await page.waitForTimeout(250);
   try {
     await page.screenshot({ path: join(OUT, file), animations: "disabled" });
   } catch (err) {
-    problems.push(`${theme}: shot ${file} failed: ${err instanceof Error ? err.message : String(err)}`);
+    problems.push(`${currentTheme}: shot ${file} failed: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }
-  shots.push({ file, label: slot.label, theme, width: viewport.width, height: viewport.height });
+  shots.push({ file, label: slot.label, theme: currentTheme, width: viewport.width, height: viewport.height });
 }
 
 /** Resize the window, let the layout settle, run the shots, put the size back. */
@@ -133,29 +138,11 @@ async function atWidth(page: Page, width: number, run: () => Promise<void>): Pro
   await page.waitForTimeout(350);
 }
 
-/** Packs whose state exercises the badges, the warn tones and the Missing rules. */
+/** Packs whose state exercises the badges, the warn tones and the Missing rules (harness/sheet-seed.ts). */
 async function seed(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as any).__e2e !== undefined);
   await page.evaluate(() => (window as any).__e2e.ready);
-  await page.evaluate(async () => {
-    const b = (window as any).__e2e.backend;
-    // The seed's pack: Cats, 3 clean Draft stickers.
-    const dogs = await b.addPack("Dogs", "dogs", 2, "🐶");
-    await b.addThumbnail(dogs);
-    b.dropThumbnailFile(dogs); // a Thumbnail Missing badge in the list
-    const birds = await b.addPack("Birds", "birds", 1, "🐦");
-    await b.handle("set_pack_status", { packId: birds, status: "live" }); // a clean Live pack: no badge
-    const big = await b.addBigPack("Big", "big", 121); // the over-limit badge, cheaply
-    b.setEmoji(b.stickerIds(big)[0], "😀".repeat(10)); // a ten-emoji row for the Upload list shot
-    // The pack view's mixed subject: present, Missing, and both emoji issues.
-    const messy = await b.addPack("Messy", "messy", 4, "😀");
-    const ids = b.stickerIds(messy);
-    b.setEmoji(ids[1], "");
-    b.setEmoji(ids[2], "😀".repeat(21));
-    b.setEmoji(ids[3], "🎉🎉");
-    b.dropStickerFile(ids[3]);
-    await b.addThumbnail(messy);
-  });
+  await page.evaluate(`(${seedSheetLibrary.toString()})(window.__e2e.backend)`);
   await page.waitForTimeout(200);
 }
 
@@ -185,15 +172,14 @@ async function dialogsOnList(pm: Pm): Promise<void> {
     await pm.page.waitForSelector("[data-slot=dialog-content]");
     await pm.dialog.locator('input[aria-label="Title"]').fill("My New Pack");
     await pm.settle(300);
-    await shot(pm.page, currentTheme, "dialog-new-pack");
+    await shot(pm.page, "dialog-new-pack");
     await pm.clickDialog("Cancel");
   });
 
   await g("dialog-delete-pack", async () => {
     await pm.row("Dogs").locator('button:has-text("Delete")').click();
     await pm.page.waitForSelector("[data-slot=dialog-content]");
-    await pm.settle(250);
-    await shot(pm.page, currentTheme, "dialog-delete-pack");
+    await shot(pm.page, "dialog-delete-pack");
     await pm.clickDialog("Cancel");
   });
 }
@@ -207,8 +193,7 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
     await pm.settle(200);
     await pm.panelButton("Edit").click();
     await pm.page.waitForSelector("[data-slot=dialog-content]");
-    await pm.settle(250);
-    await shot(pm.page, currentTheme, "dialog-edit-choice");
+    await shot(pm.page, "dialog-edit-choice");
     await pm.clickDialog("Cancel");
   });
 
@@ -218,8 +203,7 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
     await pm.settle(200);
     await pm.panelButton("Delete").click();
     await pm.page.waitForSelector("[data-slot=dialog-content]");
-    await pm.settle(250);
-    await shot(pm.page, currentTheme, "dialog-delete-sticker");
+    await shot(pm.page, "dialog-delete-sticker");
     await pm.clickDialog("Cancel");
   });
 
@@ -230,8 +214,7 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
     await pm.settle(200);
     await pm.panelButton("Delete").click();
     await pm.page.waitForSelector("[data-slot=dialog-content]");
-    await pm.settle(250);
-    await shot(pm.page, currentTheme, "dialog-delete-stickers");
+    await shot(pm.page, "dialog-delete-stickers");
     await pm.clickDialog("Cancel");
     await pm.page.keyboard.press("Escape"); // clear the selection
   });
@@ -243,7 +226,7 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
     await pm.panelButton("Send to pack…").click();
     await pm.page.waitForSelector("[data-slot=dialog-content]");
     await pm.settle(300);
-    await shot(pm.page, currentTheme, "dialog-send-to-pack");
+    await shot(pm.page, "dialog-send-to-pack");
     await pm.clickDialog("Cancel");
   });
 
@@ -251,8 +234,7 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
   await g("dialog-go-live", async () => {
     await pm.statusButton.click();
     await pm.page.waitForSelector("[data-slot=dialog-content]");
-    await pm.settle(250);
-    await shot(pm.page, currentTheme, "dialog-go-live");
+    await shot(pm.page, "dialog-go-live");
     await pm.clickDialog("Keep Draft");
   });
 
@@ -263,8 +245,7 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
     await pm.settle(200);
     await pm.panelButton("Replace…").click();
     await pm.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Not a valid sticker')");
-    await pm.settle(250);
-    await shot(pm.page, currentTheme, "dialog-not-valid-sticker");
+    await shot(pm.page, "dialog-not-valid-sticker");
     await pm.clickDialog("Cancel");
   });
 
@@ -273,7 +254,7 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
     await pm.backToList();
     await pm.openByRowClick("Big");
     await pm.openUploadList();
-    await shot(pm.page, currentTheme, "upload-list");
+    await shot(pm.page, "upload-list");
     await pm.clickDialog("Close");
   });
 
@@ -289,8 +270,7 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
     await pm.settle(700);
     await pm.showRejected.click();
     await pm.page.waitForSelector("[data-slot=dialog-content]");
-    await pm.settle(250);
-    await shot(pm.page, currentTheme, "dialog-not-added");
+    await shot(pm.page, "dialog-not-added");
     await pm.clickDialog("Close");
   });
 
@@ -300,19 +280,17 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
     await pm.settle(250);
     await pm.panelButton("Replace…").click();
     await pm.page.waitForSelector("[data-slot=dialog-content]");
-    await pm.settle(250);
-    await shot(pm.page, currentTheme, "dialog-thumbnail-source");
+    await shot(pm.page, "dialog-thumbnail-source");
     await pm.dialogButton("From a copy of a sticker").click();
     await pm.settle(400);
-    await shot(pm.page, currentTheme, "dialog-thumbnail-pick");
+    await shot(pm.page, "dialog-thumbnail-pick");
     await pm.clickDialog("Cancel");
   });
 
   await g("dialog-delete-thumbnail", async () => {
     await pm.panelButton("Delete").click();
     await pm.page.waitForSelector("[data-slot=dialog-content]");
-    await pm.settle(250);
-    await shot(pm.page, currentTheme, "dialog-delete-thumbnail");
+    await shot(pm.page, "dialog-delete-thumbnail");
     await pm.clickDialog("Cancel");
   });
 }
@@ -321,12 +299,11 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
 async function editorDialogs(e: Ed, pm: Pm): Promise<void> {
   const page = pm.page;
   const g = (what: string, run: () => Promise<void>) => guarded(page, what, run);
-  const dialog = page.locator("[data-slot=dialog-content]").last();
 
   await g("dialog-save-sticker", async () => {
     await e.openSave();
     await e.pickPack("Cats");
-    await shot(page, currentTheme, "dialog-save-sticker");
+    await shot(page, "dialog-save-sticker");
   });
 
   // A PNG over the cap: the WEBP offer.
@@ -334,12 +311,9 @@ async function editorDialogs(e: Ed, pm: Pm): Promise<void> {
     await e.setSizes({ png: [600 * 1024] });
     await e.pressSave();
     await page.waitForSelector("[data-slot=dialog-content] h2:has-text('Too large as PNG')");
-    await pm.settle(250);
-    await shot(page, currentTheme, "dialog-too-large-png");
-    await dialog.locator("button:has-text('Cancel')").click();
-    await pm.settle(300);
-    await page.locator("[data-slot=dialog-content]").last().locator("button:has-text('Cancel')").first().click();
-    await pm.settle(300);
+    await shot(page, "dialog-too-large-png");
+    await pm.clickDialog("Cancel"); // the WEBP offer
+    await pm.clickDialog("Cancel"); // the save dialog under it
   });
 
   // PNG and WEBP both over it: the give-up question.
@@ -349,12 +323,10 @@ async function editorDialogs(e: Ed, pm: Pm): Promise<void> {
     await e.pickPack("Cats");
     await e.pressSave();
     await page.waitForSelector("[data-slot=dialog-content] h2:has-text('Too large as PNG')");
-    await dialog.locator("button:has-text('Save as WEBP')").click();
+    await pm.clickDialog("Save as WEBP");
     await page.waitForSelector("[data-slot=dialog-content] h2:has-text('Too large even as WEBP')");
-    await pm.settle(250);
-    await shot(page, currentTheme, "dialog-too-large-webp");
-    await dialog.locator("button:has-text('Maybe I can fix it')").click();
-    await pm.settle(300);
+    await shot(page, "dialog-too-large-webp");
+    await pm.clickDialog("Maybe I can fix it");
     await e.setSizes({});
   });
 
@@ -364,10 +336,8 @@ async function editorDialogs(e: Ed, pm: Pm): Promise<void> {
     await e.toolTab("Paint");
     await e.btn("Remove background").click();
     await page.waitForSelector("[data-slot=dialog-content] h2:has-text('Download the background removal model?')");
-    await pm.settle(250);
-    await shot(page, currentTheme, "dialog-download-model");
-    await dialog.locator("button:has-text('Cancel')").click();
-    await pm.settle(300);
+    await shot(page, "dialog-download-model");
+    await pm.clickDialog("Cancel");
     await e.backend((b) => void (b.backgroundModel.downloaded = true));
     await e.toolTab("Select");
   });
@@ -378,10 +348,8 @@ async function editorDialogs(e: Ed, pm: Pm): Promise<void> {
       (window as any).__e2e.emit("tauri://drag-drop", { paths: ["C:\\fixtures\\small.png"], position: { x: 400, y: 300 } }),
     );
     await page.waitForSelector("[data-slot=dialog-content]");
-    await pm.settle(250);
-    await shot(page, currentTheme, "dialog-dropped-image");
-    await dialog.locator("button:has-text('Cancel')").click();
-    await pm.settle(250);
+    await shot(page, "dialog-dropped-image");
+    await pm.clickDialog("Cancel");
   });
 
   // A dirty Close: the unsaved-changes question, then Discard.
@@ -389,31 +357,30 @@ async function editorDialogs(e: Ed, pm: Pm): Promise<void> {
     await e.dragDoc([256, 256], [262, 258]);
     await e.btn("Close").click();
     await page.waitForSelector("[data-slot=dialog-content] h2:has-text('Unsaved changes')");
-    await pm.settle(250);
-    await shot(page, currentTheme, "dialog-unsaved-changes");
-    await dialog.locator("button:has-text('Discard')").click();
+    await shot(page, "dialog-unsaved-changes");
+    await pm.clickDialog("Discard");
     await page.waitForSelector(".editor-empty:not([hidden])");
-    await pm.settle(300);
   });
 }
 
 /** The thumbnail's own Save dialog needs a Thumbnail-mode session, so it gets a page of its own. */
 async function thumbnailSave(context: BrowserContext): Promise<void> {
   const page = await context.newPage();
-  page.on("pageerror", (err) => problems.push(`${currentTheme}: pageerror: ${err.message}`));
+  const errors = collectErrors(page);
   try {
     await page.goto(BASE_URL);
     await page.waitForFunction(() => (window as any).__e2e !== undefined);
     await page.evaluate(() => (window as any).__e2e.ready);
-    const e = new Ed({ page, errors: [] });
+    const e = new Ed({ page, errors });
     const pm = new Pm(e);
     await e.openPack("Cats");
     await e.openThumbnailSession(FIX.photo);
     await e.btn("Fit in 100").click();
     await pm.settle(300);
     await e.openSave("Save thumbnail");
-    await shot(page, currentTheme, "dialog-save-thumbnail");
+    await shot(page, "dialog-save-thumbnail");
   } finally {
+    flushErrors(`${currentTheme} (thumbnail save)`, errors);
     await page.close();
   }
 }
@@ -421,13 +388,14 @@ async function thumbnailSave(context: BrowserContext): Promise<void> {
 /** The first-run screen, on a page of its own (it has no tabs and no Library). The context's own stored theme applies. */
 async function firstRun(context: BrowserContext): Promise<void> {
   const page = await context.newPage();
-  page.on("pageerror", (e) => problems.push(`${currentTheme}: pageerror: ${e.message}`));
+  const errors = collectErrors(page);
   try {
     await page.goto(`${BASE_URL}?library=unconfigured`);
     await page.waitForSelector(".first-run");
     await page.waitForTimeout(400);
-    await shot(page, currentTheme, "first-run");
+    await shot(page, "first-run");
   } finally {
+    flushErrors(`${currentTheme} (first run)`, errors);
     await page.close();
   }
 }
@@ -437,6 +405,25 @@ let currentTheme: Theme = "light";
 /** Errors the app logged while a screen was rendered, steps that failed, shots that went missing: any of them fails the run. */
 const problems: string[] = [];
 
+/**
+ * One page's error listeners — the tour and its satellite pages (the
+ * thumbnail-save and first-run pages) share the exact same pair — collected
+ * into the array `Ed` reads and the tour's `finally` flushes into `problems`.
+ */
+function collectErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(`console: ${m.text()}`);
+  });
+  return errors;
+}
+
+/** Flush one page's collected errors into the run's problems, under its own label. */
+function flushErrors(label: string, errors: string[]): void {
+  for (const err of errors) problems.push(`${label}: ${err}`);
+}
+
 /** One page load, one theme, every screen and dialog. */
 async function tour(browser: Browser, theme: Theme): Promise<void> {
   currentTheme = theme;
@@ -444,11 +431,7 @@ async function tour(browser: Browser, theme: Theme): Promise<void> {
   // the fake's Library is re-seeded per page, so nothing carries over.
   const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT } });
   const page = await context.newPage();
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  page.on("console", (m) => {
-    if (m.type() === "error") errors.push(`console: ${m.text()}`);
-  });
+  const errors = collectErrors(page);
   const app: App = { page, errors };
   try {
     await page.goto(BASE_URL);
@@ -456,12 +439,9 @@ async function tour(browser: Browser, theme: Theme): Promise<void> {
     const e = new Ed(app);
     const pm = new Pm(e);
 
-    // The theme comes from the app's own Appearance select, never a stylesheet hook.
-    await pm.showSettings();
-    await pm.themeSelect.selectOption(theme);
-    await pm.settle(300);
-    const applied = await pm.theme();
-    if (applied !== theme) throw new Error(`the app resolved the theme to ${applied}, not ${theme}`);
+    // The theme comes from the app's own Appearance select, never a stylesheet
+    // hook; switchTheme itself waits for the root's data-theme to match.
+    await pm.switchTheme(theme);
 
     // Stage the Emoji font card's Custom style (the "Using:" row) and its
     // error line (a refused re-pick), so the shot shows both (S-08).
@@ -472,49 +452,46 @@ async function tour(browser: Browser, theme: Theme): Promise<void> {
     await e.answerDialog("C:\\fixtures\\notes.txt");
     await pm.page.locator('.card button:has-text("Choose another file…")').click();
     await pm.settle(600);
-    await shot(page, theme, "settings");
+    await shot(page, "settings");
     await pm.emojiSelect.selectOption("android");
     await pm.settle(300);
     await e.answerDialog("E:\\Packs\\New Library");
     await guarded(page, "dialog-create-library", async () => {
       await pm.page.locator('.card button:has-text("Create fresh Library…")').click();
       await pm.page.waitForSelector("[data-slot=dialog-content]");
-      await pm.settle(250);
-      await shot(page, theme, "dialog-create-library");
+      await shot(page, "dialog-create-library");
       await pm.clickDialog("Cancel");
     });
     await e.tab("Editor");
 
-    await shot(page, theme, "editor-empty");
-    await atWidth(page, FLOOR_WIDTH, () => shot(page, theme, "editor-empty-1100"));
+    await shot(page, "editor-empty");
+    await atWidth(page, FLOOR_WIDTH, () => shot(page, "editor-empty-1100"));
 
     // The import cap question, on the empty Editor.
     await e.answerDialog(FIX.huge);
     await guarded(page, "dialog-image-too-large", async () => {
       await page.locator(".editor-empty:not([hidden]) button.primary").click();
       await page.waitForSelector("[data-slot=dialog-content] h2:has-text('Image too large')");
-      await pm.settle(250);
-      await shot(page, theme, "dialog-image-too-large");
-      await page.locator("[data-slot=dialog-content]").last().locator("button:has-text('Cancel')").click();
-      await pm.settle(300);
+      await shot(page, "dialog-image-too-large");
+      await pm.clickDialog("Cancel");
     });
 
     // An open image session (a real file through the mocked picker).
     await e.openImage(FIX.photo);
-    await shot(page, theme, "editor-session");
-    await atWidth(page, FLOOR_WIDTH, () => shot(page, theme, "editor-session-1100"));
+    await shot(page, "editor-session");
+    await atWidth(page, FLOOR_WIDTH, () => shot(page, "editor-session-1100"));
 
     await editorDialogs(e, pm);
 
     await pm.showList();
-    await shot(page, theme, "pack-list");
+    await shot(page, "pack-list");
     await dialogsOnList(pm);
 
     await pm.openByRowClick("Messy");
-    await shot(page, theme, "pack-view");
+    await shot(page, "pack-view");
     await pm.reorderButton.click();
     await pm.settle(300);
-    await shot(page, theme, "pack-view-reorder");
+    await shot(page, "pack-view-reorder");
     await pm.page.keyboard.press("Escape");
     await pm.settle(300);
     await dialogsOnPack(pm);
@@ -522,15 +499,14 @@ async function tour(browser: Browser, theme: Theme): Promise<void> {
     // Cats: a clean Draft, so its header's Upload… carries the ready-to-go-live green.
     await pm.backToList();
     await pm.openByRowClick("Cats");
-    await shot(page, theme, "pack-view-ready");
+    await shot(page, "pack-view-ready");
     // No thumbnail yet: the Create variant of the thumbnail source question.
     await pm.thumbTile.click();
     await pm.settle(250);
     await guarded(page, "dialog-create-thumbnail", async () => {
       await pm.panelButton("Create…").click();
       await pm.page.waitForSelector("[data-slot=dialog-content]");
-      await pm.settle(250);
-      await shot(page, theme, "dialog-create-thumbnail");
+      await shot(page, "dialog-create-thumbnail");
       await pm.clickDialog("Cancel");
     });
 
@@ -541,35 +517,33 @@ async function tour(browser: Browser, theme: Theme): Promise<void> {
       await pm.settle(200);
       await pm.panelButton("Edit").click();
       await pm.page.waitForSelector("[data-slot=dialog-content]");
-      await pm.page.locator("[data-slot=dialog-content]").last().locator("button:has-text('Edit')").click();
+      await pm.clickDialog("Edit");
       await pm.page.waitForSelector(".editor-workspace:not([hidden])");
       await pm.settle(300);
       await pm.run((b, sid: number) => b.deleteSticker(sid), id);
       await e.btn("Close").click();
       await pm.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Sticker no longer exists')");
-      await pm.settle(250);
-      await shot(page, theme, "dialog-sticker-gone");
-      await pm.page.locator("[data-slot=dialog-content]").last().locator("button:has-text('Close anyway')").click();
+      await shot(page, "dialog-sticker-gone");
+      await pm.clickDialog("Close anyway");
       await pm.page.waitForSelector(".editor-empty:not([hidden])");
-      await pm.settle(300);
     });
 
-    // A Live pack: Revert to Draft.
+    // A Live pack: Revert to Draft. The tab restored the Cats view the
+    // gone-origin dialog left open, so the back button is the known way back.
     await e.tab("Pack Manager");
-    if ((await page.locator(".pm-list").count()) === 0) await pm.backToList(); // the tab restores the open pack view
+    await pm.backToList();
     await pm.openByRowClick("Birds");
     await guarded(page, "dialog-revert-to-draft", async () => {
       await pm.statusButton.click();
       await pm.page.waitForSelector("[data-slot=dialog-content]");
-      await pm.settle(250);
-      await shot(page, theme, "dialog-revert-to-draft");
+      await shot(page, "dialog-revert-to-draft");
       await pm.clickDialog("Keep Live");
     });
 
     await thumbnailSave(context);
     await firstRun(context);
   } finally {
-    for (const err of errors) problems.push(`${theme}: ${err}`);
+    flushErrors(theme, errors);
     await closeApp(app).catch(() => {});
     await context.close().catch(() => {});
   }

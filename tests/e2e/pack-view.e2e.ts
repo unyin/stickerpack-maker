@@ -5,6 +5,7 @@ import { expect } from "bun:test";
 import { e2e } from "./harness/test";
 import type { Ed } from "./harness/editor";
 import { Pm } from "./harness/pack-manager";
+import cases from "../../src/shared/emoji-count-cases.json";
 
 /** The pack view of "Cats" (the page's seed pack: 3 stickers, no thumbnail). */
 async function openCats(e: Ed): Promise<Pm> {
@@ -531,8 +532,6 @@ e2e("[PV-16] the copy button copies the Emoji String and flashes the result", as
 // (the detail panel's "N / 20", Chromium's own grapheme segmentation) through
 // the shared box, so the three cannot drift apart unnoticed (O-15's live
 // fixture parity; the SPM-104 FEFF/NEL cases included).
-import cases from "../../src/shared/emoji-count-cases.json";
-
 interface EmojiCase {
   name: string;
   text: string;
