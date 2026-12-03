@@ -180,6 +180,9 @@ export function autoShortName(title: string): string {
   return isWindowsReserved(short) ? `${short}_pack` : short;
 }
 
+/** Where the Rust config lives (lib.rs config_file_path: the app config dir's config.json). */
+const CONFIG_FILE = "C:\\Users\\owner\\AppData\\Roaming\\com.stickerpackmaker.desktop\\config.json";
+
 export class Backend {
   libraryPath: string | null = LIB;
   libraryStatus: "unconfigured" | "ready" | "invalid" = "ready";
@@ -216,9 +219,18 @@ export class Backend {
       this.libraryStatus = "invalid";
       this.libraryError = query.get("error") ?? "the database is missing";
     }
+    // The first-run screen asks for the default path as it mounts, so its levers come with the URL:
+    // documents=fail makes commands.rs default_library_path fail; documents=hold holds its answer.
+    if (query.get("documents") === "fail") this.documentsFailure = "unknown path";
+    if (query.get("documents") === "hold") this.hold("default_library_path");
   }
 
   // ---- test levers (steering; none of these is an IPC command) ----
+
+  /** When set, Tauri cannot resolve the Documents folder (its error's text): default_library_path fails. */
+  documentsFailure: string | null = null;
+  /** When set, writing the app config fails with this OS error (config.rs AppConfig::save). */
+  configWriteFailure: string | null = null;
 
   /** Packs whose full open check fails, with the error the row reports. */
   checkFailures = new Map<number, string>();
@@ -853,6 +865,8 @@ export class Backend {
       case "get_app_state":
         return this.appState();
       case "default_library_path":
+        // commands.rs default_library_path: Tauri's document_dir, or its error.
+        if (this.documentsFailure) throw new Error(`cannot resolve Documents folder: ${this.documentsFailure}`);
         return "C:\\Users\\owner\\Documents\\Stickerpack Library";
       case "create_library": {
         // library::create_fresh: a new folder, or an existing EMPTY one.
@@ -884,6 +898,10 @@ export class Backend {
       case "set_emoji_style": {
         if (!["android", "twemoji", "windows", "custom"].includes(args.style)) {
           throw new Error(`unknown emoji style: ${args.style}`);
+        }
+        // commands.rs set_emoji_style: the config is written before memory changes (config.rs save).
+        if (this.configWriteFailure) {
+          throw new Error(`cannot write config ${CONFIG_FILE}: ${this.configWriteFailure}`);
         }
         this.emojiStyle = args.style;
         if (args.customPath) this.customEmojiFontPath = args.customPath;

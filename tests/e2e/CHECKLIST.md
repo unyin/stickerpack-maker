@@ -143,6 +143,8 @@ the Windows system menu.
 
 - [ST-01] Appearance: Light and Dark flip `data-theme`; a Dark choice survives a reload on a light OS; Follow system tracks the OS setting live and removes the override.
 - [ST-02] Emoji font: all four styles change the drawing stack; Custom asks for a file through the picker, reads it, names it in the "Using:" row, offers "Choose another file…", and switching away and back reuses the remembered file with no picker.
+- [ST-02b] Emoji font: Choose another file… repicks the Custom font (named, stored and drawn); a cancelled repick keeps it silently; a file the engine refuses shows the reason and the current font stays stored and drawn.
+- [ST-02c] Emoji font: a choice whose config write fails shows the core's "cannot write config <path>: <error>" and nothing changes (select, drawing stack, stored style); the same choice works once the write can succeed.
 - [ST-03] Emoji font: a wrong suffix is refused with the core's message and nothing sticks; a file the web engine refuses is reported as `<file name> looks like a font, but the app's embedded web engine refused to load it. (<the engine's raw error>)` (file name only, no directory, no further sentence, the bracket holding exactly the error this browser's engine gives for the same bytes) and the earlier style keeps rendering.
 - [ST-04] Library path: re-pointing at a picked library.db switches the Library (the file's folder is what is passed), says "Status: Ready", and lands back on Settings.
 - [ST-05] Library path: a picked file that is not library.db is refused with Settings' own wording; Cancel keeps the Library and says nothing.
@@ -152,6 +154,8 @@ the Windows system menu.
 - [ST-11] Library path: Create fresh Library… on a folder that already holds files is refused with the core's "is not empty" message and the old path stays.
 - [ST-09] An unusable Library boots on Settings with the shell's banner and the card's "Not usable: …" status.
 - [ST-10] First run: the default Library path is suggested, another folder can be chosen, and creating it lands on the Editor.
+- [ST-10b] First run: when the Documents folder cannot be resolved the screen says "No default available — choose a folder." with the core's reason and Create disabled; a cancelled pick changes nothing; a non-empty folder is refused with the core's message, the screen stays and Create works again; another folder then creates the Library.
+- [ST-10c] First run: a folder picked while the default path is still resolving is kept when the default arrives, and is the one created.
 
 ### Regression tests outside the checklist (`SPM-…`)
 
