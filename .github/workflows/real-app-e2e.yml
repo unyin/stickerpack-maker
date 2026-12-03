@@ -58,17 +58,47 @@ jobs:
 
       # tauri-driver hands the app to msedgedriver; their versions must match
       # the runner's INSTALLED WebView2 runtime, so the version is derived at
-      # runtime (the folder's version is the Evergreen runtime's).
+      # run time. The primary source is the registry key WebView2's installer
+      # records its version in; the runtime's version folders are the
+      # fallback. Only folders whose name is a dotted quad count (the folder
+      # set also holds non-version entries such as "SetupMetrics").
       - name: Install the msedgedriver matching the installed WebView2
         shell: pwsh
         run: |
           $runtime = "C:\Program Files (x86)\Microsoft\EdgeWebView\Application"
-          $version = (Get-ChildItem $runtime -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
-          if (-not $version) { throw "no WebView2 runtime found under $runtime" }
-          Write-Host "installed WebView2 runtime: $version"
+          $registry = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          $fromRegistry = $null
+          try { $fromRegistry = (Get-ItemProperty -Path $registry -ErrorAction Stop).pv } catch {}
+          Write-Host "WebView2 runtime version from the registry: $(if ($fromRegistry) { $fromRegistry } else { 'not found' })"
+          $newest = Get-ChildItem $runtime -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+          $fromFolders = if ($newest) { $newest.Name } else { $null }
+          Write-Host "WebView2 runtime version from the folders: $(if ($fromFolders) { $fromFolders } else { 'none' })"
+          $version = if ($fromRegistry) { $fromRegistry } else { $fromFolders }
+          if (-not $version) { throw "no WebView2 runtime version: neither the registry key $registry nor a dotted-quad folder under $runtime answers" }
+
+          # msedgedriver.azureedge.net no longer resolves; the live host is
+          # msedgedriver.microsoft.com. If the exact runtime version has no
+          # driver build, the newest driver of the same major version is the
+          # compatible fallback (LATEST_RELEASE_<major>).
+          $base = "https://msedgedriver.microsoft.com"
           $zip = "$env:TEMP\edgedriver_win64.zip"
-          $url = "https://msedgedriver.azureedge.net/$version/edgedriver_win64.zip"
-          Invoke-WebRequest -Uri $url -OutFile $zip
+          try {
+            Invoke-WebRequest -Uri "$base/$version/edgedriver_win64.zip" -OutFile $zip
+          } catch {
+            $major = $version.Split('.')[0]
+            Write-Host "no edgedriver build for WebView2 $version on $base; falling back to LATEST_RELEASE_$major"
+            $fallback = (Invoke-WebRequest -Uri "$base/LATEST_RELEASE_$major" -UseBasicParsing).Content.Trim()
+            if (-not $fallback) { throw "cannot read $base/LATEST_RELEASE_$major" }
+            Write-Host "latest driver for major version $major`: $fallback"
+            try {
+              Invoke-WebRequest -Uri "$base/$fallback/edgedriver_win64.zip" -OutFile $zip
+            } catch {
+              throw "cannot download msedgedriver: neither $version nor LATEST_RELEASE_$major ($fallback) is downloadable from $base; installed WebView2 runtime: $version"
+            }
+          }
           Expand-Archive -Path $zip -DestinationPath "C:\edgedriver" -Force
           Add-Content -Path $env:GITHUB_PATH -Value "C:\edgedriver"
           & "C:\edgedriver\msedgedriver.exe" --version
