@@ -18,10 +18,10 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 | --- | --- | --- | --- |
 | `#N` | Editor (the original 43 items plus 44–45 from SPM-95; sub-letters where one item has several tests, e.g. `#8a`–`#8d`) | `canvas`, `drop`, `text`, `toolbar`, `rightpanel`, `saves`, `session`, `hmr`, `panel-scroll`, `owner-only` `.e2e.ts` | `#1`–`#45` |
 | `PL-NN` | Pack Manager — the pack list | `pack-list.e2e.ts` | `PL-01`–`PL-11` |
-| `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-16` |
-| `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-11` |
+| `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-19` |
+| `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-13` |
 | `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
-| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts` | `SPM-94`, `SPM-98`, `SPM-102` |
+| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts` | `SPM-94`, `SPM-98`, `SPM-102`, `SPM-108` |
 
 The three buckets are: **Automated** (a running test asserts it), **Sheet-reviewed** (judged by looking at
 `bun run e2e:sheet`), and **Owner-only on the real platform** (a Windows/WebView2/Rust fact no headless
@@ -180,6 +180,12 @@ the Windows system menu.
 - [SPM-102] Right panel, at both window sizes: the same for Layers / Actions / Emoji.
 - [SPM-102] Right panel in a Thumbnail session at a 400px-high window: the hidden Emoji tab's taller section does not turn the scroll mode on (a sticker session at the same size does).
 - [SPM-102] Both panels, in both themes: the body's four computed corner radii are equal and above 0 (the top-left corner was square), and the pixel at the top-left corner falls through the rounded curve to a transparent or equally rounded element, never the body or a square painter.
+
+`window.e2e.ts` and `tests/window-config.test.ts` (SPM-108, the window sizes and layout jumps outside the Editor; SPEC §6 Window):
+
+- [SPM-108] tauri.conf.json's one window opens at 1350×1000 with a 1100×600 minimum (unit test).
+- [SPM-108] At both sizes, read from tauri.conf.json, the Editor (an image open), the Pack list, a pack's view and Settings have no page-level overflow and no shown button leaves the window sideways.
+- [SPM-108] At 1350×1000, pointing at each Pack list row and row button, and at each pack-view header and panel button, moves or resizes no row, badge, tile, panel or button; the Refresh notice appearing moves none of them; a Settings card's message line filling in moves no card.
 
 `disabled-hover.e2e.ts` (SPM-102, disabled controls keep hover hit-testing so their title shows; SPEC §2):
 
