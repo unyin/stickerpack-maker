@@ -3,8 +3,11 @@
 // own string through, and a gone or old-Library origin disables the box.
 import { expect, test } from "bun:test";
 import { EMOJI_GONE, EMOJI_OTHER_LIBRARY, SessionEmoji, type EmojiStore } from "../src/editor/model/emoji";
+import { stripToEmoji } from "./e2e/fake/backend";
 
-/** A fake Library: one sticker's string, and every call recorded. */
+/** A fake Library: one sticker's string, and every call recorded. Its write
+ *  keeps only emoji graphemes like the Rust core (stickers::set_emoji_string
+ *  stores strip_to_emoji's result; the e2e fake's stripToEmoji mirrors it). */
 function store(initial: string): EmojiStore & { calls: string[]; value: string } {
   const fake = {
     calls: [] as string[],
@@ -15,7 +18,7 @@ function store(initial: string): EmojiStore & { calls: string[]; value: string }
     },
     async write(stickerId: number, emojiString: string) {
       fake.calls.push(`write ${stickerId} ${emojiString}`);
-      fake.value = emojiString.replaceAll(" ", "");
+      fake.value = stripToEmoji(emojiString);
       return fake.value;
     },
   };

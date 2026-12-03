@@ -1,3 +1,5 @@
+// The shared limits file (src/shared/limits.json) that both the webview and
+// the Rust core read: its values must match SPEC §7.
 import { expect, test } from "bun:test";
 import limits from "../src/shared/limits.json";
 

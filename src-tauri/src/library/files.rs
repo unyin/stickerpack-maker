@@ -275,11 +275,7 @@ pub(crate) fn apply_plan_with_fault(
     // Mark phase 1 complete BEFORE any placement: from here on, an original
     // name may be legitimately re-occupied by a phase-2 placement, so
     // recovery must not re-vacate sources (it only places remaining temps).
-    conn.execute(
-        "UPDATE rename_journal SET phase = 1 WHERE pack_id = ?1",
-        params![pack_id],
-    )
-    .map_err(|e| format!("cannot mark rename phase: {e}"))?;
+    mark_phase1(conn, pack_id)?;
     fault(FaultPoint::AfterPhase1Marked)?;
 
     // Phase 2 — place: temps become finals (or are unlinked), in plan order
@@ -289,6 +285,17 @@ pub(crate) fn apply_plan_with_fault(
     fault(FaultPoint::BeforeJournalCleanup)?;
     clear_journal(conn, pack_id)?;
     Ok(())
+}
+
+/// Record in the journal that phase 1 (vacate) is complete, so recovery
+/// never re-vacates names that phase 2 may have legitimately re-occupied.
+fn mark_phase1(conn: &Connection, pack_id: i64) -> Result<(), String> {
+    conn.execute(
+        "UPDATE rename_journal SET phase = 1 WHERE pack_id = ?1",
+        params![pack_id],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("cannot mark rename phase: {e}"))
 }
 
 /// File and folder moves and deletes (here and in `packs`) go through these
@@ -393,8 +400,7 @@ pub(crate) fn roll_forward_with_fault(
         // original was already vacated (phase 1 runs to completion first).
         if !phase1_done {
             vacate(pack_dir, &steps)?;
-            conn.execute("UPDATE rename_journal SET phase = 1 WHERE pack_id = ?1", params![pack_id])
-                .map_err(|e| format!("cannot mark rename phase: {e}"))?;
+            mark_phase1(conn, pack_id)?;
         }
         fault(FaultPoint::AfterPhase1)?;
         // Complete phase 2 for any remaining temp (absent = already done, or
@@ -431,7 +437,7 @@ pub(crate) mod fault {
     }
 
     /// Change one byte of the next nonempty copy on disk before verification.
-    pub(super) fn corrupt_next_copy() {
+    pub(crate) fn corrupt_next_copy() {
         CORRUPT_NEXT_COPY.set(true);
     }
 
@@ -470,7 +476,7 @@ pub(crate) mod fault {
         Ok(())
     }
 
-    pub(super) fn after_copy(dest: &Path) {
+    pub(crate) fn after_copy(dest: &Path) {
         if CORRUPT_NEXT_COPY.get() {
             let mut bytes = std::fs::read(dest).unwrap();
             if let Some(first) = bytes.first_mut() {
@@ -1011,10 +1017,6 @@ mod tests {
         let dest = dir.path().join(".spm-tmp-copy.png");
         let _reset = fault::Reset;
         fault::corrupt_next_copy();
-
-        fs::write(&source, b"").unwrap();
-        copy_verified(&source, &dir.path().join(".spm-tmp-empty.png"))
-            .expect("an empty copy should leave the corruption armed for the next nonempty copy");
 
         let original = b"sticker bytes";
         fs::write(&source, original).unwrap();

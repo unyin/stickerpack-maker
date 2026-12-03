@@ -235,9 +235,8 @@ mod tests {
     use crate::limits::{STICKER_MAX_KB, STICKER_SIDE, THUMBNAIL_MAX_KB, THUMBNAIL_SIDE};
     use crate::pack_commands;
     use serde_json::{json, Value};
-    use std::sync::Mutex;
     use tauri::ipc::{CallbackFn, InvokeBody};
-    use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
+    use tauri::test::{get_ipc_response, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
     use tauri::webview::InvokeRequest;
     use tauri::{Manager, WebviewWindowBuilder};
 
@@ -271,18 +270,14 @@ mod tests {
     }
 
     fn editor_app(lib: &Lib) -> tauri::App<MockRuntime> {
-        mock_builder()
-            .manage(SharedConfig {
-                config: Mutex::new(AppConfig {
-                    library_path: Some(lib.dir.path().to_path_buf()),
-                    emoji_style: EmojiStyle::Windows,
-                    custom_emoji_font_path: None,
-                }),
-            })
-            .manage(LibraryLock::default())
-            .invoke_handler(tauri::generate_handler![editor_save_image])
-            .build(mock_context(noop_assets()))
-            .unwrap()
+        crate::commands::mock_app_builder(AppConfig {
+            library_path: Some(lib.dir.path().to_path_buf()),
+            emoji_style: EmojiStyle::Windows,
+            custom_emoji_font_path: None,
+        })
+        .invoke_handler(tauri::generate_handler![editor_save_image])
+        .build(mock_context(noop_assets()))
+        .unwrap()
     }
 
     fn save_png(app: &tauri::App<MockRuntime>, target: Value, width: u32, height: u32) -> Value {

@@ -695,16 +695,32 @@ pub fn editor_remove_background(
     Ok(tauri::ipc::Response::new(remover.remove(&layer)?.to_frame()))
 }
 
+/// Mock app builder for command tests: manages the app state every
+/// Library and Editor command reads (`SharedConfig` holding `config`, and
+/// a `LibraryLock`), as `lib.rs` does for the real app.
+#[cfg(test)]
+pub(crate) fn mock_app_builder(config: AppConfig) -> tauri::Builder<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+        .manage(SharedConfig {
+            config: std::sync::Mutex::new(config),
+        })
+        .manage(LibraryLock::default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::library::{packs, stickers};
     use crate::pack_commands;
-    use std::sync::Mutex;
-    use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
+    use tauri::test::{mock_context, noop_assets, MockRuntime};
     use tauri::utils::config::AppDirectoriesOverride;
 
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    /// On Linux the test re-runs itself in a child process with a
+    /// redirected HOME; the child writes this marker file after its
+    /// assertion passes, so the parent never relies on libtest's output.
+    #[cfg(target_os = "linux")]
+    const TEST_PASSED_MARKER: &str = "SPM_TEST_PASSED_MARKER";
+
     #[test]
     fn default_library_path_uses_os_documents() {
         #[cfg(target_os = "linux")]
@@ -716,6 +732,7 @@ mod tests {
                 // process's environment or writing to the user's profile.
                 let home = tempfile::tempdir().unwrap();
                 let documents = home.path().join("Redirected Documents");
+                let marker = home.path().join("child-passed");
                 fs::write(
                     home.path().join("user-dirs.dirs"),
                     "XDG_DOCUMENTS_DIR=\"$HOME/Redirected Documents\"\n",
@@ -726,12 +743,13 @@ mod tests {
                     .env("HOME", home.path())
                     .env("XDG_CONFIG_HOME", home.path())
                     .env(TEST_DOCUMENTS, &documents)
+                    .env(TEST_PASSED_MARKER, &marker)
                     .output()
                     .unwrap();
-                let stdout = String::from_utf8_lossy(&out.stdout);
                 assert!(
-                    out.status.success() && stdout.contains("1 passed"),
-                    "{stdout}\n{}",
+                    out.status.success() && marker.is_file(),
+                    "the child test run failed or never ran the assertion\n{}\n{}",
+                    String::from_utf8_lossy(&out.stdout),
                     String::from_utf8_lossy(&out.stderr)
                 );
                 return;
@@ -748,6 +766,10 @@ mod tests {
         let app = tauri::test::mock_app();
         let actual = default_library_path(app.handle().clone()).unwrap();
         assert_eq!(PathBuf::from(actual), documents.join("Stickerpack Library"));
+        #[cfg(target_os = "linux")]
+        if let Some(marker) = std::env::var_os(TEST_PASSED_MARKER) {
+            fs::write(marker, b"passed").unwrap();
+        }
     }
 
     #[cfg(windows)]
@@ -770,11 +792,7 @@ mod tests {
         let mut context = mock_context(noop_assets());
         context.config_mut().app.app_directories_override =
             Some(AppDirectoriesOverride::Root(config_dir.to_path_buf()));
-        mock_builder()
-            .manage(SharedConfig {
-                config: Mutex::new(AppConfig::load(&config_dir.join("config.json")).unwrap()),
-            })
-            .manage(LibraryLock::default())
+        mock_app_builder(AppConfig::load(&config_dir.join("config.json")).unwrap())
             .build(context)
             .unwrap()
     }

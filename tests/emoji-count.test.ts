@@ -1,9 +1,10 @@
 // The shared emoji-count cases (src/shared/emoji-count-cases.json), run against the
-// webview's counter. The Rust core runs the same file in stickers.rs, so the two
-// counters cannot drift apart unnoticed.
+// webview's counter and the e2e fake backend's counter. The Rust core runs the
+// same file in stickers.rs, so the three counters cannot drift apart unnoticed.
 import { expect, test } from "bun:test";
 import cases from "../src/shared/emoji-count-cases.json";
 import { emojiCount } from "../src/pack-manager/model/emoji";
+import { emojiCount as fakeEmojiCount } from "./e2e/fake/backend";
 
 interface Case {
   name: string;
@@ -25,5 +26,11 @@ test("the shared cases cover the documented sequence kinds and the 1-20 bounds",
 for (const c of all) {
   test(`emojiCount: ${c.name}`, () => {
     expect(emojiCount(textOf(c))).toBe(c.count);
+  });
+}
+
+for (const c of all) {
+  test(`e2e fake backend emojiCount: ${c.name}`, () => {
+    expect(fakeEmojiCount(textOf(c))).toBe(c.count);
   });
 }
