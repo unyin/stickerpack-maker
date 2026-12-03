@@ -8,7 +8,7 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::{Manager, State};
+use tauri::{Manager, Runtime, State};
 
 use crate::config::{AppConfig, EmojiStyle};
 use crate::pack_commands::LibraryLock;
@@ -76,8 +76,8 @@ fn lock_config<'a>(
 /// One lock guard is held across clone -> save -> assign so concurrent
 /// commands serialize: disk is written before memory is updated, and a
 /// failed write never leaves memory and disk disagreeing.
-fn set_library_path(
-    app: &tauri::AppHandle,
+fn set_library_path<R: Runtime>(
+    app: &tauri::AppHandle<R>,
     state: &State<SharedConfig>,
     lock: &State<LibraryLock>,
     dir: PathBuf,
@@ -105,27 +105,20 @@ pub fn get_app_state(state: State<'_, SharedConfig>) -> Result<AppStateDto, Stri
 
 /// Suggested default for the first-run flow: Documents\Stickerpack Library.
 #[tauri::command]
-pub fn default_library_path(app: tauri::AppHandle) -> Result<String, String> {
+pub fn default_library_path<R: Runtime>(app: tauri::AppHandle<R>) -> Result<String, String> {
     let documents = app
         .path()
         .document_dir()
         .map_err(|e| format!("cannot resolve Documents folder: {e}"))?;
-    Ok(default_library_folder_in(&documents))
-}
-
-const DEFAULT_LIBRARY_FOLDER: &str = "Stickerpack Library";
-
-/// The suggested Library folder inside the OS Documents folder.
-fn default_library_folder_in(documents: &Path) -> String {
-    documents.join(DEFAULT_LIBRARY_FOLDER).to_string_lossy().into_owned()
+    Ok(documents.join("Stickerpack Library").to_string_lossy().into_owned())
 }
 
 /// First run / settings: create a fresh Library in a new or empty folder,
 /// then persist its path in the app config.
 #[tauri::command(async)]
-pub fn create_library(
+pub fn create_library<R: Runtime>(
     path: String,
-    app: tauri::AppHandle,
+    app: tauri::AppHandle<R>,
     state: State<'_, SharedConfig>,
     lock: State<'_, LibraryLock>,
 ) -> Result<AppStateDto, String> {
@@ -138,9 +131,9 @@ pub fn create_library(
 /// persist its path. An older database is upgraded on open; no reconstruction
 /// from loose files (SPEC §3).
 #[tauri::command(async)]
-pub fn repoint_library(
+pub fn repoint_library<R: Runtime>(
     path: String,
-    app: tauri::AppHandle,
+    app: tauri::AppHandle<R>,
     state: State<'_, SharedConfig>,
     lock: State<'_, LibraryLock>,
 ) -> Result<AppStateDto, String> {
@@ -287,7 +280,7 @@ const BUNDLED_TWEMOJI: &str = "fonts/Twemoji_COLRv1.ttf";
 /// public/ (a stale-or-absent dist must not desync the canvas from the
 /// DOM). The public/ fallback compiles out of release, where the resolver
 /// always works.
-fn bundled_emoji_font(app: &tauri::AppHandle, path: &str) -> Option<std::sync::Arc<Vec<u8>>> {
+fn bundled_emoji_font<R: Runtime>(app: &tauri::AppHandle<R>, path: &str) -> Option<std::sync::Arc<Vec<u8>>> {
     if let Some(asset) = app.asset_resolver().get(path.to_string()) {
         return Some(std::sync::Arc::new(asset.bytes));
     }
@@ -302,12 +295,12 @@ fn bundled_emoji_font(app: &tauri::AppHandle, path: &str) -> Option<std::sync::A
     None
 }
 
-fn noto_bytes(app: &tauri::AppHandle) -> Option<std::sync::Arc<Vec<u8>>> {
+fn noto_bytes<R: Runtime>(app: &tauri::AppHandle<R>) -> Option<std::sync::Arc<Vec<u8>>> {
     static CACHE: std::sync::OnceLock<Option<std::sync::Arc<Vec<u8>>>> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| bundled_emoji_font(app, BUNDLED_NOTO)).clone()
 }
 
-fn twemoji_bytes(app: &tauri::AppHandle) -> Option<std::sync::Arc<Vec<u8>>> {
+fn twemoji_bytes<R: Runtime>(app: &tauri::AppHandle<R>) -> Option<std::sync::Arc<Vec<u8>>> {
     static CACHE: std::sync::OnceLock<Option<std::sync::Arc<Vec<u8>>>> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| bundled_emoji_font(app, BUNDLED_TWEMOJI)).clone()
 }
@@ -354,7 +347,7 @@ fn custom_emoji_font_bytes(path: &PathBuf) -> Option<std::sync::Arc<Vec<u8>>> {
 /// character only in monochrome is skipped by the renderer itself
 /// (never monochrome outlines, SPEC §5), so the tail never draws emoji
 /// where the style's font already could.
-fn emoji_fonts(app: &tauri::AppHandle, cfg: &AppConfig) -> editor::emoji::EmojiFonts {
+fn emoji_fonts<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &AppConfig) -> editor::emoji::EmojiFonts {
     use editor::emoji::{EmojiSource, EmojiFonts};
     let mut sources: Vec<EmojiSource> = Vec::new();
     match cfg.emoji_style {
@@ -398,8 +391,8 @@ fn emoji_fonts(app: &tauri::AppHandle, cfg: &AppConfig) -> editor::emoji::EmojiF
 /// read under its lock and the guard is DROPPED here, before any pixel
 /// work — `with_library` re-locks the config (pack_commands.rs documents
 /// the order), so a caller holding it across a save deadlocks the app.
-pub(crate) fn style_emoji_fonts(
-    app: &tauri::AppHandle,
+pub(crate) fn style_emoji_fonts<R: Runtime>(
+    app: &tauri::AppHandle<R>,
     state: &State<'_, SharedConfig>,
 ) -> Result<editor::emoji::EmojiFonts, String> {
     let config = lock_config(state)?;
@@ -702,37 +695,201 @@ pub fn editor_remove_background(
     Ok(tauri::ipc::Response::new(remover.remove(&layer)?.to_frame()))
 }
 
+/// Mock app builder for command tests: manages the app state every
+/// Library and Editor command reads (`SharedConfig` holding `config`, and
+/// a `LibraryLock`), as `lib.rs` does for the real app.
+#[cfg(test)]
+pub(crate) fn mock_app_builder(config: AppConfig) -> tauri::Builder<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+        .manage(SharedConfig {
+            config: std::sync::Mutex::new(config),
+        })
+        .manage(LibraryLock::default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::{packs, stickers};
+    use crate::pack_commands;
+    use tauri::test::{mock_context, noop_assets, MockRuntime};
+    use tauri::utils::config::AppDirectoriesOverride;
+
+    /// On Linux the test re-runs itself in a child process with a
+    /// redirected HOME; the child writes this marker file after its
+    /// assertion passes, so the parent never relies on libtest's output.
+    #[cfg(target_os = "linux")]
+    const TEST_PASSED_MARKER: &str = "SPM_TEST_PASSED_MARKER";
 
     #[test]
-    fn default_library_folder_is_stickerpack_library_inside_documents() {
-        let documents = Path::new("Documents");
-        let folder = default_library_folder_in(documents);
-        assert_eq!(PathBuf::from(&folder), documents.join("Stickerpack Library"));
+    fn default_library_path_uses_os_documents() {
+        #[cfg(target_os = "linux")]
+        let documents = {
+            const TEST_DOCUMENTS: &str = "SPM_TEST_DOCUMENTS";
+            let Some(documents) = std::env::var_os(TEST_DOCUMENTS) else {
+                // A headless profile may have no XDG Documents entry. Give
+                // the test child a redirected one without changing this
+                // process's environment or writing to the user's profile.
+                let home = tempfile::tempdir().unwrap();
+                let documents = home.path().join("Redirected Documents");
+                let marker = home.path().join("child-passed");
+                fs::write(
+                    home.path().join("user-dirs.dirs"),
+                    "XDG_DOCUMENTS_DIR=\"$HOME/Redirected Documents\"\n",
+                )
+                .unwrap();
+                let out = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "commands::tests::default_library_path_uses_os_documents"])
+                    .env("HOME", home.path())
+                    .env("XDG_CONFIG_HOME", home.path())
+                    .env(TEST_DOCUMENTS, &documents)
+                    .env(TEST_PASSED_MARKER, &marker)
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success() && marker.is_file(),
+                    "the child test run failed or never ran the assertion\n{}\n{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                return;
+            };
+            PathBuf::from(documents)
+        };
+        #[cfg(windows)]
+        let documents = windows_documents();
+        #[cfg(target_os = "macos")]
+        let documents = PathBuf::from(std::env::var_os("HOME").expect("HOME")).join("Documents");
+
+        // MockRuntime supplies the handle; its desktop PathResolver still
+        // resolves Documents via Windows' Known Folder, HOME, or XDG.
+        let app = tauri::test::mock_app();
+        let actual = default_library_path(app.handle().clone()).unwrap();
+        assert_eq!(PathBuf::from(actual), documents.join("Stickerpack Library"));
+        #[cfg(target_os = "linux")]
+        if let Some(marker) = std::env::var_os(TEST_PASSED_MARKER) {
+            fs::write(marker, b"passed").unwrap();
+        }
     }
 
-    /// The Documents folder the app builds its default from (`dirs`, which
-    /// Tauri's resolver uses) is the one the OS reports: CI-only, since it
-    /// needs a real Windows or macOS user profile.
     #[cfg(windows)]
-    #[test]
-    fn documents_folder_matches_what_windows_reports() {
+    fn windows_documents() -> PathBuf {
         let out = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", "[Environment]::GetFolderPath('MyDocuments')"])
+            .args([
+                "-NoProfile",
+                "-Command",
+                "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Environment]::GetFolderPath('MyDocuments')",
+            ])
             .output()
             .expect("powershell must run on a Windows machine");
         assert!(out.status.success());
-        let reported = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
-        assert_eq!(dirs::document_dir().expect("Documents folder"), reported);
+        let reported = String::from_utf8(out.stdout).unwrap();
+        assert!(!reported.trim().is_empty(), "Windows did not report MyDocuments");
+        PathBuf::from(reported.trim())
     }
 
-    #[cfg(target_os = "macos")]
+    fn library_app(config_dir: &Path) -> tauri::App<MockRuntime> {
+        let mut context = mock_context(noop_assets());
+        context.config_mut().app.app_directories_override =
+            Some(AppDirectoriesOverride::Root(config_dir.to_path_buf()));
+        mock_app_builder(AppConfig::load(&config_dir.join("config.json")).unwrap())
+            .build(context)
+            .unwrap()
+    }
+
     #[test]
-    fn documents_folder_is_home_documents_on_macos() {
-        let home = PathBuf::from(std::env::var("HOME").expect("HOME"));
-        assert_eq!(dirs::document_dir().expect("Documents folder"), home.join("Documents"));
+    fn create_library_command_creates_database_and_persists_selection() {
+        let root = tempfile::tempdir().unwrap();
+        let config_dir = root.path().join("app-config");
+        let config_file = config_dir.join("config.json");
+        let app = library_app(&config_dir);
+        let dir = root.path().join("new-library");
+        let path = dir.to_str().unwrap();
+
+        let state = create_library(path.into(), app.handle().clone(), app.state(), app.state()).unwrap();
+        assert!(dir.join("library.db").is_file(), "the command must create the Library database");
+        let conn = library::open(&dir).unwrap();
+        assert!(library::schema::load_packs(&conn).unwrap().is_empty());
+        assert!(matches!(state.library_status, LibraryStatus::Ready));
+        assert_eq!(state.library_path.as_deref(), Some(path));
+        assert_eq!(AppConfig::load(&config_file).unwrap().library_path.as_deref(), Some(dir.as_path()));
+
+        let occupied = root.path().join("occupied");
+        fs::create_dir(&occupied).unwrap();
+        fs::write(occupied.join("keep.txt"), "keep").unwrap();
+        let error = create_library(
+            occupied.to_str().unwrap().into(), app.handle().clone(), app.state(), app.state(),
+        )
+        .unwrap_err();
+        assert!(error.contains("is not empty"), "{error}");
+        assert_eq!(fs::read_to_string(occupied.join("keep.txt")).unwrap(), "keep");
+        assert!(!occupied.join("library.db").exists());
+        assert_eq!(get_app_state(app.state()).unwrap().library_path.as_deref(), Some(path));
+        assert_eq!(AppConfig::load(&config_file).unwrap().library_path.as_deref(), Some(dir.as_path()));
+    }
+
+    fn library_with_one_sticker(dir: &Path, title: &str, source: &Path) -> (i64, i64, PathBuf) {
+        library::create_fresh(dir).unwrap();
+        let mut conn = library::open(dir).unwrap();
+        let pack = packs::create_pack(&mut conn, dir, title, None).unwrap();
+        let result = stickers::add_stickers(
+            &mut conn, dir, pack.id,
+            &[stickers::NewSticker { path: source.to_path_buf(), emoji_string: "🐱".into() }],
+            None,
+        )
+        .unwrap();
+        let sticker = &result.added[0];
+        (pack.id, sticker.id, dir.join(pack.short_name).join(&sticker.file_name))
+    }
+
+    #[test]
+    fn repoint_library_command_requires_an_intact_library_and_refreshes_the_view() {
+        let root = tempfile::tempdir().unwrap();
+        let config_dir = root.path().join("app-config");
+        let config_file = config_dir.join("config.json");
+        let old_dir = root.path().join("old-library");
+        let new_dir = root.path().join("existing-library");
+        let source = root.path().join("cat.png");
+        fs::write(&source, library::test_images::png("cat")).unwrap();
+        let (old_pack, old_sticker, old_file) = library_with_one_sticker(&old_dir, "Old", &source);
+        let (new_pack, new_sticker, new_file) = library_with_one_sticker(&new_dir, "New", &source);
+        // The previous Missing entry would apply to the new sticker if the
+        // re-point reused the memo: both libraries have the same row ids.
+        assert_eq!((old_pack, old_sticker), (new_pack, new_sticker));
+        fs::remove_file(old_file).unwrap();
+        let original = AppConfig {
+            library_path: Some(old_dir),
+            emoji_style: EmojiStyle::Twemoji,
+            custom_emoji_font_path: None,
+        };
+        original.save(&config_file).unwrap();
+        let app = library_app(&config_dir);
+        let before = pack_commands::open_pack(old_pack, app.state(), app.state()).unwrap();
+        assert!(before.stickers[0].missing, "the old Library must prime the memo with Missing");
+
+        let error = repoint_library(
+            root.path().to_str().unwrap().into(), app.handle().clone(), app.state(), app.state(),
+        )
+        .unwrap_err();
+        assert!(error.contains("Re-pointing expects an intact Library"), "{error}");
+        assert_eq!(AppConfig::load(&config_file).unwrap(), original);
+        let still_old = pack_commands::load_pack_view(old_pack, app.state(), app.state()).unwrap();
+        assert_eq!(still_old.pack.title, "Old");
+
+        let new_path = new_dir.to_str().unwrap();
+        let state = repoint_library(new_path.into(), app.handle().clone(), app.state(), app.state()).unwrap();
+        assert!(matches!(state.library_status, LibraryStatus::Ready));
+        assert_eq!(state.library_path.as_deref(), Some(new_path));
+        let saved = AppConfig::load(&config_file).unwrap();
+        assert_eq!(saved.library_path.as_deref(), Some(new_dir.as_path()));
+        assert_eq!(saved.emoji_style, original.emoji_style);
+        // A plain view load is what other operations use; an explicit open
+        // would rescan and hide a missed memo reset.
+        let after = pack_commands::load_pack_view(new_pack, app.state(), app.state()).unwrap();
+        assert_eq!(after.pack.title, "New");
+        assert!(!after.stickers[0].missing, "the previous Library's Missing flag survived the re-point");
+        let facts = after.stickers[0].file.as_ref().unwrap();
+        assert_eq!(facts.bytes, fs::metadata(new_file).unwrap().len());
     }
 
     #[test]

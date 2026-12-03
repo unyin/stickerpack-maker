@@ -9,10 +9,15 @@ export const EMOJI_MAX = limits.emojiString.maxEmoji;
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
+/** Emoji String whitespace matches the Rust core (Unicode White_Space plus U+FEFF). */
+export function stripEmojiSpaces(emojiString: string): string {
+  return emojiString.replace(/[\p{White_Space}\uFEFF]+/gu, "");
+}
+
 export function emojiCount(emojiString: string): number {
   let count = 0;
   for (const { segment } of graphemes.segment(emojiString)) {
-    if (segment.trim() !== "") count += 1;
+    if (stripEmojiSpaces(segment) !== "") count += 1;
   }
   return count;
 }

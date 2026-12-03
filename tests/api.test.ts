@@ -1,25 +1,12 @@
-// Verifies the TS <-> Rust command wiring without a running Tauri app:
-// command names and argument shapes must match src-tauri/src/commands.rs
-// (registered in src-tauri/src/lib.rs::invoke_handler).
+// App-level IPC routing, payloads, and native picker options without a running Tauri app.
 import { expect, mock, test } from "bun:test";
 import { baseName } from "../src/shared/path";
 
 const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
-const fakeState = {
-  libraryPath: null,
-  libraryStatus: "unconfigured",
-  libraryError: null,
-  emojiStyle: "android",
-  customEmojiFontPath: null,
-};
-
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args?: Record<string, unknown>) => {
     calls.push({ cmd, args });
-    if (cmd === "default_library_path") {
-      return "C:\\Users\\test\\Documents\\Stickerpack Library";
-    }
-    return fakeState;
+    return null;
   },
   Channel: class {},
 }));
@@ -35,29 +22,18 @@ mock.module("@tauri-apps/plugin-dialog", () => ({
 
 const api = await import("../src/api");
 
-test("command names match the Rust invoke_handler", async () => {
+test("app state and Library wrappers send the expected commands and paths", async () => {
+  calls.length = 0;
   await api.getAppState();
   await api.getDefaultLibraryPath();
   await api.createLibrary("C:\\lib-a");
   await api.repointLibrary("C:\\lib-b");
-  expect(calls.map((c) => c.cmd)).toEqual([
-    "get_app_state",
-    "default_library_path",
-    "create_library",
-    "repoint_library",
+  expect(calls).toEqual([
+    { cmd: "get_app_state", args: undefined },
+    { cmd: "default_library_path", args: undefined },
+    { cmd: "create_library", args: { path: "C:\\lib-a" } },
+    { cmd: "repoint_library", args: { path: "C:\\lib-b" } },
   ]);
-  expect(calls[2].args).toEqual({ path: "C:\\lib-a" });
-  expect(calls[3].args).toEqual({ path: "C:\\lib-b" });
-});
-
-test("app state fields are camelCase as serialized by serde", async () => {
-  const state = await api.getAppState();
-  expect(state).toEqual(fakeState);
-});
-
-test("default library path ends with Documents\\Stickerpack Library", async () => {
-  const path = await api.getDefaultLibraryPath();
-  expect(path.endsWith("Documents\\Stickerpack Library")).toBe(true);
 });
 
 test("pickLibraryDb opens a single-file picker filtered to .db (SPM-13)", async () => {
