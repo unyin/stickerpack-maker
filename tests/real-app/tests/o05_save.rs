@@ -1,35 +1,44 @@
 //! O-05 (CHECKLIST "Owner-only on the real platform", W5 scope): a real
-//! Editor save through the real encoder. An image opens in the Editor, saves
-//! twice — PNG then WEBP — and both files land on disk at their
-//! order-encoded names as real images within SPEC §7's sticker limits, then
-//! show up in the Pack Manager afterwards. (The checklist line's remaining
-//! parts — the too-large give-up flow and the remembered next-format — are
-//! listed as still-manual in the W5 report.)
+//! Editor save through the real encoder. An image opens in the Editor —
+//! proven by the layer list carrying it — saves twice — PNG then WEBP — and
+//! both files land on disk at their order-encoded names as real images
+//! within SPEC §7's sticker limits, DECODING to exactly the pixels the
+//! source image places on the 512×512 canvas, then show up in the Pack
+//! Manager afterwards. (The checklist line's remaining parts — the 128 KB /
+//! 100 px thumbnail rules, the too-large give-up flow and the remembered
+//! next-format — stay manual; the line says exactly that.)
 
 use spm_real_app_e2e as h;
 use spm_real_app_e2e::fixtures::{
     dimensions, is_png, is_webp, png_sized, sticker_names, STICKER_SIDE,
 };
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 const TITLE: &str = "Save Pack";
 /// The pack folder: its Short Name, the folder name on disk.
 const FOLDER: &str = "savepack";
 const MAX_BYTES: u64 = 512 * 1024; // SPEC §7: the sticker size cap.
+/// The source image, deliberately wider than the canvas so the save's
+/// flatten and the constraint set are both really exercised.
+const SOURCE_W: u32 = 768;
+const SOURCE_H: u32 = 512;
+/// A lossy WEBP (the encoder's fallback when the lossless one is over the
+/// cap, encode.rs) may round channels slightly; the PNG round trip is
+/// lossless end to end, so it is compared exactly.
+const WEBP_TOLERANCE: u8 = 8;
 
-#[tokio::test]
-async fn o05_editor_saves_a_real_png_and_webp_within_limits() {
-    let _one_at_a_time = h::serial();
-    let env = h::TestEnv::new("o05");
-    body(&env).await.unwrap();
-}
+h::suite_test!(
+    o05_editor_saves_a_real_png_and_webp_within_limits,
+    "o05",
+    body
+);
 
 async fn body(env: &h::TestEnv) -> h::R {
-    // The source image: bigger than the canvas on purpose, so the save's
-    // flatten and the constraint set are both really exercised.
+    // The source image: bigger than the canvas on purpose.
     let source = env.dir.join("source.png");
-    std::fs::write(&source, png_sized(768, 512, 77, "unused")).expect("write the source image");
+    std::fs::write(&source, png_sized(SOURCE_W, SOURCE_H, 77, "unused"))
+        .expect("write the source image");
+    let expected = expected_canvas(&source);
 
     let library: PathBuf = env.dir.join("library");
     env.set_answers(&[
@@ -37,27 +46,48 @@ async fn body(env: &h::TestEnv) -> h::R {
         serde_json::json!(source.to_string_lossy()),
     ]);
     let app = h::App::launch(env, true).await?;
-    let check = async {
+    app.run_checked("o05-save", async {
         h::create_library(&app, &library.to_string_lossy()).await?;
-        h::show_tab(&app, "Pack Manager").await?;
+        h::show_tab(&app, "pack-manager").await?;
+        // Ends INSIDE the new pack: the app opens it (PL-03).
         h::create_pack(&app, TITLE, FOLDER).await?;
 
         // The Editor starts on an empty session; open the source image.
-        h::show_tab(&app, "Editor").await?;
+        h::show_tab(&app, "editor").await?;
         h::click_unique(&app.client, h::by_text("button", "Open image"), 30).await?;
-        // The session is up once the toolbar offers Save.
+        // The image REALLY opened (round-1 review item 2): the layer
+        // list carries it — an Image layer named after the source
+        // file's base name (LayersPanel; editor/app/commands.ts names
+        // the layer `baseName(path)`).
+        h::wait_for(
+            &app.client,
+            h::Locator::XPath(
+                "//span[contains(@class,'editor-layer-kind')][normalize-space(.)='Image']",
+            ),
+            60,
+        )
+        .await?;
+        h::wait_text_contains(
+            &app.client,
+            h::Locator::Css(".editor-layer-name"),
+            "source",
+            60,
+        )
+        .await?;
         h::wait_for(&app.client, h::by_text("button", "Save…"), 60).await?;
 
-        // First save: PNG, into the pack chosen in the save dialog's picker.
+        // First save: PNG, into the pack the save dialog remembers.
         save_to_pack(&app, "png").await?;
         let pack_dir = library.join(FOLDER);
         h::wait_disk(&pack_dir, 30, |dir| dir.join("001.png").is_file()).await?;
         assert_sticker(&pack_dir.join("001.png"), is_png, STICKER_SIDE).await;
+        assert_canvas_is(&pack_dir.join("001.png"), &expected, 0);
 
-        // Second save: WEBP, the remembered pack, the format switched here.
+        // Second save: WEBP, the format switched here.
         save_to_pack(&app, "webp").await?;
         h::wait_disk(&pack_dir, 30, |dir| dir.join("002.webp").is_file()).await?;
         assert_sticker(&pack_dir.join("002.webp"), is_webp, STICKER_SIDE).await;
+        assert_canvas_is(&pack_dir.join("002.webp"), &expected, WEBP_TOLERANCE);
 
         // Exactly the two saved files, at their order-encoded names.
         assert_eq!(
@@ -66,9 +96,11 @@ async fn body(env: &h::TestEnv) -> h::R {
             "the pack folder holds the two saves"
         );
 
-        // Visible in the Pack Manager afterwards: the pack shows both stickers.
-        h::show_tab(&app, "Pack Manager").await?;
-        h::open_pack(&app, TITLE).await?;
+        // Visible in the Pack Manager afterwards: switching back lands
+        // in the still-open pack (the create flow opened it, and the
+        // Editor does not close it), so no list row is clicked — the
+        // pack's own count line reads the two stickers.
+        h::show_tab(&app, "pack-manager").await?;
         h::wait_text_contains(
             &app.client,
             h::Locator::Css(".pm-count-text"),
@@ -77,17 +109,74 @@ async fn body(env: &h::TestEnv) -> h::R {
         )
         .await?;
         Ok(())
-    };
-    let result = check.await;
-    if result.is_err() {
-        app.screenshot("o05-save").await;
-    }
-    result
+    })
+    .await
 }
 
-/// Open the save dialog, pick the pack the first time, switch the format,
-/// and press the dialog's Save. Waits for the dialog to close: a refusal
-/// keeps it open, and the caller's file wait would never fire.
+/// The expected 512×512 saved canvas: the source image sits on the sticker
+/// canvas at its NATIVE size, centred (editor/model/document.ts `newDocument`
+/// + `centeredPlacement`: x = round((512-768)/2) = -128, y = 0), so the
+/// saved sticker is the source's middle 512 columns, rows 0..512, pixel
+/// for pixel — the opaque layer composites over the blank canvas exactly.
+fn expected_canvas(source: &Path) -> image::RgbaImage {
+    let image = image::open(source)
+        .unwrap_or_else(|e| panic!("decode the source image: {e}"))
+        .to_rgba8();
+    assert_eq!(
+        (image.width(), image.height()),
+        (SOURCE_W, SOURCE_H),
+        "the source image's size"
+    );
+    assert_eq!(
+        STICKER_SIDE, SOURCE_H,
+        "the source covers the canvas's rows"
+    );
+    image::imageops::crop_imm(
+        &image,
+        (SOURCE_W - STICKER_SIDE) / 2,
+        0,
+        STICKER_SIDE,
+        STICKER_SIDE,
+    )
+    .to_image()
+}
+
+/// Compare the saved sticker against the expected canvas, pixel for pixel:
+/// every channel of every pixel within `tolerance` (0 for PNG). A blank or
+/// wrong canvas — the round-1 review's "checks WHAT was saved" — fails
+/// here, whatever the file's name, magic and size said.
+fn assert_canvas_is(path: &Path, expected: &image::RgbaImage, tolerance: u8) {
+    let saved = image::open(path)
+        .unwrap_or_else(|e| panic!("decode the saved sticker {}: {e}", path.display()))
+        .to_rgba8();
+    assert_eq!(
+        (saved.width(), saved.height()),
+        (expected.width(), expected.height()),
+        "the saved sticker {} decodes at the canvas's size",
+        path.display()
+    );
+    for (x, y, got) in saved.enumerate_pixels() {
+        let want = expected.get_pixel(x, y);
+        for (channel, (got, want)) in got.0.iter().zip(want.0.iter()).enumerate() {
+            let diff = got.abs_diff(*want);
+            assert!(
+                diff <= tolerance,
+                "the saved sticker {} differs from the expected canvas at \
+                 ({x}, {y}) channel {channel}: {got} vs {want} (tolerance {tolerance})",
+                path.display()
+            );
+        }
+    }
+}
+
+/// Open the save dialog and save into the pack `TITLE` as `format`
+/// ("png"/"webp"). The pack field DETERMINISTICALLY carries the pack — the
+/// create flow left it open (`packMemory.openPackId`,
+/// pack-manager/model/pack-memory.ts) and the first save sets
+/// `lastSavedPackId` too (editor/app/commands.ts) — so its value is
+/// asserted, never probed-and-optionally-picked: a picker that failed to
+/// remember the pack is a failure, not a skip. The dialog closing is the
+/// save's success signal: a refusal keeps it open with its message line.
 async fn save_to_pack(app: &h::App, format: &str) -> h::R {
     h::click_unique(&app.client, h::by_text("button", "Save…"), 30).await?;
     h::wait_for(
@@ -96,30 +185,16 @@ async fn save_to_pack(app: &h::App, format: &str) -> h::R {
         30,
     )
     .await?;
-    // The pack picker: only when it still says "Choose a pack…" does it need
-    // a pick (the second save remembers the pack, save-dialog.tsx).
-    let field = app
-        .client
-        .find(h::Locator::Css("input[aria-label='Target pack']"))
-        .await;
-    if let Ok(field) = field {
-        let placeholder = field
-            .attr("placeholder")
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-        if placeholder == "Choose a pack…" {
-            field
-                .click()
-                .await
-                .map_err(|e| format!("open the pack picker: {e}"))?;
-            let option = format!(
-                "//*[@data-picker-popup='pack']//*[contains(normalize-space(.), '{TITLE}')]"
-            );
-            h::click_unique(&app.client, h::Locator::XPath(&option), 30).await?;
-        }
-    }
+    // The pack picker field shows the remembered pack's Title once the pack
+    // list loads (components/picker.tsx: the field's value is the committed
+    // choice's text).
+    h::wait_input_value(
+        &app.client,
+        h::Locator::Css("input[aria-label='Target pack']"),
+        TITLE,
+        30,
+    )
+    .await?;
     // The format toggle: click the label wrapping the chosen radio.
     h::click_unique(
         &app.client,
@@ -130,25 +205,24 @@ async fn save_to_pack(app: &h::App, format: &str) -> h::R {
     )
     .await?;
     h::click_unique(&app.client, h::by_text("button", "Save"), 30).await?;
-    // The dialog closes when the save went through; a refusal keeps it.
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        if app
-            .client
+    // The dialog closes when the save went through; a refusal keeps it open
+    // with its message line (save-dialog.tsx).
+    let closed = h::poll_until(30, "waiting for the save dialog to close", || async {
+        app.client
             .find(h::Locator::XPath("//h2[normalize-space()='Save sticker']"))
             .await
             .is_err()
-        {
-            return Ok(());
-        }
-        if Instant::now() > deadline {
-            let message = h::text_of(&app.client, h::Locator::XPath("//div[@role='alert']"))
-                .await
-                .unwrap_or_default();
+            .then_some(Ok::<(), String>(()))
+    })
+    .await;
+    if let Err(problem) = &closed {
+        if h::is_timeout(problem) {
+            let message =
+                h::text_of(&app.client, h::Locator::XPath("//div[@role='alert']")).await?;
             return Err(format!("the save dialog stayed open: {message}"));
         }
-        tokio::time::sleep(Duration::from_millis(250)).await;
     }
+    closed
 }
 
 /// The file is a real image of the right format, decodes at the sticker

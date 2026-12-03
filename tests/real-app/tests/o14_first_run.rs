@@ -13,12 +13,11 @@ use std::path::PathBuf;
 #[cfg(windows)]
 use std::process::Command;
 
-#[tokio::test]
-async fn o14_first_run_creates_the_library_where_the_picker_chose() {
-    let _one_at_a_time = h::serial();
-    let env = h::TestEnv::new("o14");
-    body(&env).await.unwrap();
-}
+h::suite_test!(
+    o14_first_run_creates_the_library_where_the_picker_chose,
+    "o14",
+    body
+);
 
 /// A `subst` mapping that is always removed again, test failure included
 /// (mirrors src-tauri/src/library/platform_tests.rs).
@@ -83,7 +82,7 @@ async fn body(env: &h::TestEnv) -> h::R {
         serde_json::json!(library.to_string_lossy()),
     ]);
     let app = h::App::launch(env, true).await?;
-    let check = async {
+    app.run_checked("o14-first-run", async {
         // The suggested default shows before any choice: Documents\Stickerpack Library.
         h::wait_text_contains(
             &app.client,
@@ -94,8 +93,12 @@ async fn body(env: &h::TestEnv) -> h::R {
         .await
         .expect("the suggested default shows before any choice");
 
-        // First try: a folder that already holds files is refused.
-        h::create_library(&app, &occupied.to_string_lossy()).await?;
+        // First try: a folder that already holds files is refused
+        // (library/mod.rs create_fresh). `first_run_pick` returns
+        // BEFORE waiting for any shell: on a refusal the app stays on
+        // the first-run screen (first-run.tsx), and this leg asserts
+        // exactly that.
+        h::first_run_pick(&app, &occupied.to_string_lossy()).await?;
         h::wait_text_contains(
             &app.client,
             h::Locator::XPath("//p[@role='alert']"),
@@ -103,6 +106,21 @@ async fn body(env: &h::TestEnv) -> h::R {
             30,
         )
         .await?;
+        // The refusal kept the first-run screen: its heading is still
+        // there and no app shell appeared.
+        h::wait_for(
+            &app.client,
+            h::by_text("h1", "Welcome to Stickerpack Maker"),
+            30,
+        )
+        .await?;
+        assert!(
+            app.client
+                .find(h::by_text("button", "Settings"))
+                .await
+                .is_err(),
+            "a refused create must not boot the app shell"
+        );
         // The refusal left nothing behind: no database in the occupied folder.
         assert!(
             !occupied.join("library.db").exists(),
@@ -142,16 +160,13 @@ async fn body(env: &h::TestEnv) -> h::R {
         );
 
         // The shell works on it: the Pack Manager list comes up.
-        h::show_tab(&app, "Pack Manager").await?;
+        h::show_tab(&app, "pack-manager").await?;
         h::wait_for(&app.client, h::by_text("button", "New pack…"), 30).await?;
         Ok(())
-    };
-    let result = check.await;
-    if result.is_err() {
-        app.screenshot("o14-first-run").await;
-    }
+    })
+    .await?;
     drop(app);
     #[cfg(windows)]
     drop(drive);
-    result
+    Ok(())
 }

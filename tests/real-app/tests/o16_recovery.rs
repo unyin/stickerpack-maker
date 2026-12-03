@@ -2,7 +2,9 @@
 //! The app is killed in the middle of a sticker delete (the e2e-seams crash
 //! hook at the rename engine's AfterCommit point), relaunched, and the files
 //! on disk must match the committed order — the journal rolls forward on the
-//! pack's first open check (ADR-0004).
+//! pack's first open check (ADR-0004), NOT at startup: right after the
+//! relaunch the plan is still pending on disk, and only opening the pack
+//! applies it.
 //!
 //! The Windows part adds the held-open file: a sticker file locked by this
 //! test process (share mode 0) makes the roll-forward's rename REFUSED, so
@@ -26,12 +28,11 @@ const TITLE: &str = "Recovery Pack";
 /// The pack folder: its Short Name, the folder name on disk.
 const FOLDER: &str = "recovery";
 
-#[tokio::test]
-async fn o16_restart_after_a_kill_recovers_to_the_committed_order() {
-    let _one_at_a_time = h::serial();
-    let env = h::TestEnv::new("o16");
-    body(&env).await.unwrap();
-}
+h::suite_test!(
+    o16_restart_after_a_kill_recovers_to_the_committed_order,
+    "o16",
+    body
+);
 
 async fn body(env: &h::TestEnv) -> h::R {
     // Three source stickers, each distinct in bytes and size so the pack's
@@ -57,30 +58,27 @@ async fn body(env: &h::TestEnv) -> h::R {
             .collect::<Vec<_>>()),
     ]);
     let app = h::App::launch(env, true).await?;
-    let outcome = first_session(&app, env, &library, &sources).await;
-    if outcome.is_err() {
-        app.screenshot("o16-first-session").await;
-    }
-    outcome?;
+    app.run_checked("o16-first-session", async {
+        first_session(&app, env, &library, &sources).await
+    })
+    .await?;
     // The app died inside the delete; drop the driver tree before relaunching.
     drop(app);
 
     // Relaunch: the crash directive was consumed, so this launch stays up.
     env.set_answers(&[]);
     let app = h::App::launch(env, false).await?;
-    let outcome = relaunch_recovered(&app, env, &library, &sources).await;
-    if outcome.is_err() {
-        app.screenshot("o16-relaunch").await;
-    }
-    outcome?;
+    app.run_checked("o16-relaunch", async {
+        relaunch_recovered(&app, &library, &sources).await
+    })
+    .await?;
     drop(app);
 
     // ---- The held-open file (Windows: it refuses the rename) ----
     #[cfg(windows)]
     {
         let held_path = library.join(FOLDER).join("002.png");
-        let outcome = held_file_session(env, &library, &sources, &held_path).await;
-        outcome?;
+        held_file_session(env, &library, &sources, &held_path).await?;
     }
     #[cfg(not(windows))]
     h::note("held-file leg skipped: POSIX does not refuse renames of open files");
@@ -101,9 +99,10 @@ async fn first_session(
     _sources: &[PathBuf],
 ) -> h::R {
     h::create_library(app, &library.to_string_lossy()).await?;
-    h::show_tab(app, "Pack Manager").await?;
+    h::show_tab(app, "pack-manager").await?;
+    // Ends INSIDE the new pack: the app opens it (PL-03), so no list row
+    // is clicked and no open_pack follows.
     h::create_pack(app, TITLE, FOLDER).await?;
-    h::open_pack(app, TITLE).await?;
 
     // Add images… answers with the array of three sources (natural filename
     // order: src-first, src-second, src-third, import-order.ts).
@@ -163,16 +162,33 @@ async fn select_and_delete(app: &h::App, position: u32) -> h::R {
     Ok(())
 }
 
-/// The relaunch: the pack's first open check (the Pack list's, then the
-/// pack's) rolls the journal forward, and the disk ends at the committed
-/// order: the survivors keep their files, renumbered into place.
-async fn relaunch_recovered(
-    app: &h::App,
-    env: &h::TestEnv,
-    library: &Path,
-    sources: &[PathBuf],
-) -> h::R {
-    h::show_tab(app, "Pack Manager").await?;
+/// The relaunch: recovery happens on the pack's OPEN, not at startup. Right
+/// after the launch — the shell is up, but no pack has been touched — the
+/// committed plan is still PENDING on disk (the files in their pre-move
+/// places); the pack's open check (packs.rs `open_pack_files`, shared by
+/// the list's and the pack's build) then rolls the journal forward, and the
+/// disk ends at the committed order: the survivors keep their files,
+/// renumbered into place.
+async fn relaunch_recovered(app: &h::App, library: &Path, sources: &[PathBuf]) -> h::R {
+    let pack_dir = library.join(FOLDER);
+    // The plan is still pending: nothing ran at startup.
+    assert_eq!(
+        sticker_names(&pack_dir),
+        ["001.png", "002.png", "003.png"],
+        "right after the relaunch the plan is still pending: no file moved"
+    );
+    assert_eq!(
+        tag_of(&std::fs::read(pack_dir.join("001.png")).unwrap()),
+        "first",
+        "the pending plan's 001 is still the deleted sticker's old file"
+    );
+    assert_eq!(
+        tag_of(&std::fs::read(pack_dir.join("002.png")).unwrap()),
+        "second",
+        "the pending plan's 002 is still old #2"
+    );
+
+    h::show_tab(app, "pack-manager").await?;
     // The list show already ran the pack's open check (list_pack_facts, the
     // same build_view recovery as the pack open); the pack row is there.
     h::wait_for(&app.client, h::by_contains_text("li", TITLE), 60).await?;
@@ -185,7 +201,6 @@ async fn relaunch_recovered(
     )
     .await?;
 
-    let pack_dir = library.join(FOLDER);
     // Committed order: sticker #1 deleted, #2 and #3 moved up.
     assert_eq!(
         sticker_names(&pack_dir),
@@ -207,7 +222,7 @@ async fn relaunch_recovered(
         names(&pack_dir).iter().all(|n| !n.starts_with(".spm-tmp-")),
         "no leftover temps after recovery"
     );
-    let _ = (sources, env);
+    let _ = sources;
     Ok(())
 }
 
@@ -227,18 +242,14 @@ async fn held_file_session(
     // committed plan is delete 001.png, rename 002.png -> 001.png.
     env.set_answers(&[]);
     let app = h::App::launch(env, false).await?;
-    let outcome: h::R = async {
-        h::show_tab(&app, "Pack Manager").await?;
+    app.run_checked("o16-held-crash", async {
+        h::show_tab(&app, "pack-manager").await?;
         h::open_pack(&app, TITLE).await?;
         env.arm_crash("AfterCommit");
         select_and_delete(&app, 1).await?;
         Ok(())
-    }
-    .await;
-    if outcome.is_err() {
-        app.screenshot("o16-held-crash").await;
-    }
-    outcome?;
+    })
+    .await?;
     h::wait_disk(&env.crash, 30, |file| !file.exists()).await?;
     drop(app);
 
@@ -254,8 +265,8 @@ async fn held_file_session(
     // held file's rename is REFUSED, so the plan stays pending.
     let app = h::App::launch(env, false).await?;
     let pack_dir = library.join(FOLDER);
-    let outcome: h::R = async {
-        h::show_tab(&app, "Pack Manager").await?;
+    app.run_checked("o16-held-open", async {
+        h::show_tab(&app, "pack-manager").await?;
         // The list runs the pack's open check; it fails on the held file.
         h::wait_for(&app.client, h::by_contains_text("li", TITLE), 60).await?;
         // Vacate moved 001.png to its deterministic temp; the held 002.png stayed.
@@ -270,8 +281,9 @@ async fn held_file_session(
             "the held file is still under its name"
         );
 
-        // Opening the pack reports the failure and stays on the list.
-        h::click_unique(&app.client, h::by_contains_text("li", TITLE), 30).await?;
+        // Opening the pack reports the failure and stays on the list
+        // (views/pack-manager.tsx: showList + the list's message line).
+        h::click_unique(&app.client, h::pack_open_button(TITLE), 30).await?;
         h::wait_text_contains(
             &app.client,
             h::Locator::XPath("//p[@role='alert']"),
@@ -280,19 +292,15 @@ async fn held_file_session(
         )
         .await?;
         Ok(())
-    }
-    .await;
-    if outcome.is_err() {
-        app.screenshot("o16-held-open").await;
-    }
-    outcome?;
+    })
+    .await?;
     drop(app);
 
     // Release the handle: the next open settles the pending plan.
     drop(lock);
     let app = h::App::launch(env, false).await?;
-    let outcome: h::R = async {
-        h::show_tab(&app, "Pack Manager").await?;
+    app.run_checked("o16-settled", async {
+        h::show_tab(&app, "pack-manager").await?;
         h::open_pack(&app, TITLE).await?;
         h::wait_text_contains(
             &app.client,
@@ -317,12 +325,8 @@ async fn held_file_session(
             "no leftover temps after the settle"
         );
         Ok(())
-    }
-    .await;
-    if outcome.is_err() {
-        app.screenshot("o16-settled").await;
-    }
-    outcome?;
+    })
+    .await?;
     drop(app);
     let _ = sources;
     Ok(())
@@ -360,8 +364,8 @@ async fn external_rename_session(env: &h::TestEnv, library: &Path) -> h::R {
     env.set_answers(&[]);
     let app = h::App::launch(env, false).await?;
     let count = before.len();
-    let outcome: h::R = async {
-        h::show_tab(&app, "Pack Manager").await?;
+    app.run_checked("o16-external-rename", async {
+        h::show_tab(&app, "pack-manager").await?;
         h::open_pack(&app, TITLE).await?;
         h::wait_text_contains(
             &app.client,
@@ -376,9 +380,7 @@ async fn external_rename_session(env: &h::TestEnv, library: &Path) -> h::R {
         for position in 1..=count {
             h::wait_for(
                 &app.client,
-                h::Locator::XPath(&format!(
-                    "//li[@aria-label='Sticker {position}, Missing']"
-                )),
+                h::Locator::XPath(&format!("//li[@aria-label='Sticker {position}, Missing']")),
                 30,
             )
             .await?;
@@ -412,12 +414,8 @@ async fn external_rename_session(env: &h::TestEnv, library: &Path) -> h::R {
             );
         }
         Ok(())
-    }
-    .await;
-    if outcome.is_err() {
-        app.screenshot("o16-external-rename").await;
-    }
-    outcome?;
+    })
+    .await?;
     drop(app);
     Ok(())
 }

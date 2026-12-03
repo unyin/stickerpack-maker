@@ -15,6 +15,10 @@
 //! (Linux) on PATH, matching the installed WebView, and the app built with
 //! `-features e2e-seams` at `SPM_E2E_APP` (defaults to the workspace's
 //! `src-tauri/target/release` binary).
+//!
+//! Every locator and text this harness waits for is audited against the real
+//! UI's source; the audit table is in the W5 review round 1 report
+//! (`t-ci-briefs/fix-r1-report.md`).
 
 use std::future::Future;
 use std::io::Write;
@@ -47,6 +51,9 @@ pub const LOGS_VAR: &str = "SPM_E2E_LOGS";
 
 const DRIVER_URL: &str = "http://127.0.0.1:4444";
 
+/// Every poll's interval (see `poll_until`, the suite's one wait loop).
+const POLL_INTERVAL: Duration = Duration::from_millis(250);
+
 /// One app at a time: one WebDriver port, one per-user app config. Held
 /// across awaits; `#[tokio::test]`'s current-thread runtime allows that.
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -70,7 +77,66 @@ fn locator_text(locator: Locator<'_>) -> String {
     }
 }
 
+/// The suite's shared test entry: one app at a time, a fresh per-test
+/// working directory, and the body's error reported as the test's failure.
+/// `body` is a function taking `&TestEnv`, like each test file's `body`.
+#[macro_export]
+macro_rules! suite_test {
+    ($test:ident, $name:literal, $body:expr) => {
+        #[tokio::test]
+        async fn $test() {
+            let _one_at_a_time = $crate::serial();
+            let env = $crate::TestEnv::new($name);
+            $body(&env).await.unwrap();
+        }
+    };
+}
+
+/// The suite's one wait loop. `f` is polled every `POLL_INTERVAL` until the
+/// `secs` deadline:
+/// - `Some(Ok(value))` — the awaited state is reached;
+/// - `Some(Err(problem))` — the wait must fail now (the state can never be
+///   reached, or an earlier error explains it);
+/// - `None` — not yet, keep polling.
+/// A deadline overrun is `timed out {what}`, so the caller controls the
+/// message the failure reads as.
+pub async fn poll_until<T, F, Fut>(secs: u64, what: &str, mut f: F) -> Result<T, String>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Option<Result<T, String>>>,
+{
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    loop {
+        match f().await {
+            Some(Ok(value)) => return Ok(value),
+            Some(Err(problem)) => return Err(problem),
+            None => {}
+        }
+        if Instant::now() > deadline {
+            return Err(format!("timed out {what}"));
+        }
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
+/// Whether a poll timeout error came from `poll_until` (so the caller
+/// can enrich it, e.g. with the page-state dump) rather than failing early.
+pub fn is_timeout(problem: &str) -> bool {
+    problem.starts_with("timed out ")
+}
+
 // ---- the per-test working directory and the seam files ----
+
+/// The suite's ONE logs root (round-1 review item: the two resolutions
+/// disagreed): `SPM_E2E_LOGS` when set — CI points it at the workspace
+/// folder the workflow uploads; a process's `%TEMP%` on the runner is NOT
+/// the runner's temp dir, which is why round 3's upload found nothing —
+/// else the OS temp dir.
+fn logs_base() -> PathBuf {
+    std::env::var(LOGS_VAR)
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir())
+}
 
 pub struct TestEnv {
     pub dir: PathBuf,
@@ -80,15 +146,10 @@ pub struct TestEnv {
 
 impl TestEnv {
     /// A fresh working directory (the previous run with this name is
-    /// removed), plus the answers and crash files the seams read. Under
-    /// `SPM_E2E_LOGS` when set — CI points it at the workspace folder the
-    /// workflow uploads; a process's `%TEMP%` on the runner is NOT the
-    /// runner's temp dir, which is why round 3's upload found nothing.
+    /// removed), plus the answers and crash files the seams read, all under
+    /// the one logs root (`logs_base`).
     pub fn new(name: &str) -> TestEnv {
-        let base = std::env::var(LOGS_VAR)
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| std::env::temp_dir());
-        let dir = base.join(format!("spm-real-app-e2e-{name}"));
+        let dir = logs_base().join(format!("spm-real-app-e2e-{name}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create the test's working directory");
         let env = TestEnv {
@@ -114,11 +175,10 @@ impl TestEnv {
         std::fs::write(&self.crash, point).expect("write the crash directive file");
     }
 
-    /// The logs directory for failure screenshots.
+    /// The logs directory for failure screenshots: the same root the
+    /// per-test directories live under (`logs_base`).
     pub fn logs(&self) -> PathBuf {
-        let dir = std::env::var(LOGS_VAR)
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| std::env::temp_dir().join("spm-real-app-e2e-logs"));
+        let dir = logs_base();
         std::fs::create_dir_all(&dir).expect("create the logs directory");
         dir
     }
@@ -234,7 +294,9 @@ impl App {
         })
     }
 
-    /// Retry the session until the driver is up or `driver` exits.
+    /// Retry the session until the driver is up or `driver` exits. The
+    /// exit check runs in the closure's sync part (the polled future
+    /// cannot borrow the closure's captures, `driver` least of all).
     async fn connect(driver: &mut Child) -> Result<Client, String> {
         let app = app_binary();
         let mut capabilities = serde_json::Map::new();
@@ -242,25 +304,28 @@ impl App {
             "tauri:options".into(),
             json!({ "application": app.to_string_lossy() }),
         );
-        let deadline = Instant::now() + Duration::from_secs(120);
-        loop {
-            match ClientBuilder::native()
-                .capabilities(capabilities.clone())
-                .connect(DRIVER_URL)
-                .await
-            {
-                Ok(client) => return Ok(client),
-                Err(e) => {
-                    if let Some(status) = driver.try_wait().expect("the driver child is ours") {
-                        return Err(format!("tauri-driver exited with {status}: {e}"));
-                    }
-                    if Instant::now() > deadline {
-                        return Err(format!("timed out connecting to tauri-driver: {e}"));
-                    }
-                    tokio::time::sleep(Duration::from_millis(500)).await;
+        poll_until(120, "connecting to tauri-driver", || {
+            // The driver exiting is an early failure, not a retry.
+            let exited = match driver.try_wait().expect("the driver child is ours") {
+                Some(status) => Some(format!("tauri-driver exited with {status}")),
+                None => None,
+            };
+            let capabilities = capabilities.clone();
+            async move {
+                if let Some(problem) = exited {
+                    return Some(Err(problem));
+                }
+                match ClientBuilder::native()
+                    .capabilities(capabilities)
+                    .connect(DRIVER_URL)
+                    .await
+                {
+                    Ok(client) => Some(Ok(client)),
+                    Err(_) => None,
                 }
             }
-        }
+        })
+        .await
     }
 
     /// A screenshot named `what`, for the workflow's failure artifacts.
@@ -270,6 +335,27 @@ impl App {
             if std::fs::write(&path, png).is_ok() {
                 eprintln!("SPM-110: screenshot at {}", path.display());
             }
+        }
+    }
+
+    /// Run one leg of a test and explain its failure: when `leg` errors, the
+    /// failure screenshot `what` is taken first (the workflow uploads it),
+    /// then the error is handed back. This is the suite's one
+    /// run/screenshot-on-error pattern; the driver tree still dies with the
+    /// `App`'s `Drop`, so callers `drop(app)` before relaunching. The leg is
+    /// a plain future borrowing the `App` (both shared borrows), not a
+    /// closure over it: a `FnOnce(&App) -> Fut` bound cannot express the
+    /// returned future borrowing its argument.
+    pub async fn run_checked<F>(&self, what: &str, leg: F) -> R
+    where
+        F: Future<Output = R>,
+    {
+        match leg.await {
+            Err(problem) => {
+                self.screenshot(what).await;
+                Err(problem)
+            }
+            ok => ok,
         }
     }
 }
@@ -354,16 +440,18 @@ pub fn by_contains_text(tag: &str, needle: &str) -> Locator<'static> {
 
 /// Wait until `locator` matches, at most `secs` seconds.
 pub async fn wait_for(client: &Client, locator: Locator<'_>, secs: u64) -> Result<Element, String> {
-    let deadline = Instant::now() + Duration::from_secs(secs);
-    loop {
-        match client.find(locator).await {
-            Ok(element) => return Ok(element),
-            Err(_) if Instant::now() > deadline => {
-                return Err(format!("timed out waiting for {}", locator_text(locator)));
-            }
-            Err(_) => tokio::time::sleep(Duration::from_millis(250)).await,
-        }
-    }
+    poll_until(
+        secs,
+        &format!("waiting for {}", locator_text(locator)),
+        || async {
+            client
+                .find(locator)
+                .await
+                .ok()
+                .map(|element| Ok::<Element, String>(element))
+        },
+    )
+    .await
 }
 
 /// The dev server's origin (tauri.conf.json `devUrl`). A webview on it means
@@ -394,27 +482,32 @@ pub async fn wait_for_any(
     secs: u64,
     logs: &std::path::Path,
 ) -> Result<&'static str, String> {
-    let deadline = Instant::now() + Duration::from_secs(secs);
-    loop {
+    let names: Vec<&str> = candidates.iter().map(|(_, n)| *n).collect();
+    let waited = poll_until(secs, &format!("waiting for one of {names:?}"), || async {
         if let Ok(url) = client.current_url().await {
             if is_dev_server_url(url.as_str()) {
-                return Err(format!(
+                return Some(Err(format!(
                     "the app loaded the dev server (built without tauri/custom-protocol): the webview is at {url}"
-                ));
+                )));
             }
         }
+        let mut found = None;
         for (locator, name) in candidates {
             if client.find(*locator).await.is_ok() {
-                return Ok(name);
+                found = Some(Ok::<&'static str, String>(*name));
+                break;
             }
         }
-        if Instant::now() > deadline {
-            let names: Vec<&str> = candidates.iter().map(|(_, n)| *n).collect();
+        found
+    })
+    .await;
+    if let Err(problem) = &waited {
+        if is_timeout(problem) {
             let page = dump_page_state(client, logs).await;
-            return Err(format!("timed out waiting for one of {names:?}: {page}"));
+            return Err(format!("{problem}: {page}"));
         }
-        tokio::time::sleep(Duration::from_millis(250)).await;
     }
+    waited
 }
 
 /// Everything a wait timeout needs to explain itself, written into the
@@ -427,7 +520,9 @@ pub async fn wait_for_any(
 /// returned one-line summary goes into the timeout error.
 pub async fn dump_page_state(client: &Client, dir: &std::path::Path) -> String {
     const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
-    async fn query<T>(fut: impl Future<Output = Result<T, fantoccini::error::CmdError>>) -> Result<T, String> {
+    async fn query<T>(
+        fut: impl Future<Output = Result<T, fantoccini::error::CmdError>>,
+    ) -> Result<T, String> {
         tokio::time::timeout(QUERY_TIMEOUT, fut)
             .await
             .map_err(|_| "no answer in 5 s".to_string())?
@@ -491,7 +586,11 @@ pub async fn dump_page_state(client: &Client, dir: &std::path::Path) -> String {
         "url {url}; title {title}; readyState {ready}; window handles [{}], current {current}; \
          page source {source_bytes} bytes, screenshot {}; full dump: {}",
         handles.join(", "),
-        if screenshot.is_ok() { "saved" } else { "failed" },
+        if screenshot.is_ok() {
+            "saved"
+        } else {
+            "failed"
+        },
         state_path.display()
     )
 }
@@ -512,31 +611,49 @@ pub async fn text_of(client: &Client, locator: Locator<'_>) -> Result<String, St
     element.text().await.map_err(err)
 }
 
+/// Wait until the input matching `locator` reads exactly `value` in its
+/// value property (inputs fill in asynchronously — the pack picker commits
+/// its remembered pack, the pack view fills its Title — and the attribute
+/// would only ever show the initial markup).
+pub async fn wait_input_value(client: &Client, locator: Locator<'_>, value: &str, secs: u64) -> R {
+    poll_until(
+        secs,
+        &format!(
+            "waiting for the value {value:?} of {}",
+            locator_text(locator)
+        ),
+        || async {
+            client
+                .find(locator)
+                .await
+                .ok()?
+                .prop("value")
+                .await
+                .ok()
+                .flatten()
+                .filter(|current| current == value)
+                .map(|_| Ok::<(), String>(()))
+        },
+    )
+    .await
+}
+
 /// Click the one element with this exact text; more than one match is a
 /// failure (a test names one control, never "whatever is visible").
 pub async fn click_unique(client: &Client, locator: Locator<'_>, secs: u64) -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(secs);
     let what = locator_text(locator);
-    loop {
+    poll_until(secs, &format!("waiting to click {what}"), || async {
         match client.find_all(locator).await {
-            Ok(elements) if elements.len() == 1 => {
-                elements[0].click().await.map_err(err)?;
-                return Ok(());
-            }
-            Ok(elements) if !elements.is_empty() => {
-                return Err(format!(
-                    "expected one element, found {}: {what}",
-                    elements.len()
-                ));
-            }
-            _ => {
-                if Instant::now() > deadline {
-                    return Err(format!("timed out waiting to click {what}"));
-                }
-                tokio::time::sleep(Duration::from_millis(250)).await;
-            }
+            Ok(elements) if elements.len() == 1 => Some(elements[0].click().await.map_err(err)),
+            Ok(elements) if !elements.is_empty() => Some(Err(format!(
+                "expected one element, found {}: {}",
+                elements.len(),
+                locator_text(locator)
+            ))),
+            _ => None,
         }
-    }
+    })
+    .await
 }
 
 /// Wait until some element matching `locator` exists with text containing
@@ -547,26 +664,31 @@ pub async fn wait_text_contains(
     needle: &str,
     secs: u64,
 ) -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(secs);
-    loop {
-        if let Ok(text) = text_of(client, locator).await {
-            if text.contains(needle) {
-                return Ok(());
-            }
-        }
-        if Instant::now() > deadline {
-            return Err(format!(
-                "timed out waiting for {needle} in {}",
-                locator_text(locator)
-            ));
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
+    poll_until(
+        secs,
+        &format!("waiting for {needle} in {}", locator_text(locator)),
+        || async {
+            text_of(client, locator)
+                .await
+                .ok()
+                .filter(|text| text.contains(needle))
+                .map(|_| Ok::<(), String>(()))
+        },
+    )
+    .await
 }
 
-/// Click a tab of the app shell ("Editor", "Pack Manager", "Settings").
-pub async fn show_tab(app: &App, label: &str) -> R {
-    click_unique(&app.client, by_text("button", label), 30).await
+/// Click a tab of the app shell by its stable `data-view` id ("editor",
+/// "pack-manager", "settings"): the Pack Manager tab's visible text carries
+/// the open pack's Title after it (shell.tsx `tabButton`), so a text match
+/// would miss it exactly when a pack is open.
+pub async fn show_tab(app: &App, view: &str) -> R {
+    click_unique(
+        &app.client,
+        Locator::Css(&format!("button[data-view='{view}']")),
+        30,
+    )
+    .await
 }
 
 // ---- the app's own state, read through the real IPC ----
@@ -621,9 +743,12 @@ pub async fn page_theme(client: &Client) -> Result<String, String> {
         .ok_or_else(|| "no data-theme on <html>".into())
 }
 
-/// Run the first-run flow with one picker answer: create the Library and
-/// wait for the app shell (main.tsx boots onto it).
-pub async fn create_library(app: &App, path: &str) -> R {
+/// Submit the first-run flow with the picker's answer `path`: wait for the
+/// screen, click Choose folder…, wait until the picked path shows, click
+/// Create Library. Returns BEFORE the create resolves: a refusal keeps the
+/// first-run screen (first-run.tsx), and the refusal leg must observe
+/// exactly that instead of waiting for a shell that never comes.
+pub async fn first_run_pick(app: &App, path: &str) -> R {
     wait_for(
         &app.client,
         by_text("h1", "Welcome to Stickerpack Maker"),
@@ -633,32 +758,95 @@ pub async fn create_library(app: &App, path: &str) -> R {
     click_unique(&app.client, by_text("button", "Choose folder…"), 30).await?;
     wait_text_contains(&app.client, Locator::Css("code.path"), path, 30).await?;
     click_unique(&app.client, by_text("button", "Create Library"), 30).await?;
+    Ok(())
+}
+
+/// Wait for the app shell: main.tsx boots onto it once the Library exists.
+pub async fn expect_shell(app: &App) -> R {
     wait_for(&app.client, by_text("button", "Settings"), 60).await?;
     Ok(())
 }
 
-/// Create a pack from the Pack Manager list: New pack…, Title, an explicit
-/// Short Name (the pack folder's name on disk), Create.
+/// Run the first-run flow with one picker answer: create the Library and
+/// wait for the app shell (the success path; a refusal keeps the first-run
+/// screen, so the refusal leg uses `first_run_pick` and asserts that).
+pub async fn create_library(app: &App, path: &str) -> R {
+    first_run_pick(app, path).await?;
+    expect_shell(app).await
+}
+
+/// Create a pack from the Pack Manager list and wait for the app to OPEN it
+/// (PL-03, pack-list.tsx `newPack`: `if (pack) onOpen(pack.id)` — the app
+/// lands in the new pack's view, not back on the list): New pack…, Title, an
+/// explicit Short Name (the pack folder's name on disk), Create.
+///
+/// The Short Name field is PREFILLED with the Title-derived suggestion
+/// (PL-03, dialogs.tsx `NewPackFields`), so the field is selected all and
+/// typed over — the raw WebDriver Control (round-1 review item 16: a plain
+/// `send_keys` appended to the suggestion, and the pack's folder became
+/// `savepacksavepack`) — and both fields' values are asserted before Create.
 pub async fn create_pack(app: &App, title: &str, short_name: &str) -> R {
     click_unique(&app.client, by_text("button", "New pack…"), 30).await?;
     let field = wait_for(&app.client, Locator::Css("input[aria-label='Title']"), 30).await?;
     field.send_keys(title).await.map_err(err)?;
+    wait_input_value(
+        &app.client,
+        Locator::Css("input[aria-label='Title']"),
+        title,
+        30,
+    )
+    .await?;
     let short = wait_for(
         &app.client,
         Locator::Css("input[aria-label='Short Name']"),
         30,
     )
     .await?;
-    short.send_keys(short_name).await.map_err(err)?;
+    // Select all (the WebDriver raw Control key) and type over, whatever
+    // the prefilled suggestion holds by now.
+    short
+        .send_keys(&format!("\u{e009}a{short_name}"))
+        .await
+        .map_err(err)?;
+    wait_input_value(
+        &app.client,
+        Locator::Css("input[aria-label='Short Name']"),
+        short_name,
+        30,
+    )
+    .await?;
     click_unique(&app.client, by_text("button", "Create"), 30).await?;
-    // The dialog closes when the pack is in the list.
-    wait_for(&app.client, by_contains_text("li", title), 30).await?;
+    // The app OPENS the new Draft pack: its view is up when the toolbar
+    // offers Add images… and the header's Title field reads the new title.
+    wait_for(&app.client, by_text("button", "Add images…"), 30).await?;
+    wait_input_value(
+        &app.client,
+        Locator::Css("input[aria-label='Title']"),
+        title,
+        30,
+    )
+    .await?;
     Ok(())
 }
 
-/// Open the pack titled `title` from the list.
+/// The list row's open button for the pack titled `title`
+/// (pack-list.tsx `.pm-pack-open`): clicking the row itself is not promised
+/// to anything — it also holds Open in explorer and Delete.
+pub fn pack_open_button(title: &str) -> Locator<'static> {
+    Locator::XPath(Box::leak(
+        format!(
+            "//button[contains(@class,'pm-pack-open')][.//span[contains(@class,'pm-pack-title')][normalize-space(.)={}]]",
+            xpath_text(title)
+        )
+        .into_boxed_str(),
+    ))
+}
+
+/// Open the pack titled `title` from the list, and wait for its view. Only
+/// on the list screen: after `create_pack` the app is already inside the
+/// new pack.
 pub async fn open_pack(app: &App, title: &str) -> R {
-    click_unique(&app.client, by_contains_text("li", title), 30).await?;
+    click_unique(&app.client, pack_open_button(title), 30).await?;
     wait_for(&app.client, by_text("button", "Add images…"), 30).await?;
     Ok(())
 }
@@ -670,17 +858,18 @@ pub async fn sticker_count(app: &App) -> Result<String, String> {
 
 /// Poll until `cond` over the path holds, at most `secs` seconds.
 pub async fn wait_disk(path: &PathBuf, secs: u64, cond: impl Fn(&PathBuf) -> bool) -> R {
-    let deadline = Instant::now() + Duration::from_secs(secs);
-    while !cond(path) {
-        if Instant::now() > deadline {
-            return Err(format!(
-                "timed out waiting for the disk state of {}",
-                path.display()
-            ));
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-    Ok(())
+    poll_until(
+        secs,
+        &format!("waiting for the disk state of {}", path.display()),
+        || {
+            // `cond` cannot ride into the polled future (it is not Copy);
+            // evaluate it in the closure's sync part, once per poll,
+            // exactly as the loop it replaced did.
+            let held = cond(path);
+            async move { held.then_some(Ok::<(), String>(())) }
+        },
+    )
+    .await
 }
 
 /// Append a line to the test log (shown in CI output).
@@ -691,7 +880,7 @@ pub fn note(text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_dev_server_url, source_head};
+    use super::{is_dev_server_url, is_timeout, poll_until, source_head};
 
     /// The dev-server detector matches the origin with and without the
     /// trailing slash tauri normalises onto it, and nothing else — the
@@ -720,5 +909,36 @@ mod tests {
         assert!(head.chars().all(|c| c == '€'));
         assert_eq!(source_head("short"), "short");
         assert_eq!(source_head(""), "");
+    }
+
+    /// `poll_until`: returns the first Some(Ok), fails early on Some(Err),
+    /// and reports its own timeout; `is_timeout` tells those apart.
+    #[tokio::test]
+    async fn poll_until_returns_fails_early_and_times_out() {
+        let mut polls = 0;
+        let value = poll_until(30, "waiting for the counter", || {
+            polls += 1;
+            let (done, value) = (polls >= 2, polls as u8);
+            async move { done.then_some(Ok::<u8, String>(value)) }
+        })
+        .await
+        .unwrap();
+        assert_eq!(value, 2);
+        let early = poll_until(30, "waiting for the early failure", || async {
+            Some(Err::<&'static str, String>(
+                "the state is impossible".to_string(),
+            ))
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(early, "the state is impossible");
+        assert!(!is_timeout(&early));
+        let timed = poll_until(0, "waiting for nothing", || async {
+            None::<Result<(), String>>
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(timed, "timed out waiting for nothing");
+        assert!(is_timeout(&timed));
     }
 }
