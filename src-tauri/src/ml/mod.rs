@@ -227,12 +227,19 @@ mod tests {
         assert_eq!(serde_json::to_value(DownloadOutcome::Cancelled).unwrap(), "cancelled");
     }
 
-    /// Where the ignored real-model test keeps the model: `SPM_MODEL_DIR`,
-    /// else `target/test-models`.
-    fn test_model_dir() -> PathBuf {
-        std::env::var_os("SPM_MODEL_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-models"))
+    /// Share the download so parallel tests never write the same `.part` file.
+    fn real_model_remover() -> &'static BackgroundRemover {
+        static REMOVER: OnceLock<(BackgroundRemover, Result<DownloadOutcome, String>)> = OnceLock::new();
+        let (remover, outcome) = REMOVER.get_or_init(|| {
+            let dir = std::env::var_os("SPM_MODEL_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-models"));
+            let remover = BackgroundRemover::new(dir, model::MODEL);
+            let outcome = remover.download(&mut |_| {});
+            (remover, outcome)
+        });
+        assert_eq!(outcome, &Ok(DownloadOutcome::Done));
+        remover
     }
 
     /// A cartoon-like face (a flat disc with a dark outline and two eyes) on
@@ -242,8 +249,6 @@ mod tests {
     #[test]
     #[ignore = "SPM-107: needs the real background-removal model; run in CI by the model job"]
     fn the_real_model_keeps_a_subject_and_drops_a_plain_background() {
-        let dir = test_model_dir();
-        let remover = BackgroundRemover::new(dir, model::MODEL);
         let (width, height) = (300u32, 200u32);
         let mut pixels = Vec::with_capacity((width * height * 4) as usize);
         for y in 0..height {
@@ -264,7 +269,7 @@ mod tests {
             }
         }
         let image = Rgba { width, height, pixels };
-        assert_eq!(remover.download(&mut |_| {}), Ok(DownloadOutcome::Done));
+        let remover = real_model_remover();
         let started = std::time::Instant::now();
         let out = remover.remove(&image).unwrap();
         eprintln!("removal took {:?}", started.elapsed());
@@ -311,7 +316,6 @@ mod tests {
     #[test]
     #[ignore = "SPM-107: needs the real background-removal model; run in CI by the model job"]
     fn the_real_model_recovers_a_sample_cutout() {
-        let dir = test_model_dir();
         let cutout = match std::env::var_os("SPM_SAMPLE_IMAGE") {
             Some(sample) => image::open(&sample).expect("readable PNG").to_rgba8(),
             None => builtin_cutout(),
@@ -328,9 +332,7 @@ mod tests {
             pixels.push(255);
         }
         let image = Rgba { width, height, pixels };
-        let remover = BackgroundRemover::new(dir, model::MODEL);
-        assert_eq!(remover.download(&mut |_| {}), Ok(DownloadOutcome::Done));
-        let out = remover.remove(&image).unwrap();
+        let out = real_model_remover().remove(&image).unwrap();
         let kept = out.pixels.as_chunks::<4>().0.iter().map(|p| p[3] > 128);
         let (mut both, mut either) = (0u64, 0u64);
         for (k, t) in kept.zip(&truth) {
