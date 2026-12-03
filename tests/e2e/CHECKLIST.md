@@ -16,7 +16,7 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 
 | Prefix | Area | File | Ids |
 | --- | --- | --- | --- |
-| `#N` | Editor (the original 43 items plus 44–45 from SPM-95; sub-letters where one item has several tests, e.g. `#8a`–`#8d`) | `canvas`, `drop`, `text`, `toolbar`, `rightpanel`, `saves`, `session`, `hmr`, `panel-scroll`, `owner-only` `.e2e.ts` | `#1`–`#45` |
+| `#N` | Editor (the original 43 items plus 44–45 from SPM-95; sub-letters where one item has several tests, e.g. `#8a`–`#8d`) | `canvas`, `drop`, `text`, `toolbar`, `rightpanel`, `saves`, `import`, `session`, `hmr`, `panel-scroll`, `owner-only` `.e2e.ts` | `#1`–`#45` |
 | `PL-NN` | Pack Manager — the pack list | `pack-list.e2e.ts` | `PL-01`–`PL-11` |
 | `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-16` |
 | `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-11` |
@@ -38,6 +38,7 @@ Chromium run can answer).
 3. [#3] After opening an image and after an app-tab round trip, the crop box shows and Fit / Cover / Long side / Resize show their real state (never "There is nothing to resize.").
 4. [#4] Mid-drag Warp / Wand / Erase, switch app tab away and back: session intact, undo trail intact, pan/zoom restored. (Owner 2026-12-02: a stroke held across an app-tab switch is dropped; accepted.)
 6. [#6] Ctrl+S mid-stroke is refused with the reason; Ctrl+V pastes an image as a new layer (synthetic paste event only; the real clipboard's Paste is `O-02`); Ctrl+X is the Cut tool, not a clipboard operation: with nothing selected it says why, and with a Rectangle on one image layer it lifts the selected pixels into a new "Cutout" layer (selected, directly above the source; the source is transparent where they were) as one undo step, and writes nothing to the system clipboard.
+   - [#6c] The Paste button reads a stubbed browser clipboard: an image becomes a selected "Pasted image" layer at native size, centred, in one undo step. If the read is refused, the message says to use Ctrl+V and nothing is added.
 7. [#7] Esc cascade in order: effect (the layer selection stays, SPM-92), then text, then selection.
 8. [#8a]–[#8d] Drag an image from Explorer onto the empty Editor and onto an open session: drop outline; refused while a dialog is open; after several app-tab switches it opens once, not several times. (Simulated Tauri drag-drop event; the real Explorer drag is `O-03`.)
 9. [#9] Type in a text box while panning; switch app tab mid-typing: the text commits.
@@ -51,13 +52,14 @@ Chromium run can answer).
 17. [#17] Type in Tolerance, then wand-drag: the focused field isn't overwritten; with focus elsewhere it shows the dragged value.
 18. [#18] Zoom label follows zoom/pan; Reset view works and is disabled while busy.
 19. [#19] Select a layer far down the stack: the list scrolls to reveal it without moving rows already in view.
-20. [#20] Add, Delete, Move up/down, Merge enable/disable as before; disabled ones carry their reason; hint line unchanged.
+20. [#20] Delete, Move up/down and Merge follow the layer selection and stack order; blocked Delete/Move/Merge show their reasons, and the layer hint follows the selection. Pressing Add image as layer… puts the picked image on top at its native size, centred and selected, in one undo step.
 21. [#21] Actions: the current badge follows undo/redo (undo x3, redo).
 22. [#22] Long Actions list, app-tab away and back: the current row is in view.
-23. [#23], [#23b] Emoji box: Enter commits and hands focus back; Shift+Enter adds a line; >20 characters warns without blocking; a blocked box shows its reason; Ctrl+Z, Delete and tool letters typed in the box act on the box only.
+23. [#23], [#23b] Emoji box: Enter commits and hands focus back; Shift+Enter adds a line; 21 emoji shows “21 emoji: Telegram allows at most 20.” without blocking, and 20 shows no warning; a deleted origin blocks the box with its reason; Ctrl+Z, Delete and tool letters typed in the box act on the box only.
 24. [#24] Right panel left on Actions survives a trip to the Pack Manager and back.
-25. [#25] Thumbnail session: Emoji tab hidden and panel on Layers; a sticker session brings Emoji back.
-26. [#26] Thumbnail session on Actions, Close, open another Thumbnail: still on Actions.
+25. [#25] Thumbnail session: Emoji tab hidden and panel on Layers. Edit it, then Close requires “Unsaved changes”; Discard empties the Editor, and a sticker session brings Emoji back.
+   - [#25b] Close with unsaved edits requires “Unsaved changes”. Keep editing preserves the layers, selection, undo trail and dirty state; Discard empties the Editor and clears undo and dirty state.
+26. [#26] Edit a Thumbnail session on Actions. Close requires “Unsaved changes”; Discard empties the Editor. Open another Thumbnail: still on Actions.
 27. [#27] No text selected: set font size, colour, outline: a new text starts with them (no outline by default, SPM-18). (The native colour dialog is `O-04`.)
 28. [#28] Both eyedroppers pick; the font picker opens and selects.
 29. [#29] Size and Outline width fields commit on Enter / leaving the field, not per keystroke; a refused entry (e.g. Size 5000) reverts to the current value (SPM-91).
@@ -70,6 +72,7 @@ Chromium run can answer).
 36. [#36] With an edit open, click a layer row: the edit commits AND the row is selected.
 37. [#37a]–[#37f] Save paths: save as new (pack picker), replace origin, save thumbnail, decline, gone-origin save: wording and outcome as before (the Rust side is mocked; the real write is `O-05`).
 38. [#38a]–[#38c] PNG over the import cap offers WEBP; exhausted inference shows the give-up question (mocked size results; the real encoder is `O-05`).
+   - [#38d] Add image as layer… and the Paste button both prompt at 2100×300. Cancel adds nothing; Scale to fit loads a 2000×286 layer.
 39. [#39] Saved-note links open the Pack Manager (sticker and thumbnail). (The real sticker it lands on is `O-06`.)
 40. [#40a], [#40b] After a Settings re-point the links report gone, with the Editor on screen AND after re-pointing while it is off screen then switching to it (Emoji box disabled, Replace refused at once). (A real moved Library is `O-06`.)
 41. [#41] Save as WEBP once: the next save dialog starts on WEBP. (The real encoding is `O-05`.)
