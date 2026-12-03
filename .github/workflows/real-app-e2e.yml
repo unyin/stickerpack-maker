@@ -112,11 +112,19 @@ jobs:
 
       # The seam feature must be OFF in every normal and release build: prove
       # the plain release binary contains none of its marker strings.
+      #
+      # `tauri/custom-protocol` must be ON in both builds below: without it
+      # tauri 2 compiles in dev mode (`dev = !custom-protocol`, its
+      # build.rs) and the webview loads `devUrl` (tauri src/manager/mod.rs
+      # `get_app_url`, `#[cfg(dev)]`) instead of the embedded `frontendDist`
+      # — CI round 5's app sat on Edge's "can't reach this page" for
+      # http://localhost:5173/. `tauri build` turns the feature on itself;
+      # plain `cargo build` must name it.
       - name: Build the release app without the seams and prove they are absent
         working-directory: src-tauri
         shell: pwsh
         run: |
-          cargo build --release
+          cargo build --release --features tauri/custom-protocol
           $binary = "target\release\stickerpack-maker.exe"
           $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($binary))
           foreach ($marker in @("e2e_seam_enabled", "SPM_E2E_DIALOG_ANSWERS", "SPM_E2E_CRASH_FILE")) {
@@ -126,7 +134,9 @@ jobs:
 
       - name: Build the release app with the seams
         working-directory: src-tauri
-        run: cargo build --release --features e2e-seams
+        # Same `tauri/custom-protocol` as the plain build above: the suite's
+        # binary must load the embedded frontend like a real release.
+        run: cargo build --release --features e2e-seams,tauri/custom-protocol
 
       # A cheap gate before the suite: launch the built exe directly, no
       # driver, and check it is still alive ~10 s later, dumping its own log
@@ -160,6 +170,21 @@ jobs:
           if ($p.HasExited) {
             throw "smoke: the app exited by itself with code $($p.ExitCode) — an app-start problem, not a driver problem"
           }
+          # The seam build logs the URL tauri resolved for the webview
+          # ("main window at <url>", src-tauri/src/lib.rs). It must not be
+          # devUrl: a binary built without tauri/custom-protocol lands the
+          # webview on the dev server, and no test can pass after that (CI
+          # round 5). Failing here names the build mistake, not a timeout.
+          $urlLine = Get-Content (Join-Path $logs "app.log") -ErrorAction SilentlyContinue |
+            Where-Object { $_ -like "e2e-seams: main window at *" } | Select-Object -First 1
+          if (-not $urlLine) {
+            throw "smoke: the app's log has no 'main window at <url>' line — the seam build never reached the window"
+          }
+          $url = $urlLine -replace "^e2e-seams: main window at ", ""
+          if ($url -like "http://localhost:5173*") {
+            throw "smoke: the webview is on the dev server ($url): the binary was built without tauri/custom-protocol"
+          }
+          Write-Host "smoke: the webview is at $url (not the dev server)"
           Write-Host "the app is still running after 10 s"
           taskkill /PID $p.Id /T /F | Out-Null
 

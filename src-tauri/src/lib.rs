@@ -86,7 +86,23 @@ fn build_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
     let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
     #[cfg(feature = "e2e-seams")]
     let builder = e2e_seams::webview2_driver_overrides(builder);
+    #[cfg(feature = "e2e-seams")]
+    let window = builder.build()?;
+    #[cfg(not(feature = "e2e-seams"))]
     builder.build()?;
+    // The URL tauri resolved for the webview: the embedded frontend's
+    // custom protocol in a `tauri/custom-protocol` build, devUrl in one
+    // built without it (tauri src/manager/mod.rs `get_app_url`). The smoke
+    // step and the suite's launch wait both fail fast when it is the dev
+    // server — a binary like that can load nothing else (SPM-110, W5).
+    #[cfg(feature = "e2e-seams")]
+    e2e_seams::note(&format!(
+        "main window at {}",
+        window
+            .url()
+            .map(|url| url.to_string())
+            .unwrap_or_else(|e| format!("<no url: {e}>"))
+    ));
     #[cfg(feature = "e2e-seams")]
     e2e_seams::note("main window built");
     Ok(())

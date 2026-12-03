@@ -13,9 +13,13 @@ test asserts is in the test files' headers and the W5 report.
 
 ## Prerequisites
 
-- The app built WITH the test seams:
-  `cd src-tauri && cargo build --release --features e2e-seams`
+- The app built WITH the test seams and with the frontend embedded:
+  `cd src-tauri && cargo build --release --features e2e-seams,tauri/custom-protocol`
   (the frontend must be built first: `bun install && bun run build`).
+  `tauri/custom-protocol` is what `tauri build` turns on for real releases:
+  without it a plain cargo build runs in tauri's dev mode and the webview
+  loads devUrl (`http://localhost:5173`) instead of the embedded frontend,
+  so the suite can only reach Edge's "can't reach this page" error.
 - `tauri-driver` on PATH (`cargo install tauri-driver --version 2.2.0 --locked`).
 - The native WebDriver server on PATH, matching the installed webview:
   - Windows: `msedgedriver.exe` matching the installed WebView2 runtime.

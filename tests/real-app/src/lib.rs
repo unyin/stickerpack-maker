@@ -366,10 +366,28 @@ pub async fn wait_for(client: &Client, locator: Locator<'_>, secs: u64) -> Resul
     }
 }
 
+/// The dev server's origin (tauri.conf.json `devUrl`). A webview on it means
+/// the binary under test was built WITHOUT `tauri/custom-protocol`, so tauri
+/// compiled in dev mode and loads the dev server instead of the embedded
+/// frontend (SPM-110, W5 CI round 5): nothing the suite waits for can ever
+/// appear there.
+const DEV_SERVER_ORIGIN: &str = "http://localhost:5173";
+
+/// True when `url` is the dev server. Tolerates the trailing slash tauri
+/// normalises onto the origin, so both `http://localhost:5173` and
+/// `http://localhost:5173/` count.
+fn is_dev_server_url(url: &str) -> bool {
+    url.trim_end_matches('/') == DEV_SERVER_ORIGIN
+}
+
 /// Wait until one of `candidates` matches; returns which, by name. On a
 /// timeout, the page state is dumped to `logs` (`dump_page_state`) and the
 /// error carries its one-line summary: round 4's CI failure timed out with
 /// nothing recorded about the page the session was actually on.
+///
+/// A webview on the dev server fails at once with its own message: that
+/// build mistake (see `DEV_SERVER_ORIGIN`) makes every candidate impossible,
+/// and a timeout would only restate it 60 s later.
 pub async fn wait_for_any(
     client: &Client,
     candidates: &[(Locator<'_>, &'static str)],
@@ -378,6 +396,13 @@ pub async fn wait_for_any(
 ) -> Result<&'static str, String> {
     let deadline = Instant::now() + Duration::from_secs(secs);
     loop {
+        if let Ok(url) = client.current_url().await {
+            if is_dev_server_url(url.as_str()) {
+                return Err(format!(
+                    "the app loaded the dev server (built without tauri/custom-protocol): the webview is at {url}"
+                ));
+            }
+        }
         for (locator, name) in candidates {
             if client.find(*locator).await.is_ok() {
                 return Ok(name);
@@ -666,7 +691,20 @@ pub fn note(text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::source_head;
+    use super::{is_dev_server_url, source_head};
+
+    /// The dev-server detector matches the origin with and without the
+    /// trailing slash tauri normalises onto it, and nothing else — the
+    /// production custom-protocol URL (`http://tauri.localhost/`) and a
+    /// transient `about:blank` must not trip the fail-fast.
+    #[test]
+    fn dev_server_url_detector() {
+        assert!(is_dev_server_url("http://localhost:5173"));
+        assert!(is_dev_server_url("http://localhost:5173/"));
+        assert!(!is_dev_server_url("http://tauri.localhost/"));
+        assert!(!is_dev_server_url("http://localhost:5174/"));
+        assert!(!is_dev_server_url("about:blank"));
+    }
 
     /// The timeout report carries the head of the page source: bounded at
     /// ~4 KB, and never cut inside a multibyte character.
