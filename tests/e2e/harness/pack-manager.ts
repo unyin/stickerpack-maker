@@ -37,6 +37,20 @@ export interface TileFacts {
   img: string;
 }
 
+export const disk = (pm: Pm, folder: string) =>
+  pm.run((b, f: string) => b.disk(f), folder) as Promise<Record<string, string>>;
+
+export const filesIn = (pm: Pm, dir: string) =>
+  pm.run(
+    (b, path: string) => [...b.files.keys()]
+      .filter((key: string) => key.startsWith(`${path}\\`))
+      .map((key: string) => key.slice(path.length + 1))
+      .sort(),
+    dir,
+  ) as Promise<string[]>;
+
+export const callsOf = async (pm: Pm, cmd: string) => (await pm.calls()).filter((c) => c === cmd);
+
 export class Pm {
   readonly page: Page;
   constructor(readonly e: Ed) {
@@ -116,8 +130,12 @@ export class Pm {
 
   /** Show the Pack list (the Pack Manager tab, or the back button). */
   async showList(): Promise<void> {
-    if (await this.page.locator(".pm-pack").count()) await this.backToList();
-    await this.e.tab("Pack Manager");
+    const active = this.page.locator(ACTIVE_TAB, { hasText: "Pack Manager" });
+    // Click the tab again on an already-active list: that refresh adds IPC
+    // calls. When a pack is open, use Back instead.
+    if (!(await active.isVisible()) || !(await this.packRoot.isVisible())) await this.e.tab("Pack Manager");
+    await this.listRoot.or(this.packRoot).waitFor();
+    if (await this.packRoot.isVisible()) await this.backToList();
     await this.page.waitForSelector(".pm-list");
     await this.idle();
   }

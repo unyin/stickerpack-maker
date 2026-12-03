@@ -65,9 +65,19 @@ e2e("[#20] layer actions Add / Delete / Move up / Move down / Merge enable and d
   expect(await st("editor-cell-merge")).toEqual({ off: true, title: "Merge selected — Select two or more layers to merge." });
   expect(await e.page.locator("p.editor-hint").first().innerText()).toBe("");
   expect(await t("editor-cell-add").isEnabled()).toBe(true);
-  // Add: one more layer
-  await pasteLayer(e);
-  await pasteLayer(e);
+  // Add: press it twice; each press asks the picker for an image and adds it as one more layer
+  for (const k of [1, 2]) {
+    const before = (await e.layers()).map((l) => l.id);
+    await e.answerDialog("C:\\fixtures\\small.png");
+    await t("editor-cell-add").click();
+    await e.page.waitForFunction((n) => document.querySelectorAll(".editor-layers-list li").length === n + 1, before.length);
+    await e.settle(150);
+    const now = await e.layers();
+    expect(now.length).toBe(k + 1);
+    // the earlier layers keep their order; the new one sits above them and is the only one selected
+    expect(now.slice(0, -1).map((l) => l.id)).toEqual(before);
+    expect(now.map((l) => l.selected)).toEqual([...before.map(() => false), true]);
+  }
   expect((await e.layers()).length).toBe(3);
   // the newest is selected: top of the stack
   expect(await st("editor-cell-up")).toEqual({ off: true, title: "Move up — The layer is already at the top" });

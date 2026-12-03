@@ -499,12 +499,14 @@ export class PackViewStore {
   private async send(stickers: StickerView[]): Promise<void> {
     const sent = await sendDialog(this.packId, stickers);
     if (!sent) return;
+    // The report first (SPEC §5: never silent): a reload that fails, e.g. while the
+    // pending deletion is still blocked, puts its error in the message line beside it.
+    this.setNotice(sent.text);
     if (sent.report.originalsDeleted) {
       // Moved stickers left this pack: reload the rows, no Missing scan.
       this.previews.clear();
       this.setView(await loadPackView(this.packId));
     }
-    this.setNotice(sent.text);
   }
 
   private async remove(stickers: StickerView[]): Promise<void> {

@@ -357,8 +357,15 @@ button:not([data-slot]):has(> .icon) {
 /* The red message line (SPEC §2): its text colour is the shared danger tone
    (.message in src/shadcn.css), so an edit to --danger-text reaches it. */
 .message {
-  min-height: 1em;
+  /* One full line, reserved while empty: a message appearing never pushes what
+     follows down (1em was 2px short of the line box). */
+  min-height: 1lh;
   font-size: 14px;
+}
+
+.message.emoji-font-problem {
+  /* The persisted Custom font's fallback message can wrap to two lines. */
+  min-height: 2lh;
 }
 
 .first-run {

@@ -8,7 +8,7 @@
 // packs avoid that Title.
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
-import { Pm } from "./harness/pack-manager";
+import { filesIn, Pm } from "./harness/pack-manager";
 
 /** Seed packs straight into the Library (no files: the list reads facts only). */
 const seed = (pm: Pm, ...packs: [string, string][]) =>
@@ -31,8 +31,11 @@ e2e("[PL-01] search filters by Title or Short Name, counts the matches, and hide
   await pm.search("dO");
   expect(await pm.count()).toBe("1 of 4 packs");
   expect((await pm.rows()).filter((r) => !r.hidden).map((r) => r.title)).toEqual(["Dogs"]);
-  // The grips go while the search filters (a hidden row makes a drop position ambiguous).
-  expect(await pm.page.locator(".pm-pack-list .pm-grip").first().isVisible()).toBe(false);
+  // The grips go while the search filters (a hidden row makes a drop position ambiguous):
+  // the matching, visible Dogs row shows none.
+  expect(await pm.row("Dogs").isVisible()).toBe(true);
+  expect(await pm.row("Dogs").locator(".pm-grip").count()).toBe(1);
+  expect(await pm.row("Dogs").locator(".pm-grip").isVisible()).toBe(false);
 
   // By Short Name, since the query need not match the Title.
   await pm.search("sea_lio");
@@ -42,7 +45,7 @@ e2e("[PL-01] search filters by Title or Short Name, counts the matches, and hide
   await pm.search("   ");
   expect(await pm.count()).toBe("4 packs");
   expect((await pm.rows()).every((r) => !r.hidden)).toBe(true);
-  expect(await pm.page.locator(".pm-pack-list .pm-grip").first().isVisible()).toBe(true);
+  expect(await pm.row("Dogs").locator(".pm-grip").isVisible()).toBe(true);
 
   // No match: the one empty item names the query, and no row shows.
   await pm.search("zzz");
@@ -133,6 +136,50 @@ e2e("[PL-04] New pack… refuses a taken Short Name with the core's message; an 
   expect(await pm.shortNameInput.inputValue()).toBe("cats_two");
 });
 
+e2e("[PL-03] a pack the Library cannot create is reported in the dialog, and nothing is created", async (e) => {
+  const pm = new Pm(e);
+  await pm.showList();
+  await pm.run((b) => void b.dbFailures.set("createPack", "database is locked"), null);
+  await pm.page.locator('section.pm-list button:has-text("New pack…")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  await pm.dialog.locator('input[aria-label="Title"]').fill("Dogs");
+  await pm.settle(300);
+  await pm.clickDialog("Create");
+  await pm.settle(300);
+  expect(await pm.dialog.locator("p.message").innerText()).toBe("cannot make room at the top of the pack order: database is locked");
+  expect(await pm.dialogTitle()).toBe("New pack");
+  await pm.esc();
+  expect(await titles(pm)).toEqual(["Cats"]);
+  expect(await pm.run((b) => b.folders.has("dogs"), null)).toBe(false);
+});
+
+e2e("[PL-04] New pack… treats a folder holding someone else's files as taken: typed, it is refused; derived, it is skipped", async (e) => {
+  const pm = new Pm(e);
+  await pm.run((b) => b.writeJunk("C:\\Library\\dogs\\notes.txt", 10), null);
+  await pm.showList();
+  await pm.page.locator('section.pm-list button:has-text("New pack…")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  const title = pm.dialog.locator('input[aria-label="Title"]');
+  const short = pm.dialog.locator('input[aria-label="Short Name"]');
+  await title.fill("Dogs");
+  await pm.settle(300);
+  // No pack is called "dogs", but its folder is not empty: the derived name moves on.
+  expect(await short.inputValue()).toBe("dogs_2");
+  await short.fill("dogs");
+  await pm.settle(150);
+  await pm.clickDialog("Create");
+  await pm.settle(300);
+  expect(await pm.dialog.locator("p.message").innerText()).toBe(
+    "cannot create pack: C:\\Library\\dogs already exists and is not an empty folder; it does not belong to this pack, so move or remove it first",
+  );
+  await pm.esc();
+  expect(await titles(pm)).toEqual(["Cats"]);
+  // The foreign file is untouched.
+  expect(await filesIn(pm, "C:\\Library\\dogs")).toEqual(["notes.txt"]);
+});
+
 e2e("[PL-05] Delete asks first: Cancel is the safe default, and Esc keeps the pack", async (e) => {
   const pm = new Pm(e);
   await pm.showList();
@@ -150,31 +197,117 @@ e2e("[PL-05] Delete asks first: Cancel is the safe default, and Esc keeps the pa
   expect((await pm.calls()).includes("delete_pack")).toBe(false);
 });
 
-e2e("[PL-06] deleting a pack removes its row and says so; a folder that cannot be removed is reported", async (e) => {
+e2e("[PL-06] deleting a pack removes its row, its folder and files; a folder that cannot be removed is reported", async (e) => {
   const pm = new Pm(e);
-  await seed(pm, ["Dogs", "dogs"]);
-  const cats = await idOf(pm, "Cats");
-  const dogs = await idOf(pm, "Dogs");
+  await pm.run(async (b) => {
+    const dogs = b.addPackRow("Dogs", "dogs");
+    for (let i = 0; i < 2; i++) await b.addSticker(dogs, 512, 512, "🐶");
+    // Birds' Short Name edit is still pending: its files sit in the old folder, which is locked.
+    const birds = b.addPackRow("Birds", "birds");
+    b.packs.find((p: any) => p.id === birds).folderRenameFrom = "old_birds";
+    await b.addFile("C:\\Library\\old_birds\\001.png", 512, 512);
+    b.blockedPaths.set("C:\\Library\\old_birds", "Access is denied. (os error 5)");
+  }, null);
   await pm.showList();
+  expect(await filesIn(pm, "C:\\Library\\cats")).toEqual(["001.png", "002.png", "003.png"]);
   await pm.row("Cats").locator('button:has-text("Delete")').click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
   await pm.settle(150);
   await pm.clickDialog("Delete pack");
-  expect(await titles(pm)).toEqual(["Dogs"]);
+  expect(await titles(pm)).toEqual(["Dogs", "Birds"]);
   expect(await pm.listNotice()).toBe("Deleted “Cats”.");
+  // The folder and every file in it are gone from the disk.
+  expect(await filesIn(pm, "C:\\Library\\cats")).toEqual([]);
+  expect(await pm.run((b) => b.folders.has("cats"), null)).toBe(false);
 
-  // A locked folder: the row still goes, and the notice names the path to remove.
-  await pm.run((b, id: number) => void b.lockedFolders.set(id, "Access is denied. (os error 5)"), dogs);
-  await pm.showList();
+  // A locked folder: the row still goes, the notice names the path to remove, and the files stay.
+  await pm.run((b) => void b.blockedPaths.set("C:\\Library\\dogs", "Access is denied. (os error 5)"), null);
   await pm.row("Dogs").locator('button:has-text("Delete")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(150);
+  await pm.clickDialog("Delete pack");
+  expect(await titles(pm)).toEqual(["Birds"]);
+  expect(await pm.listNotice()).toBe(
+    "“Dogs” is gone from the Library, but its folder could not be removed (Access is denied. (os error 5)). Delete C:\\Library\\dogs yourself.",
+  );
+  expect(await filesIn(pm, "C:\\Library\\dogs")).toEqual(["001.png", "002.png"]);
+
+  // A pending folder rename: the leftover is the OLD folder, the one that still holds the files.
+  await pm.row("Birds").locator('button:has-text("Delete")').click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
   await pm.settle(150);
   await pm.clickDialog("Delete pack");
   expect(await titles(pm)).toEqual([]);
   expect(await pm.listNotice()).toBe(
-    "“Dogs” is gone from the Library, but its folder could not be removed (Access is denied. (os error 5)). Delete C:\\Library\\dogs yourself.",
+    "“Birds” is gone from the Library, but its folder could not be removed (Access is denied. (os error 5)). Delete C:\\Library\\old_birds yourself.",
   );
-  void cats;
+  expect(await filesIn(pm, "C:\\Library\\old_birds")).toEqual(["001.png"]);
+});
+
+e2e("[PL-06] deleting a pack whose folder is already absent succeeds without a warning", async (e) => {
+  const pm = new Pm(e);
+  await pm.showList();
+  await pm.run((b) => {
+    for (const path of b.files.keys()) if (path.startsWith("C:\\Library\\cats\\")) b.files.delete(path);
+    b.folders.delete("cats");
+  }, null);
+  await pm.row("Cats").getByRole("button", { name: "Delete" }).click();
+  await pm.clickDialog("Delete pack");
+  expect(await titles(pm)).toEqual([]);
+  expect(await pm.listNotice()).toBe("Deleted “Cats”.");
+  expect(await pm.listMessage()).toBe("");
+});
+
+e2e("[PL-06] the remove-dir fault seam reports a blocked parent even when the pack folder is absent", async (e) => {
+  const pm = new Pm(e);
+  await pm.showList();
+  // files.rs engine_remove_dir_all checks the cfg(test) fault before touching the filesystem.
+  await pm.run((b) => {
+    for (const k of [...b.files.keys()]) if (k.startsWith("C:\\Library\\cats\\")) b.files.delete(k);
+    b.folders.delete("cats");
+    b.blockedPaths.set("C:\\Library", "Access is denied. (os error 5)");
+  }, null);
+  await pm.row("Cats").locator('button:has-text("Delete")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(150);
+  await pm.clickDialog("Delete pack");
+  expect(await titles(pm)).toEqual([]);
+  expect(await pm.listNotice()).toBe(
+    "“Cats” is gone from the Library, but its folder could not be removed (Access is denied. (os error 5)). Delete C:\\Library\\cats yourself.",
+  );
+});
+
+e2e("[PL-06b] deleting a Live pack warns that Telegram keeps it, asks first, and deletes only the local folder", async (e) => {
+  const pm = new Pm(e);
+  await pm.run((b) => void (b.packs[0].status = "live"), null);
+  await pm.showList();
+  const before = await filesIn(pm, "C:\\Library\\cats");
+  expect(before).toEqual(["001.png", "002.png", "003.png"]);
+  await pm.row("Cats").locator('button:has-text("Delete")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  expect(await pm.dialogTitle()).toBe("Delete this Live pack locally?");
+  const paragraphs = (await pm.dialog.locator("p").allInnerTexts()).map((t) => t.trim());
+  expect(paragraphs).toContain(
+    "Delete “Cats” from this Library? Its local folder and 3 stickers are deleted from this computer only. The pack stays on Telegram: remove it there via @Stickers.",
+  );
+  expect(paragraphs).toContain("This does not delete the pack on Telegram.");
+  expect(await pm.dialogButtons()).toEqual(["Delete locally", "Cancel"]);
+  // Cancel is the safe default: Esc keeps the pack and every file.
+  expect(await pm.focusedLabel()).toBe("Cancel");
+  await pm.esc();
+  expect(await titles(pm)).toEqual(["Cats"]);
+  expect((await pm.calls()).includes("delete_pack")).toBe(false);
+  expect(await filesIn(pm, "C:\\Library\\cats")).toEqual(before);
+
+  // Confirmed: the local folder and files go.
+  await pm.row("Cats").locator('button:has-text("Delete")').click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  await pm.clickDialog("Delete locally");
+  expect(await titles(pm)).toEqual([]);
+  expect(await pm.listNotice()).toBe("Deleted “Cats”.");
+  expect(await filesIn(pm, "C:\\Library\\cats")).toEqual([]);
 });
 
 e2e("[PL-07] a row's badge is the most severe issue plus the others, each as a tooltip line", async (e) => {
@@ -198,6 +331,28 @@ e2e("[PL-07] a row's badge is the most severe issue plus the others, each as a t
   const catsRow = (await pm.rows()).find((r) => r.title === "Cats")!;
   expect(catsRow.status).toBe("Ready to upload");
   expect(catsRow.thumb).toBe("No thumbnail: Telegram shows the first sticker");
+  // What the owner sees: hovering the badge opens the styled tooltip, one issue per line.
+  const badge = pm.row("Dogs").locator(".pm-status-cell [data-slot=badge]");
+  expect(await e.hoverTip(badge)).toBe("1 sticker is Missing\n2 stickers' Emoji Strings are outside 1–20");
+  const tip = pm.page.locator("[data-slot=tooltip-content]").last();
+  const lineHeight = parseFloat(await tip.evaluate((n) => getComputedStyle(n).lineHeight));
+  expect((await tip.boundingBox())!.height).toBeGreaterThanOrEqual(2 * lineHeight);
+});
+
+e2e("[PL-07] a Missing thumbnail outranks an emoji issue, and both show in the tooltip", async (e) => {
+  const pm = new Pm(e);
+  await pm.run(async (b) => {
+    const id = b.addPackRow("Birds", "birds");
+    for (let i = 1; i <= 2; i++) await b.addSticker(id, 512, 512, "🐦");
+    await b.addThumbnail(id);
+    b.dropThumbnailFile(id);
+    b.setEmoji(b.stickerIds(id)[1], "");
+  }, null);
+  await pm.showList();
+  const row = (await pm.rows()).find((r) => r.title === "Birds")!;
+  expect(row.status).toBe("Thumbnail Missing +1");
+  const badge = pm.row("Birds").locator(".pm-status-cell [data-slot=badge]");
+  expect(await e.hoverTip(badge)).toBe("The thumbnail file is Missing\n1 sticker's Emoji String is outside 1–20");
 });
 
 e2e("[PL-08] the status badge: a clean Draft reads Ready to upload, a clean Live pack reads nothing", async (e) => {
@@ -223,12 +378,30 @@ e2e("[PL-09] a grip drag reorders the list; Esc mid-drag cancels it", async (e) 
   expect(await titles(pm)).toEqual(["Birds", "Cats", "Dogs"]);
   expect((await pm.calls()).filter((c) => c === "reorder_pack")).toHaveLength(1);
 
-  // Esc mid-drag: nothing moves and nothing is stored.
-  await pm.dragRow("Birds", "Cats", { esc: true });
+  // Esc mid-drag: a drop that WOULD move Dogs to the top moves nothing and stores nothing.
+  await pm.dragRow("Dogs", "Birds", { esc: true });
   expect(await titles(pm)).toEqual(["Birds", "Cats", "Dogs"]);
   expect((await pm.calls()).filter((c) => c === "reorder_pack")).toHaveLength(1);
   // The drag's trailing click must not open the pack either.
   expect(await pm.page.locator(".pm-list").count()).toBe(1);
+});
+
+e2e("[PL-09b] a drop the Library cannot store is reported in the core's words and the list keeps its order", async (e) => {
+  const pm = new Pm(e);
+  await seed(pm, ["Dogs", "dogs"], ["Birds", "birds"]);
+  await pm.showList();
+  await pm.run((b) => void b.dbFailures.set("reorderPacks", "database is locked"), null);
+  await pm.dragRow("Birds", "Cats");
+  await pm.settle(300);
+  expect(await pm.listMessage()).toBe("cannot reorder packs: database is locked");
+  // The list shows the stored order, not the dropped one, and the Library kept it.
+  expect(await titles(pm)).toEqual(["Cats", "Dogs", "Birds"]);
+  expect(await pm.run((b) => b.packs.map((p: any) => p.title), null)).toEqual(["Cats", "Dogs", "Birds"]);
+  // The next drop works and clears the message.
+  await pm.dragRow("Birds", "Cats");
+  await pm.settle(300);
+  expect(await titles(pm)).toEqual(["Birds", "Cats", "Dogs"]);
+  expect(await pm.listMessage()).toBe("");
 });
 
 e2e("[PL-10] a row click opens its pack; the tab names it and the back button returns to the list", async (e) => {

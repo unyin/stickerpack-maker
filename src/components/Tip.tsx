@@ -69,10 +69,17 @@ export function Tip({ text, children }: TipProps) {
       }}
     >
       <TooltipPrimitive.Trigger render={target} data-tooltip={text} />
-      {/* A click closes through Base UI's own close action. The popup is a
-          portal element, so the pointer is the popup's: the control beneath
-          never receives that click, and no event gymnastics are needed. */}
-      <TooltipContent onClick={() => actions.current?.close()}>{text}</TooltipContent>
+      {/* A click closes through Base UI's own close action. Stop React's
+          portal bubbling so an ancestor such as a clickable pack row
+          cannot act on the popup's click. */}
+      {/* pre-line: a multi-line text (the Pack list's status badge lists one issue per
+          line, SPEC §6) breaks where its "\n"s are, instead of running together. */}
+      <TooltipContent className="whitespace-pre-line" onClick={(event) => {
+        event.stopPropagation();
+        actions.current?.close();
+      }}>
+        {text}
+      </TooltipContent>
     </Tooltip>
   );
 }

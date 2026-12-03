@@ -18,10 +18,10 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 | --- | --- | --- | --- |
 | `#N` | Editor (the original 43 items plus 44–45 from SPM-95; sub-letters where one item has several tests, e.g. `#8a`–`#8d`) | `canvas`, `drop`, `text`, `toolbar`, `rightpanel`, `saves`, `save-dialog`, `save-errors`, `import`, `session`, `hmr`, `panel-scroll`, `owner-only` `.e2e.ts` | `#1`–`#45` |
 | `PL-NN` | Pack Manager — the pack list | `pack-list.e2e.ts` | `PL-01`–`PL-11` |
-| `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-16` |
-| `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-11` |
+| `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-19` |
+| `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-13` |
 | `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
-| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts` | `SPM-94`, `SPM-98`, `SPM-102` |
+| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts` | `SPM-94`, `SPM-98`, `SPM-102`, `SPM-108` |
 
 The three buckets are: **Automated** (a running test asserts it), **Sheet-reviewed** (judged by looking at
 `bun run e2e:sheet`), and **Owner-only on the real platform** (a Windows/WebView2/Rust fact no headless
@@ -112,64 +112,81 @@ the Windows system menu.
 
 ### Pack list (`PL-…`, against the fake Library)
 
-- [PL-01] Search filters by Title or Short Name, counts the matches ("N of M packs"), and hides the grips while it filters; a blank query shows everything again; no match names the query.
+- [PL-01] Search filters by Title or Short Name, counts the matches ("N of M packs"), and hides the grip of the matching row while it filters; a blank query shows everything again; no match names the query.
 - [PL-02] The search text and its filter survive leaving the Pack Manager and coming back.
-- [PL-03] New pack… derives the Short Name from the Title, opens the new Draft pack, and puts it at the top of the list.
-- [PL-04] New pack… refuses a taken Short Name with the core's message; an edited Short Name is never derived again; a derived duplicate is made unique.
+- [PL-03] New pack… derives the Short Name from the Title, opens the new Draft pack, and puts it at the top of the list; a create the Library cannot save shows the core's reason in the dialog and creates nothing.
+- [PL-04] New pack… refuses a taken Short Name with the core's message; an edited Short Name is never derived again; a derived duplicate is made unique; a folder holding someone else's files counts as taken (refused when typed, skipped when derived, its files untouched).
 - [PL-05] Delete asks first: Cancel is the safe default (focused), Esc keeps the pack, nothing is deleted.
-- [PL-06] Deleting a pack removes its row and says so; a folder that cannot be removed is reported with the path to delete.
-- [PL-07] A row's badge is the most severe issue plus "+N" for the others, each issue as a tooltip line.
+- [PL-06] Delete removes the row and its files, or reports the blocked folder path and keeps its files (the OLD folder for a pending rename). An already-absent folder deletes cleanly without a warning. The test-only remove-dir fault seam reports a blocked parent even when the pack folder is already gone.
+- [PL-06b] Deleting a Live pack: the dialog "Delete this Live pack locally?" says the folder and files go from this computer only and the pack stays on Telegram, plus the warning line; "Delete locally" / "Cancel" with Cancel focused; Esc keeps the pack and its files; confirming deletes the local folder and files.
+- [PL-07] A row's badge is the most severe issue plus "+N" for the others (Missing over emoji, a Missing thumbnail over emoji); hovering it opens the styled tooltip with each issue on a line of its own.
 - [PL-08] The status badge: a clean Draft reads "Ready to upload", a clean Live pack reads nothing.
-- [PL-09] A grip drag reorders the list (`reorder_pack`); Esc mid-drag cancels it.
+- [PL-09] A grip drag reorders the list (`reorder_pack`); Esc mid-drag cancels a drop that would have changed the order.
+- [PL-09b] A drop the Library cannot store shows the core's "cannot reorder packs: …" in the list's message line, the list and the Library keep the old order, and the next drop works and clears the line.
 - [PL-10] A row click opens its pack; the tab names it and the back button returns to the list.
 - [PL-11] A pack whose full open check fails says so in its row, and opening it reports the reason.
 
 ### Pack view (`PV-…`)
 
-- [PV-01] Title: Enter commits it; an empty or over-long Title is refused with the reason and the field reverts; `aria-invalid` follows the keystroke.
-- [PV-02] Short Name: editable in Draft (it renames the pack folder), refused with the core's slug rules.
-- [PV-03] Go Live asks first ("Go Live" / "Keep Draft", Keep Draft focused; Esc keeps the Draft) and locks the Short Name.
-- [PV-04] Revert to Draft asks first ("Make Draft" / "Keep Live", Keep Live focused) and unlocks the Short Name.
-- [PV-05] A Missing sticker: the tile flag, the count's warn state and its reason, the panel banner, disabled Edit and Send with the reason as the tooltip, and Refresh finds the file that vanished.
-- [PV-06] Add images… imports the valid files, reports the rejected ones ("Not added" with each reason) and the empty-emoji flag on what arrived.
-- [PV-07] Reorder mode: the toggle and its label, a drag that moves a sticker (`reorder_sticker`, files renamed), Esc exits, selection is off in the mode.
+- [PV-01] Title: Enter commits it; an empty or over-long Title is refused with the reason and the field reverts; `aria-invalid` follows the keystroke; a Title the Library cannot save shows the core's reason and the field reverts.
+- [PV-02] Short Name: editable in Draft (the pack folder and its files move on disk), refused with the core's slug rules or when a folder of that name holds other files; a blocked folder rename keeps the new name, says so, and Refresh finishes the move.
+- [PV-03] Go Live asks first ("Go Live" / "Keep Draft", Keep Draft focused; Esc keeps the Draft) and locks the Short Name; a Go Live the Library cannot save shows the core's reason and the pack stays a Draft.
+- [PV-04] Revert to Draft asks first ("Make Draft" / "Keep Live", Keep Live focused); a failed write reports the reason, keeps Live and leaves the Short Name locked. A successful retry unlocks it.
+- [PV-05] A Missing sticker: a write (deleting another sticker) reloads the view without re-scanning, so the vanished file is not flagged yet; Refresh finds it; then the tile flag, the count's warn state and its reason, the panel banner, disabled Edit and Send with the reason as the tooltip.
+- [PV-06] Add images… appends the valid file (the new file on disk matches the picked file's fingerprint), flags it as having no emoji, and lists both rejected files with their distinct reasons under "Not added".
+- [PV-07] Reorder mode: the toggle and its label, a drag that moves a sticker (`reorder_sticker`), the files on disk renamed to match with their bytes intact and nothing else left, Esc exits, selection is off in the mode.
 - [PV-08] Selection: click, Ctrl+click, Shift+click and Esc pick the detail or the aggregate panel.
 - [PV-09] The Emoji String box: the live count, both warnings (empty and >20), warn-only rather than blocking, and what is stored.
-- [PV-10] Send to pack… duplicates to another pack: the picker's gate, the source pack excluded, the append order and the copied Emoji String.
-- [PV-11] Send to pack… with "Delete originals after sending" (Move): the source loses them and is renumbered.
-- [PV-12] Send to pack… that cannot copy reports every file and changes nothing.
-- [PV-13] Deleting one sticker and several: the confirmation (Cancel the safe default), the renumbering and the notice.
+- [PV-10] Send to pack… duplicates to another pack: the picker's gate, the source pack excluded, and the visible copy count. Fake contract checks: two stickers picked last-first append in source order with their Emoji Strings, the target gets the next file names with the copied bytes, and source files stay untouched.
+- [PV-11] Send to pack… with "Delete originals after sending" (Move): the target gains the row and the file at its end, the source loses them and is renumbered on disk.
+- [PV-12] Send to pack… of three stickers where two copies fail reports both `cannot copy …` reasons with Rust-shaped staging names, and changes nothing: both packs' files and the target's rows as before, no staged copy left.
+- [PV-12b] Send to pack… (Move) whose delete phase cannot finish: the notice reports the move and the core's "Not finished" reason, the reload's error shows beside it, the copy is at the target's end, and showing the Pack list (its recovery) finishes the deletion (files renumbered).
+- [PV-12c] Send to pack… whose append cannot be saved reports the core's reason ("…; nothing was changed") in the dialog, and the target is unchanged.
+- [PV-12d] Move whose source deletion cannot commit reports that originals were kept, with the original rows and files in place and the copy at the target's end.
+- [PV-12e] Move whose target append commits but cannot place a copy reports saved copies and kept originals. The target holds the staged bytes until the Pack list recovers it; opening the target then shows the new sticker and the final filename.
+- [PV-13] Deleting one sticker and several: the confirmation (Cancel the safe default for both, Esc deletes nothing), the renumbering of the rows and of the files on disk, and the notice.
 - [PV-14] Over 120 stickers: the count warns with the reason and the pack is not ready to go live.
 - [PV-15] The thumbnail slot: empty, present, deleted (with its confirmation) and Missing.
 - [PV-16] The panel's copy button copies the Emoji String, flashes green ("Copied") and restores.
+- [PV-17] Edit asks "Edit sticker #N?" with Edit / Replace… / Cancel (Cancel focused; Esc and Cancel change nothing and stay in the Pack Manager); Replace… puts a valid picked file in the slot (its bytes on disk, the position and Emoji String kept, the other files untouched); Edit opens the sticker in the Editor, whose save offers "Replace #N in <pack>".
+- [PV-18] Replace… with a file that is not a valid sticker is hard-blocked: "Not a valid sticker" names the file and the core's reason, Open in editor / Cancel with Cancel focused; Cancel replaces nothing; Open in editor opens the picked file in the Editor with the slot as its origin (the save offers "Replace #N in <pack>").
+- [PV-19] The thumbnail slot's Create…/Replace… asks "Create a thumbnail?" / "Replace the thumbnail?" with From a new image… / From a copy of a sticker… / Cancel (Cancel focused, Esc changes nothing); in a pack with no stickers the copy choice is disabled with "This pack has no stickers yet"; "Copy which sticker?" offers the pack's stickers, and picking one opens that sticker's file in the Editor's Thumbnail mode (100×100, Save thumbnail).
 
 ### Upload list (`UL-…`)
 
-- [UL-01] Upload… opens the list in pack order and keeps every sticker in order; Close and Esc close it, and the focus returns to the button that opened it.
+- [UL-01] Upload… opens the list in pack order, each row with its own sticker's Emoji String; Close and Esc close it, and each time the focus returns to the button that opened it.
 - [UL-02] The lines above the list: the Draft note on a Draft pack, the over-120 warning, both at once, and no Draft note on a Live pack.
-- [UL-03] A sticker's row: #N, its preview, the icon-only Open in explorer (named "Open #N in explorer", the contract tooltip, and it reveals that file), the copy button (named for its row) and the Emoji String box.
-- [UL-04] A Missing sticker's row: the Missing art, Open in explorer disabled with the Missing reason, no row flag, and copy and the emoji box still working.
+- [UL-03] A sticker's row: #N, its preview, the icon-only Open in explorer (named "Open #N in explorer", the contract tooltip, and it reveals that row's sticker, by id), the copy button (named for its row) and the Emoji String box holding that row's string.
+- [UL-04] A Missing sticker's row: the Missing art, Open in explorer disabled with the Missing reason, no row flag, and copy (that row's string) and the emoji box (saving to that row's sticker only) still working.
 - [UL-05] The thumbnail entry: last, unnumbered, no copy button, the "Thumbnail — no emoji" note; Missing shows the thumbnail's own reason; no thumbnail means no entry.
-- [UL-06] The focus starts on the first enabled Open in explorer (Close when none is enabled); opening the list ends Reorder first.
-- [UL-07] Ready to go live: the green Upload… button and its "Ready to go live" tooltip, recomputed as the Emoji Strings are edited inside the list.
-- [UL-08] Ready is recomputed on Refresh, on an added sticker (no emoji yet), on delete, on Go Live (never green) and on Revert to Draft.
-- [UL-09] Not ready: no stickers disables the button with its reason; a Missing sticker or a Missing thumbnail takes the tone away while the list stays available.
-- [UL-10] The row's copy button copies that row's emoji and flashes (green, the check icon, the live region's "Copied", then back).
+- [UL-06] The focus starts on the first enabled Open in explorer (the second row's when the first is Missing; Close when none is enabled); opening the list ends Reorder first.
+- [UL-07] Ready to go live: the green Upload… button and its "Ready to go live" tooltip, recomputed as the Emoji Strings are edited inside the list: 21 emoji straight from ready takes it away, one emoji brings it back, an empty string takes it away again.
+- [UL-08] Ready is recomputed on Refresh (a file that vanished takes the green away), on delete (deleting that Missing sticker brings it back), on an added sticker (no emoji yet), on Go Live (never green) and on Revert to Draft.
+- [UL-12] The ready Upload… button in light and dark, measured as painted: a green fill, its text at least 4.5:1 on that fill, its border at least 3:1 on the header, and hovering opens the styled tooltip with the "Ready to go live" reason.
+- [UL-13] Dragging a preview out of the list: past the 4 px threshold one OS drag starts with that row's sticker (or the pack's thumbnail for the thumbnail entry); a shorter move starts none; a Missing row is no drag handle; a file that vanished since the check is refused by the core and its reason shows in the list's message line.
+- [UL-09] Not ready: no stickers disables the button with its reason; a Missing sticker or a Missing thumbnail takes the tone away while the list still opens (the thumbnail entry marked Missing).
+- [UL-10] The row's copy button copies that row's emoji and flashes (green, the check icon in place of the copy icon, the live region's "Copied", other rows unchanged, then back to the copy icon).
 - [UL-11] The row's Emoji String box saves through the same command: non-emoji stripped, an empty string stored (warn only), Enter commits, and the pack view's tiles, panel and count follow.
 
 ### Settings (`ST-…`)
 
-- [ST-01] Appearance: Light and Dark flip `data-theme`; the choice survives a reload; Follow system tracks the OS setting live and removes the override.
+- [ST-01] Appearance: Light and Dark flip `data-theme`; a Dark choice survives a reload on a light OS; Follow system tracks the OS setting live and removes the override.
 - [ST-02] Emoji font: all four styles change the drawing stack; Custom asks for a file through the picker, reads it, names it in the "Using:" row, offers "Choose another file…", and switching away and back reuses the remembered file with no picker.
-- [ST-03] Emoji font: a wrong suffix is refused with the core's message and nothing sticks; a file the web engine refuses is reported as `<file name> looks like a font, but the app's embedded web engine refused to load it. (<the engine's raw error>)` (file name only, no directory, no further sentence) and the earlier style keeps rendering.
+- [ST-02b] Emoji font: Choose another file… repicks the Custom font (named, stored and drawn); a cancelled repick keeps it silently; a file the engine refuses shows the exact message with the browser's reason and the current font stays stored and drawn.
+- [ST-02c] Emoji font: a choice whose config write fails shows the core's "cannot write config <path>: <error>" and nothing changes (select, drawing stack, stored style); the same choice works once the write can succeed.
+- [ST-03] Emoji font: a wrong suffix is refused with the core's message and nothing sticks; a file the web engine refuses is reported as `<file name> looks like a font, but the app's embedded web engine refused to load it. (<the engine's raw error>)` (file name only, no directory, no further sentence, the bracket holding exactly the error this browser's engine gives for the same bytes) and the earlier style keeps rendering.
 - [ST-04] Library path: re-pointing at a picked library.db switches the Library (the file's folder is what is passed), says "Status: Ready", and lands back on Settings.
+- [ST-04b] Re-pointing at an intact Library when the config cannot be written reports the config error and keeps the previous Library.
 - [ST-05] Library path: a picked file that is not library.db is refused with Settings' own wording; Cancel keeps the Library and says nothing.
 - [ST-06] Library path: a folder without an intact Library is refused with the core's message and the old path stays.
-- [ST-07] Library path: Create fresh Library… confirms the folder first (Esc creates nothing), then creates it and shows the new path.
-- [ST-08] Credits: Open licence texts says nothing on success and shows the core's message on failure.
+- [ST-07] Library path: Create fresh Library… confirms the folder first (Cancel holds the focus; Esc creates nothing and keeps the Library), then creates it, lands back on Settings and shows the new path.
+- [ST-07b] Creating a fresh Library when the config cannot be written leaves the new database on disk, reports the config error and keeps the previous Library selected.
+- [ST-08] Credits: Open licence texts asks the core to open them and says nothing on success, and shows the core's message on failure.
 - [ST-11] Library path: Create fresh Library… on a folder that already holds files is refused with the core's "is not empty" message and the old path stays.
 - [ST-09] An unusable Library boots on Settings with the shell's banner and the card's "Not usable: …" status.
 - [ST-10] First run: the default Library path is suggested, another folder can be chosen, and creating it lands on the Editor.
+- [ST-10b] First run: when the Documents folder cannot be resolved the screen says "No default available — choose a folder." with the core's reason and Create disabled; a cancelled pick changes nothing; a non-empty folder is refused with the core's message, the screen stays and Create works again; another folder then creates the Library.
+- [ST-10c] First run: a folder picked while the default path is still resolving is kept when the default arrives, and is the one created.
 
 ### Regression tests outside the checklist (`SPM-…`)
 
@@ -195,11 +212,21 @@ the Windows system menu.
 - [SPM-102] Right panel in a Thumbnail session at a 400px-high window: the hidden Emoji tab's taller section does not turn the scroll mode on (a sticker session at the same size does).
 - [SPM-102] Both panels, in both themes: the body's four computed corner radii are equal and above 0 (the top-left corner was square), and the screenshot pixel 1 px inside the body's top-left corner is the page background seen beside the panel, not the body's fill.
 
+`window.e2e.ts` and `tests/window-config.test.ts` (SPM-108, the window sizes and layout jumps outside the Editor; SPEC §6 Window):
+
+- [SPM-108] tauri.conf.json's one window opens at 1350×1000 with a 1100×600 minimum (unit test).
+- [SPM-108] At both sizes, read from tauri.conf.json, the Editor (an image open), the Pack list, a pack's view and Settings have no page-level overflow and no shown button leaves the window sideways. At 1100×600 the New pack dialog and its controls fit without clipping or overflow after the entrance animation.
+- [SPM-108] At 1350×1000, hovering the Pack list rows and row controls and pack-view header and panel buttons moves none of the measured elements. The Pack list reserves one line each for an error and a notice with no paragraph margins; a reorder error and a successful delete notice leave the list origin fixed. A Refresh notice moves no grid or panel; a Settings Library message moves no card.
+- [SPM-108] Android and Windows reserve no space for a font problem. A persisted Custom font that fails to load shows its reason without moving the Settings content below it.
+
 `disabled-hover.e2e.ts` (SPM-102, disabled controls keep hover hit-testing so their title shows; SPEC §2):
 
-- [SPM-102] Editor: disabled Undo, Redo and Crop receive the pointer at their centre and carry a title.
-- [SPM-102] Editor, busy: disabled Save and the Long/Short side select receive the pointer at their centre and carry a title.
-- [SPM-102] Pack Manager: a disabled Upload… (empty pack) and a Missing sticker's Open in explorer receive the pointer at their centre and carry a title.
+- [SPM-102] Editor: disabled Undo, Redo and Crop receive the pointer at their centre and carry their expected blocker titles.
+- [SPM-102] Editor, busy: disabled Save and the Long/Short side select receive the pointer at their centre and carry their expected descriptive titles.
+- [SPM-102] Pack Manager: disabled Upload… and From a copy of a sticker… (empty pack), and a Missing sticker's Open in explorer, receive the pointer at their centre and carry their expected blocker titles.
+- [SPM-108] Disabled Live Short Name, Missing Edit, Send, and the inline New pack… and Create and select controls receive the pointer at their centre and show their reasons.
+- [SPM-108] First-run Create Library receives the pointer at its centre and carries the missing-folder or creation-in-progress reason in its title and tooltip markup.
+- [SPM-108] Pack list Open, Delete, badge and grip, pack-view Refresh, and the Missing sticker in the thumbnail picker: moving away or clicking the hit-tested popup dismisses it. Each popup click makes no IPC call and leaves the measured UI state unchanged. For the Missing sticker, clicking the trigger also dismisses its tooltip without making an IPC call or changing the measured UI state.
 
 ### Native core and command contract (unit tests)
 
@@ -238,7 +265,7 @@ its 1100 px floor. The data on screen is the e2e fake's (ADR-0011): judge looks,
 - [S-08] Settings: the four cards, the Library path in mono, the "Using:" row, the Credits text and the message lines.
 - [S-09] The first-run screen: the welcome copy, the default path, the two buttons and the muted note.
 - [S-10] The in-app dialogs (New pack, Delete this pack?, Delete sticker #N?, Delete N stickers?, Go Live?, Revert to Draft?, Send to pack, Not added, Edit sticker #N?, Create fresh Library, the Editor's Save sticker and Save thumbnail dialogs, Too large even as WEBP, Dropped image, the thumbnail source question (Replace/Create a thumbnail?), Copy which sticker?, Delete thumbnail?): title, body, button order, the safe choice's prominence, and that every one is legible over the page in both themes.
-- [S-11] The ready-to-go-live **Upload…** button (`light/pack-view-ready.png`, `dark/pack-view-ready.png`): its green fill, border and text against the header in both themes, and that the colour is never the only signal (the tooltip says it too).
+- [S-11] The ready-to-go-live **Upload…** button (`light/pack-view-ready.png`, `dark/pack-view-ready.png`): its green fill, border and text against the header in both themes, and that the colour is never the only signal (the tooltip says it too). The measured contrast and the hovered tooltip are asserted by UL-12; the sheet shows the look only and never opens the tooltip.
 - [S-12] The overall theme pairing: every screen above exists in light and dark, the dark surfaces do not crush the borders, and the accent tones stay distinguishable (the number of PNGs matches the sheet's count).
 - [S-13] Item 42's "feels exactly as before": the Editor's session screen is the closest the sheet gets to it; the real judgement is on Windows (`O-07`).
 
