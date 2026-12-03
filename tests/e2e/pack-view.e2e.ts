@@ -198,9 +198,17 @@ e2e("[PV-05] a Missing sticker: the tile flag, the panel banner, disabled Edit/S
   const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
   // The file vanishes behind the app's back: nothing re-scans until Refresh.
   await pm.run((b, id: number) => b.dropStickerFile(id), ids[1]);
-  await pm.tile(ids[1]).click();
+  // A write reloads the view without a scan (SPEC §4: operations never re-scan): delete #3.
+  await pm.tile(ids[2]).click();
   await pm.settle(200);
-  expect((await pm.tiles())[1].missing).toBe(false); // operations never re-scan (SPEC §4)
+  await pm.panelButton("Delete").click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  await pm.clickDialog("Delete sticker");
+  await pm.settle(500);
+  expect(await pm.stickerCount()).toBe("2 stickers");
+  expect((await pm.tiles())[1].missing).toBe(false);
+  expect(await pm.countWarns()).toBe(false);
 
   await pm.refreshButton.click();
   await pm.settle(400);
@@ -226,37 +234,56 @@ e2e("[PV-05] a Missing sticker: the tile flag, the panel banner, disabled Edit/S
   expect(await pm.panelButton("Delete slot").isEnabled()).toBe(true);
 });
 
-e2e("[PV-06] Add images… imports the valid files, reports the rejected ones and lists them under Show…", async (e) => {
+e2e("[PV-06] Add images… imports the valid files, reports every rejected one with its own reason under Show…", async (e) => {
   const pm = await openCats(e);
   expect(await pm.stickerCount()).toBe("3 stickers");
-  await e.answerDialog(["C:\\fixtures\\wide.png", "C:\\fixtures\\small.png"]);
+  // A third file the core refuses for a different reason: a 512×512 PNG of 600 KB on disk.
+  await pm.run((b) => {
+    const wide = b.files.get("C:\\fixtures\\wide.png");
+    b.files.set("C:\\fixtures\\big.png", { ...wide, width: 512, height: 512, size: 600 * 1024 });
+  }, null);
+  await e.answerDialog(["C:\\fixtures\\small.png", "C:\\fixtures\\wide.png", "C:\\fixtures\\big.png"]);
   await pm.addImagesButton.click();
   await pm.settle(600);
   expect(await pm.stickerCount()).toBe("4 stickers");
-  const notice = "Added 1 sticker without emoji; give each its Emoji String. 1 file is not a valid sticker (PNG or WEBP, one side exactly 512 px and the other at most 512 px, at most 512 KB).";
+  const notice = "Added 1 sticker without emoji; give each its Emoji String. 2 files are not valid stickers (PNG or WEBP, one side exactly 512 px and the other at most 512 px, at most 512 KB).";
   expect(await pm.notice()).toBe(notice);
   // The new sticker carries the empty-emoji flag until its Emoji String is set.
   const tiles = await pm.tiles();
   expect(tiles[3].flags).toEqual(["No emoji"]);
+  // Only the valid file arrived, as #4, with wide.png's bytes.
+  const files = await disk(pm, "cats");
+  expect(Object.keys(files)).toEqual(["001.png", "002.png", "003.png", "004.png"]);
+  const wideFingerprint = await pm.run((b) => {
+    const bytes: Uint8Array = b.files.get("C:\\fixtures\\wide.png").bytes;
+    let h = 0x811c9dc5;
+    for (const byte of bytes) h = Math.imul(h ^ byte, 0x01000193) >>> 0;
+    return `${bytes.length}:${h.toString(16)}`;
+  }, null);
+  expect(files["004.png"]).toBe(wideFingerprint);
 
   await pm.showRejected.click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
   await pm.settle(250);
   expect(await pm.dialogTitle()).toBe("Not added");
-  expect(await pm.dialogBody()).toContain("small.png is 64×48 px; one side must be exactly 512 px and the other at most 512 px.");
+  // Each rejected file, in the import's file-name order, with its own reason (the core's words).
+  expect((await pm.page.locator(".pm-rejected-list > li").allInnerTexts()).map((t) => t.trim())).toEqual([
+    "big.png is 600 KB; stickers must be at most 512 KB. Open in editor",
+    "small.png is 64×48 px; one side must be exactly 512 px and the other at most 512 px. Open in editor",
+  ]);
   expect(await pm.dialogButtons()).toEqual(["Close"]);
   await pm.clickDialog("Close");
   expect(await pm.page.locator("[data-slot=dialog-content]").count()).toBe(0);
 });
 
 /** A fresh pack "Colors" whose three stickers are solid red, green and blue (files you can tell apart), opened. */
-async function openColors(e: Ed): Promise<{ pm: Pm; ids: number[] }> {
+async function openColors(e: Ed, paints = ["#ff0000", "#00ff00", "#0000ff"]): Promise<{ pm: Pm; ids: number[] }> {
   const pm = new Pm(e);
-  const ids = await pm.run(async (b) => {
+  const ids = await pm.run(async (b, list: string[]) => {
     const id = b.addPackRow("Colors", "colors");
-    for (const paint of ["#ff0000", "#00ff00", "#0000ff"]) await b.addSticker(id, 512, 512, "🎨", "png", paint);
+    for (const paint of list) await b.addSticker(id, 512, 512, "🎨", "png", paint);
     return b.stickerIds(id);
-  }, null);
+  }, paints);
   await pm.showList();
   await pm.openByRowClick("Colors");
   return { pm, ids };
@@ -381,20 +408,21 @@ e2e("[PV-09] the Emoji String box: the live count, both warnings, and what is st
   expect(await pm.emojiCount()).toBe("2 / 20");
 });
 
-e2e("[PV-10] Send to pack… copies to another pack: the picker, its gate, and the append order", async (e) => {
-  const pm = await openCats(e);
-  const cats = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
-  await pm.run(async (b) => {
-    const id = b.addPackRow("Dogs", "dogs");
-    await b.addSticker(id, 512, 512, "🐶");
-    await b.addSticker(id, 512, 512, "🐕");
-  }, null);
-  await pm.tile(cats[1]).click();
+e2e("[PV-10] Send to pack… copies to another pack: the picker, its gate, the append order and the files", async (e) => {
+  const { pm, ids } = await openColors(e);
+  await pm.run((b, list: number[]) => ["🍎", "🍏", "🫐"].forEach((emoji, i) => b.setEmoji(list[i], emoji)), ids);
+  const source = await disk(pm, "colors");
+  await addDogs(pm);
+  const dogsBefore = await disk(pm, "dogs");
+  // Two stickers, picked last-first: the copies still follow the source pack's order.
+  await pm.tile(ids[2]).click();
+  await pm.settle(150);
+  await pm.tile(ids[0]).click({ modifiers: ["Control"] });
   await pm.settle(200);
   await pm.panelButton("Send to pack…").click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
   await pm.settle(400);
-  expect(await pm.dialogTitle()).toBe("Send sticker #2 to pack");
+  expect(await pm.dialogTitle()).toBe("Send 2 stickers to pack");
   // Nothing is chosen yet: Send is disabled and says why.
   expect(await pm.dialogButton("Send").isDisabled()).toBe(true);
   expect(await pm.title(pm.dialogButton("Send"))).toBe("Choose a pack to send to");
@@ -402,19 +430,19 @@ e2e("[PV-10] Send to pack… copies to another pack: the picker, its gate, and t
   await pm.dialog.locator("[data-picker=pack] input").click();
   await pm.settle(200);
   const offered = (await pm.dialog.locator("[data-picker-popup=pack] [cmdk-item]").allInnerTexts()).map((t) => t.trim());
-  expect(offered).toHaveLength(1);
-  expect(offered[0]).toContain("Dogs");
-  expect(offered[0]).toContain("2 stickers");
+  expect(offered).toHaveLength(2);
+  expect(offered.some((t) => t.includes("Colors"))).toBe(false);
+  expect(offered.find((t) => t.includes("Dogs"))).toContain("1 sticker");
   await pm.dialog.locator("[data-picker-popup=pack] [cmdk-item]", { hasText: "Dogs" }).click();
   await pm.settle(200);
   expect(await pm.dialogButton("Send").isEnabled()).toBe(true);
-  // Duplicate is the default: the hint says what the checkbox does.
-  expect(await pm.dialog.locator('input[type=checkbox]').isChecked()).toBe(false);
+  // Duplicate is the default.
+  expect(await pm.dialog.locator("input[type=checkbox]").isChecked()).toBe(false);
   await pm.clickDialog("Send");
   await pm.settle(400);
 
-  expect(await pm.notice()).toBe("Copied 1 sticker to “Dogs”.");
-  // The copy went to the END of the target pack, with its Emoji String.
+  expect(await pm.notice()).toBe("Copied 2 stickers to “Dogs”.");
+  // The copies went to the END of the target pack in source order, each with its Emoji String.
   const target = await pm.run((b) => {
     const dogs = b.packs.find((p: any) => p.title === "Dogs");
     return b.stickerIds(dogs.id).map((id: number) => {
@@ -424,21 +452,22 @@ e2e("[PV-10] Send to pack… copies to another pack: the picker, its gate, and t
   }, null);
   expect(target).toEqual([
     [1, "🐶"],
-    [2, "🐕"],
-    [3, "😀"],
+    [2, "🍎"],
+    [3, "🫐"],
   ]);
-  // Duplicate keeps the original in the open pack.
+  // On disk: the target's own file stays, red and blue land as 002 and 003; the source is untouched.
+  expect(await disk(pm, "dogs")).toEqual({ "001.png": dogsBefore["001.png"], "002.png": source["001.png"], "003.png": source["003.png"] });
+  expect(await disk(pm, "colors")).toEqual(source);
+  // Duplicate keeps the originals in the open pack.
   expect(await pm.stickerCount()).toBe("3 stickers");
 });
 
-e2e("[PV-11] Send to pack… with Delete originals (Move): the source loses them and is renumbered", async (e) => {
-  const pm = await openCats(e);
-  const cats = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
-  await pm.run(async (b) => {
-    const id = b.addPackRow("Dogs", "dogs");
-    await b.addSticker(id, 512, 512, "🐶");
-  }, null);
-  await pm.tile(cats[0]).click();
+e2e("[PV-11] Send to pack… with Delete originals (Move): the target gains them, the source loses them and is renumbered", async (e) => {
+  const { pm, ids } = await openColors(e);
+  const source = await disk(pm, "colors");
+  await addDogs(pm);
+  const dogsBefore = await disk(pm, "dogs");
+  await pm.tile(ids[0]).click();
   await pm.settle(200);
   await pm.panelButton("Send to pack…").click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
@@ -455,11 +484,15 @@ e2e("[PV-11] Send to pack… with Delete originals (Move): the source loses them
   expect(await pm.notice()).toBe("Moved 1 sticker to “Dogs”.");
   expect(await pm.stickerCount()).toBe("2 stickers");
   expect((await pm.tiles()).map((t) => [t.id, t.position])).toEqual([
-    [cats[1], "1"],
-    [cats[2], "2"],
+    [ids[1], "1"],
+    [ids[2], "2"],
   ]);
-  // The copies are at the target's end; nothing is left Missing in the source.
   expect(await pm.page.locator(".pm-tile.missing").count()).toBe(0);
+  // On disk: red is at the target's end; the source holds green and blue, renumbered, and nothing else.
+  expect(await disk(pm, "dogs")).toEqual({ "001.png": dogsBefore["001.png"], "002.png": source["001.png"] });
+  expect(await disk(pm, "colors")).toEqual({ "001.png": source["002.png"], "002.png": source["003.png"] });
+  const dogsRows = await pm.run((b) => b.stickerIds(b.packs.find((p: any) => p.title === "Dogs").id).length, null);
+  expect(dogsRows).toBe(2);
 });
 
 /** Open Send to pack… from the panel and pick "Dogs"; `move` ticks Delete originals. */
@@ -566,10 +599,11 @@ e2e("[PV-12c] Send to pack… whose append cannot be saved reports the core's re
   expect(await pm.stickerCount()).toBe("3 stickers");
 });
 
-e2e("[PV-13] deleting one sticker and several: the confirmation, the renumbering and the notice", async (e) => {
-  const pm = await openCats(e);
-  const cats = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
-  await pm.tile(cats[1]).click();
+e2e("[PV-13] deleting one sticker and several: the confirmation, its safe default, the renumbered files and the notice", async (e) => {
+  // Red, green, blue, yellow: files you can tell apart.
+  const { pm, ids } = await openColors(e, ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]);
+  const before = await disk(pm, "colors");
+  await pm.tile(ids[1]).click();
   await pm.settle(200);
   await pm.panelButton("Delete").click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
@@ -578,27 +612,42 @@ e2e("[PV-13] deleting one sticker and several: the confirmation, the renumbering
   expect(await pm.dialogBody()).toContain("The sticker and its file are deleted permanently; the stickers after it move up.");
   expect(await pm.dialogButtons()).toEqual(["Delete sticker", "Cancel"]);
   expect(await pm.focusedLabel()).toBe("Cancel");
+  // Esc is the safe way out: nothing is deleted.
+  await pm.esc();
+  expect(await pm.page.locator("[data-slot=dialog-content]").count()).toBe(0);
+  expect(await disk(pm, "colors")).toEqual(before);
+  await pm.panelButton("Delete").click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
   await pm.clickDialog("Delete sticker");
   await pm.settle(400);
   expect(await pm.notice()).toBe("Deleted 1 sticker.");
   expect((await pm.tiles()).map((t) => [t.id, t.position])).toEqual([
-    [cats[0], "1"],
-    [cats[2], "2"],
+    [ids[0], "1"],
+    [ids[2], "2"],
+    [ids[3], "3"],
   ]);
+  // Green's file is gone and the files after it moved up.
+  expect(await disk(pm, "colors")).toEqual({ "001.png": before["001.png"], "002.png": before["003.png"], "003.png": before["004.png"] });
 
-  // Two stickers: the bulk confirmation counts them, and the Delete key opens it.
-  await pm.tile(cats[0]).click();
-  await pm.tile(cats[2]).click({ modifiers: ["Control"] });
+  // Two stickers (red and yellow): the bulk confirmation counts them, the Delete key opens it, Cancel is the default.
+  await pm.tile(ids[0]).click();
+  await pm.tile(ids[3]).click({ modifiers: ["Control"] });
   await pm.settle(150);
   await pm.page.keyboard.press("Delete");
   await pm.page.waitForSelector("[data-slot=dialog-content]");
   await pm.settle(250);
   expect(await pm.dialogTitle()).toBe("Delete 2 stickers?");
   expect(await pm.dialogBody()).toContain("the pack is renumbered to fill the gaps");
+  expect(await pm.dialogButtons()).toEqual(["Delete 2 stickers", "Cancel"]);
+  expect(await pm.focusedLabel()).toBe("Cancel");
   await pm.clickDialog("Delete 2 stickers");
   await pm.settle(400);
   expect(await pm.notice()).toBe("Deleted 2 stickers.");
-  expect(await pm.stickerCount()).toBe("0 stickers");
+  expect(await pm.stickerCount()).toBe("1 sticker");
+  expect((await pm.tiles()).map((t) => [t.id, t.position])).toEqual([[ids[2], "1"]]);
+  // Only blue is left, as 001.png.
+  expect(await disk(pm, "colors")).toEqual({ "001.png": before["003.png"] });
 });
 
 e2e("[PV-14] over 120 stickers: the count warns with the reason, not ready to go live", async (e) => {

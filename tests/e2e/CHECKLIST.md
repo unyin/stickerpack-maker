@@ -104,17 +104,17 @@ the Windows system menu.
 - [PV-02] Short Name: editable in Draft (the pack folder and its files move on disk), refused with the core's slug rules or when a folder of that name holds other files; a blocked folder rename keeps the new name, says so, and Refresh finishes the move.
 - [PV-03] Go Live asks first ("Go Live" / "Keep Draft", Keep Draft focused; Esc keeps the Draft) and locks the Short Name; a Go Live the Library cannot save shows the core's reason and the pack stays a Draft.
 - [PV-04] Revert to Draft asks first ("Make Draft" / "Keep Live", Keep Live focused) and unlocks the Short Name.
-- [PV-05] A Missing sticker: the tile flag, the count's warn state and its reason, the panel banner, disabled Edit and Send with the reason as the tooltip, and Refresh finds the file that vanished.
-- [PV-06] Add images… imports the valid files, reports the rejected ones ("Not added" with each reason) and the empty-emoji flag on what arrived.
+- [PV-05] A Missing sticker: a write (deleting another sticker) reloads the view without re-scanning, so the vanished file is not flagged yet; Refresh finds it; then the tile flag, the count's warn state and its reason, the panel banner, disabled Edit and Send with the reason as the tooltip.
+- [PV-06] Add images… imports the valid files (the new file on disk holds the picked file's bytes), reports the rejected ones ("Not added" listing every rejected file with its own reason, two different reasons) and the empty-emoji flag on what arrived.
 - [PV-07] Reorder mode: the toggle and its label, a drag that moves a sticker (`reorder_sticker`), the files on disk renamed to match with their bytes intact and nothing else left, Esc exits, selection is off in the mode.
 - [PV-08] Selection: click, Ctrl+click, Shift+click and Esc pick the detail or the aggregate panel.
 - [PV-09] The Emoji String box: the live count, both warnings (empty and >20), warn-only rather than blocking, and what is stored.
-- [PV-10] Send to pack… duplicates to another pack: the picker's gate, the source pack excluded, the append order and the copied Emoji String.
-- [PV-11] Send to pack… with "Delete originals after sending" (Move): the source loses them and is renumbered.
+- [PV-10] Send to pack… duplicates to another pack: the picker's gate, the source pack excluded, two stickers picked last-first appended in source order with their Emoji Strings, the copied files on the target's disk under the next names, and the source's files untouched.
+- [PV-11] Send to pack… with "Delete originals after sending" (Move): the target gains the row and the file at its end, the source loses them and is renumbered on disk.
 - [PV-12] Send to pack… of three stickers where two copies fail reports both files with the core's `cannot copy …` reason, and changes nothing: both packs' files and the target's rows as before, no staged copy left.
 - [PV-12b] Send to pack… (Move) whose delete phase cannot finish: the notice reports the move and the core's "Not finished" reason, the reload's error shows beside it, the copy is at the target's end, and showing the Pack list (its recovery) finishes the deletion (files renumbered).
 - [PV-12c] Send to pack… whose append cannot be saved reports the core's reason ("…; nothing was changed") in the dialog, and the target is unchanged.
-- [PV-13] Deleting one sticker and several: the confirmation (Cancel the safe default), the renumbering and the notice.
+- [PV-13] Deleting one sticker and several: the confirmation (Cancel the safe default for both, Esc deletes nothing), the renumbering of the rows and of the files on disk, and the notice.
 - [PV-14] Over 120 stickers: the count warns with the reason and the pack is not ready to go live.
 - [PV-15] The thumbnail slot: empty, present, deleted (with its confirmation) and Missing.
 - [PV-16] The panel's copy button copies the Emoji String, flashes green ("Copied") and restores.
