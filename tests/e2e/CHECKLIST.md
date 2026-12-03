@@ -127,8 +127,9 @@ the Windows system menu.
 - [UL-04] A Missing sticker's row: the Missing art, Open in explorer disabled with the Missing reason, no row flag, and copy (that row's string) and the emoji box (saving to that row's sticker only) still working.
 - [UL-05] The thumbnail entry: last, unnumbered, no copy button, the "Thumbnail — no emoji" note; Missing shows the thumbnail's own reason; no thumbnail means no entry.
 - [UL-06] The focus starts on the first enabled Open in explorer (the second row's when the first is Missing; Close when none is enabled); opening the list ends Reorder first.
-- [UL-07] Ready to go live: the green Upload… button and its "Ready to go live" tooltip, recomputed as the Emoji Strings are edited inside the list.
-- [UL-08] Ready is recomputed on Refresh, on an added sticker (no emoji yet), on delete, on Go Live (never green) and on Revert to Draft.
+- [UL-07] Ready to go live: the green Upload… button and its "Ready to go live" tooltip, recomputed as the Emoji Strings are edited inside the list: 21 emoji straight from ready takes it away, one emoji brings it back, an empty string takes it away again.
+- [UL-08] Ready is recomputed on Refresh (a file that vanished takes the green away), on delete (deleting that Missing sticker brings it back), on an added sticker (no emoji yet), on Go Live (never green) and on Revert to Draft.
+- [UL-12] The ready Upload… button in light and dark, measured as painted: a green fill, its text at least 4.5:1 on that fill, its border at least 3:1 on the header, and hovering opens the styled tooltip with the "Ready to go live" reason.
 - [UL-09] Not ready: no stickers disables the button with its reason; a Missing sticker or a Missing thumbnail takes the tone away while the list still opens (the thumbnail entry marked Missing).
 - [UL-10] The row's copy button copies that row's emoji and flashes (green, the check icon in place of the copy icon, the live region's "Copied", other rows unchanged, then back to the copy icon).
 - [UL-11] The row's Emoji String box saves through the same command: non-emoji stripped, an empty string stored (warn only), Enter commits, and the pack view's tiles, panel and count follow.
@@ -214,7 +215,7 @@ its 1100 px floor. The data on screen is the e2e fake's (ADR-0011): judge looks,
 - [S-08] Settings: the four cards, the Library path in mono, the "Using:" row, the Credits text and the message lines.
 - [S-09] The first-run screen: the welcome copy, the default path, the two buttons and the muted note.
 - [S-10] The in-app dialogs (New pack, Delete this pack?, Delete sticker #N?, Delete N stickers?, Go Live?, Revert to Draft?, Send to pack, Not added, Edit sticker #N?, Create fresh Library, the Editor's Save sticker and Save thumbnail dialogs, Too large even as WEBP, Dropped image, the thumbnail source question (Replace/Create a thumbnail?), Copy which sticker?, Delete thumbnail?): title, body, button order, the safe choice's prominence, and that every one is legible over the page in both themes.
-- [S-11] The ready-to-go-live **Upload…** button (`light/pack-view-ready.png`, `dark/pack-view-ready.png`): its green fill, border and text against the header in both themes, and that the colour is never the only signal (the tooltip says it too).
+- [S-11] The ready-to-go-live **Upload…** button (`light/pack-view-ready.png`, `dark/pack-view-ready.png`): its green fill, border and text against the header in both themes, and that the colour is never the only signal (the tooltip says it too). The measured contrast and the hovered tooltip are asserted by UL-12; the sheet shows the look only and never opens the tooltip.
 - [S-12] The overall theme pairing: every screen above exists in light and dark, the dark surfaces do not crush the borders, and the accent tones stay distinguishable (the number of PNGs matches the sheet's count).
 - [S-13] Item 42's "feels exactly as before": the Editor's session screen is the closest the sheet gets to it; the real judgement is on Windows (`O-07`).
 

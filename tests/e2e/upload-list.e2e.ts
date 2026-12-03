@@ -256,9 +256,9 @@ e2e("[UL-07] ready to go live: the green Upload… button and its reason, recomp
   expect(await pm.title(pm.uploadButton)).toBe(READY_TITLE);
 
   await pm.openUploadList();
-  // Clearing one Emoji String takes the ready state away, live under the dialog.
   const box = rowAt(pm, 0).locator("textarea");
-  await box.fill("");
+  // More than 20 emoji is not ready (Telegram's 1–20), straight from a ready pack, and it still blocks nothing.
+  await box.fill("😀".repeat(21));
   await box.press("Enter");
   await pm.settle(400);
   expect(await isGreen(pm)).toBe(false);
@@ -266,14 +266,21 @@ e2e("[UL-07] ready to go live: the green Upload… button and its reason, recomp
   // The same command as the detail panel's box stored it.
   expect(await callsOf(pm, "set_emoji_string")).toHaveLength(1);
 
-  // More than 20 emoji is not ready either (Telegram's 1–20), and it still blocks nothing.
-  await box.fill("😀".repeat(21));
+  // Typing an emoji back brings the tone and its reason back.
+  await box.fill("🎉");
+  await box.press("Enter");
+  await pm.settle(400);
+  expect(await isGreen(pm)).toBe(true);
+  expect(await pm.title(pm.uploadButton)).toBe(READY_TITLE);
+
+  // Clearing one Emoji String takes the ready state away, live under the dialog.
+  await box.fill("");
   await box.press("Enter");
   await pm.settle(400);
   expect(await isGreen(pm)).toBe(false);
   expect(await pm.title(pm.uploadButton)).toBe(UPLOAD_TITLE);
 
-  // Typing an emoji back brings the tone and its reason back.
+  // And back again.
   await box.fill("🎉");
   await box.press("Enter");
   await pm.settle(400);
@@ -283,41 +290,118 @@ e2e("[UL-07] ready to go live: the green Upload… button and its reason, recomp
   expect(await box.inputValue()).toBe("🎉");
 });
 
+/**
+ * The ready Upload… button's colours, measured as painted: its fill composited over
+ * the header's backdrop, its text and its border, each turned into sRGB by a canvas
+ * (the computed styles may be oklch), with the contrast ratios between them.
+ */
+async function readyColours(pm: Pm): Promise<{ fill: number[]; textOnFill: number; edgeOnHeader: number; fillVsPlain: number }> {
+  return pm.uploadButton.evaluate((button) => {
+    const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const paint = (layers: string[]): number[] => {
+      ctx.clearRect(0, 0, 1, 1);
+      for (const c of layers) {
+        ctx.fillStyle = c;
+        ctx.fillRect(0, 0, 1, 1);
+      }
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+    };
+    const alphaOf = (c: string): number => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data[3];
+    };
+    // Every ancestor's background, outermost first, down to the first opaque one.
+    const backdropOf = (el: Element): string[] => {
+      const layers: string[] = [];
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const bg = getComputedStyle(p).backgroundColor;
+        layers.unshift(bg);
+        if (alphaOf(bg) === 255) return layers;
+      }
+      return ["#fff", ...layers];
+    };
+    const lum = ([r, g, b]: number[]) => {
+      const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const ratio = (a: number[], b: number[]) => {
+      const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+      return (x + 0.05) / (y + 0.05);
+    };
+    const style = getComputedStyle(button);
+    const header = backdropOf(button);
+    const fill = paint([...header, style.backgroundColor]);
+    const text = paint([...header, style.backgroundColor, style.color]);
+    const edge = paint([...header, style.borderTopColor]);
+    const plain = paint(header);
+    return { fill, textOnFill: ratio(text, fill), edgeOnHeader: ratio(edge, plain), fillVsPlain: ratio(fill, plain) };
+  });
+}
+
+e2e("[UL-12] the ready Upload… button in both themes: a green fill, its text and border measured against it and the header, and the hovered tooltip says it too", async (e) => {
+  const pm = await openCats(e);
+  for (const scheme of ["light", "dark"] as const) {
+    await pm.page.emulateMedia({ colorScheme: scheme });
+    await pm.settle(250);
+    expect(await pm.theme()).toBe(scheme);
+    expect(await isGreen(pm)).toBe(true);
+    const c = await readyColours(pm);
+    // A green fill: the green channel leads, so the tone reads as success.
+    expect(c.fill[1]).toBeGreaterThan(c.fill[0]);
+    expect(c.fill[1]).toBeGreaterThan(c.fill[2]);
+    // Text against its own fill: 4.5:1; the border, a state cue, against the header: 3:1.
+    expect(c.textOnFill).toBeGreaterThanOrEqual(4.5);
+    expect(c.edgeOnHeader).toBeGreaterThanOrEqual(3);
+    // Colour is never the only signal: the styled tooltip that hovering opens says it in words.
+    expect(await e.hoverTip(pm.uploadButton)).toBe(READY_TITLE);
+    await pm.page.mouse.move(0, 0);
+    await pm.settle(300);
+  }
+});
+
 e2e("[UL-08] ready is recomputed on Refresh, add, delete, Go Live and Revert; a Live pack is never green", async (e) => {
   const pm = await openCats(e);
   expect(await isGreen(pm)).toBe(true);
-  // A check re-reads the files: still ready.
+  // A check re-reads the files: a file that vanished since the pack opened takes the green away.
+  const first = await pm.run((b) => {
+    const id = b.stickerIds(b.packs[0].id)[0];
+    b.dropStickerFile(id);
+    return id;
+  }, null);
+  expect(await isGreen(pm)).toBe(true); // nothing re-read yet
   await pm.refreshButton.click();
   await pm.settle(400);
-  expect(await isGreen(pm)).toBe(true);
-
-  // An added sticker arrives without an Emoji String, so the pack is not ready.
-  await e.answerDialog(["C:\\fixtures\\wide.png"]);
-  await pm.addImagesButton.click();
-  await pm.settle(600);
-  expect(await pm.stickerCount()).toBe("4 stickers");
   expect(await isGreen(pm)).toBe(false);
   expect(await pm.title(pm.uploadButton)).toBe(UPLOAD_TITLE);
-
-  // Give it one through the Upload list: ready again.
-  await pm.openUploadList();
-  const box = rowAt(pm, 3).locator("textarea");
-  await box.fill("🎉");
-  await box.press("Enter");
-  await pm.settle(400);
-  await pm.clickDialog("Close");
-  expect(await isGreen(pm)).toBe(true);
-
-  // Deleting a sticker keeps it ready while one with an emoji remains.
-  const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
-  await pm.tile(ids[3]).click();
+  // Deleting the Missing sticker makes the pack ready again.
+  await pm.tile(first).click();
   await pm.settle(200);
   await pm.panelButton("Delete").click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
   await pm.settle(250);
   await pm.clickDialog("Delete sticker");
   await pm.settle(500);
+  expect(await pm.stickerCount()).toBe("2 stickers");
+  expect(await isGreen(pm)).toBe(true);
+  expect(await pm.title(pm.uploadButton)).toBe(READY_TITLE);
+
+  // An added sticker arrives without an Emoji String, so the pack is not ready.
+  await e.answerDialog(["C:\\fixtures\\wide.png"]);
+  await pm.addImagesButton.click();
+  await pm.settle(600);
   expect(await pm.stickerCount()).toBe("3 stickers");
+  expect(await isGreen(pm)).toBe(false);
+  expect(await pm.title(pm.uploadButton)).toBe(UPLOAD_TITLE);
+
+  // Give it one through the Upload list: ready again.
+  await pm.openUploadList();
+  const box = rowAt(pm, 2).locator("textarea");
+  await box.fill("🎉");
+  await box.press("Enter");
+  await pm.settle(400);
+  await pm.clickDialog("Close");
   expect(await isGreen(pm)).toBe(true);
 
   // Live is never green, whatever else holds; a Revert to Draft brings it back.
