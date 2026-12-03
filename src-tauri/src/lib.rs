@@ -66,18 +66,51 @@ pub fn model_cache_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("models"))
 }
 
+/// Build the `main` window from its tauri.conf.json entry, which sets
+/// `create: false` so this is its only creation point: the e2e-seams build
+/// must hold the builder to hand msedgedriver's WebView2 variables to the
+/// webview before it exists (a built webview's browser arguments cannot
+/// change; `e2e_seams::webview2_driver_overrides`). The plain build gets
+/// the window tauri itself would have built from the same config: tauri's
+/// own setup runs this very `from_config(...).build()` for `create: true`
+/// windows right before the app's setup callback (tauri src/app.rs).
+fn build_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .cloned()
+        .ok_or("no `main` window in tauri.conf.json")?;
+    let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+    #[cfg(feature = "e2e-seams")]
+    let builder = e2e_seams::webview2_driver_overrides(builder);
+    builder.build()?;
+    #[cfg(feature = "e2e-seams")]
+    e2e_seams::note("main window built");
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(feature = "e2e-seams")]
+    e2e_seams::init_log();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(pack_commands::LibraryLock::default())
         .setup(|app| {
+            build_main_window(app)?;
             let path = config_file_path(app.handle())?;
             let cfg = config::AppConfig::load(&path)?;
+            #[cfg(feature = "e2e-seams")]
+            e2e_seams::note("config loaded");
             app.manage(SharedConfig {
                 config: Mutex::new(cfg),
             });
             app.manage(ml::BackgroundRemover::new(model_cache_dir(app.handle())?, ml::model::MODEL));
+            #[cfg(feature = "e2e-seams")]
+            e2e_seams::note("setup complete");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

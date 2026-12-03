@@ -29,6 +29,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use serde_json::Value;
 
@@ -95,3 +96,114 @@ pub fn maybe_crash_at(point: &str) {
 // `e2e_seam_enabled` command name) as markers: all three live only in this
 // module, so a release binary built without the feature contains none of
 // them (see `.github/workflows/real-app-e2e.yml`).
+
+// ---- msedgedriver's WebView2 variables (SPM-110, W5 CI round 3) ----
+
+// The Windows CI leg failed with "session not created: DevToolsActivePort
+// file doesn't exist": since the WebView2 runtime 133 regression
+// (MicrosoftEdge/WebView2Feedback#5415), msedgedriver's channel to a
+// WebView2 app — the WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS and
+// WEBVIEW2_USER_DATA_FOLDER variables it sets on the app process — is
+// ignored whenever the host passes its own browser arguments, and wry
+// always does (its defaults below). The driver's DevTools port never
+// reaches the webview, so DevToolsActivePort is never written. The fix:
+// when the driver's variables are set (only ever inside a WebDriver
+// session), carry them into the webview's own options.
+
+/// wry's WebView2 default browser arguments (wry's `create_environment`;
+/// passing our own arguments replaces them, so they are repeated here).
+const WEBVIEW2_DEFAULT_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+
+/// The driver's browser arguments, prefixed with wry's defaults. None when
+/// the variable is unset or blank: outside a WebDriver session nothing sets
+/// it, and the window is built exactly like a release build's.
+fn webview2_driver_args(extra: Option<&str>) -> Option<String> {
+    let extra = extra?.trim();
+    (!extra.is_empty()).then(|| format!("{WEBVIEW2_DEFAULT_ARGS} {extra}"))
+}
+
+/// Give the webview what msedgedriver asked for: its DevTools port (through
+/// `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, appended to wry's defaults) and
+/// its profile folder (`WEBVIEW2_USER_DATA_FOLDER`, where the driver waits
+/// for the DevToolsActivePort file). Called for the `main` window before it
+/// exists — a built webview's browser arguments cannot change.
+pub fn webview2_driver_overrides<'a>(
+    mut builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    let extra = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
+    if let Some(args) = webview2_driver_args(extra.as_deref()) {
+        builder = builder.additional_browser_args(&args);
+    }
+    if let Some(dir) = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER") {
+        builder = builder.data_directory(PathBuf::from(dir));
+    }
+    builder
+}
+
+// ---- the seam build's own log ----
+
+/// Where the seam build's log lines go: the suite's per-test directory,
+/// derived from the answers file's folder so no extra variable is needed.
+static APP_LOG: OnceLock<PathBuf> = OnceLock::new();
+
+/// Start the seam build's log and capture its panics. The app is a
+/// GUI-subsystem exe: under msedgedriver its stderr reaches no console, so
+/// start-up panics were invisible (CI round 3 had no artifacts to read).
+/// A no-op when the answers variable is unset (the app is not being driven).
+pub fn init_log() {
+    let Some(dir) = std::env::var(DIALOG_ANSWERS_VAR)
+        .ok()
+        .map(PathBuf::from)
+        .and_then(|path| path.parent().map(|dir| dir.to_path_buf()))
+    else {
+        return;
+    };
+    if APP_LOG.set(dir.join("app.log")).is_err() {
+        return; // already initialized
+    }
+    note(&format!("app starting (pid {})", std::process::id()));
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        note(&format!("panic: {info}"));
+        default_hook(info);
+    }));
+}
+
+/// Append a milestone to the seam log (a no-op before `init_log`, or when
+/// the app is not being driven).
+pub fn note(text: &str) {
+    if let Some(path) = APP_LOG.get() {
+        append_line(path, text);
+    }
+}
+
+fn append_line(path: &std::path::Path, text: &str) {
+    use std::io::Write;
+    let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) else {
+        return;
+    };
+    let _ = writeln!(file, "e2e-seams: {text}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The driver's arguments must keep wry's defaults: dropping them
+    /// would re-enable the mini menu and SmartScreen in the e2e webview.
+    #[test]
+    fn driver_args_keep_the_wry_defaults() {
+        assert_eq!(webview2_driver_args(None), None);
+        assert_eq!(webview2_driver_args(Some("   ")), None);
+        assert_eq!(
+            webview2_driver_args(Some("--remote-debugging-port=0")),
+            Some(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+                 --remote-debugging-port=0"
+                    .to_string()
+            )
+        );
+    }
+}
+
