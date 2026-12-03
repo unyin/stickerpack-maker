@@ -128,6 +128,41 @@ jobs:
         working-directory: src-tauri
         run: cargo build --release --features e2e-seams
 
+      # A cheap gate before the suite: launch the built exe directly, no
+      # driver, and check it is still alive ~10 s later, dumping its own log
+      # (the seam build writes app.log beside its seam files) and its
+      # stderr. This tells "the app cannot start" apart from "the driver
+      # cannot attach" without reading WebDriver tea leaves. Killed by the
+      # captured PID, tree-wide, like the suite kills its drivers.
+      - name: Smoke-launch the built app (no driver)
+        working-directory: src-tauri
+        shell: pwsh
+        env:
+          SPM_E2E_LOGS: ${{ github.workspace }}\real-app-logs
+        run: |
+          $logs = Join-Path $env:SPM_E2E_LOGS "smoke"
+          New-Item -ItemType Directory -Force -Path $logs | Out-Null
+          # The seam variables the suite sets too: the answers file's folder
+          # is where the app's own log lands; [] answers every picker with
+          # cancel, and the crash file never names a fault point.
+          $env:SPM_E2E_DIALOG_ANSWERS = Join-Path $logs "dialog-answers.json"
+          Set-Content -Path $env:SPM_E2E_DIALOG_ANSWERS -Value "[]"
+          $env:SPM_E2E_CRASH_FILE = Join-Path $logs "crash-point.txt"
+          $exe = (Resolve-Path "target\release\stickerpack-maker.exe").Path
+          $p = Start-Process -FilePath $exe -PassThru `
+            -RedirectStandardError (Join-Path $logs "stderr.txt") `
+            -RedirectStandardOutput (Join-Path $logs "stdout.txt")
+          Start-Sleep -Seconds 10
+          Write-Host "--- the app's own log:"
+          Get-Content (Join-Path $logs "app.log") -ErrorAction SilentlyContinue
+          Write-Host "--- its stderr:"
+          Get-Content (Join-Path $logs "stderr.txt") -ErrorAction SilentlyContinue
+          if ($p.HasExited) {
+            throw "smoke: the app exited by itself with code $($p.ExitCode) — an app-start problem, not a driver problem"
+          }
+          Write-Host "the app is still running after 10 s"
+          taskkill /PID $p.Id /T /F | Out-Null
+
       - name: Run the real-app suite
         working-directory: tests/real-app
         shell: pwsh
@@ -135,16 +170,20 @@ jobs:
           SPM_E2E_LOGS: ${{ github.workspace }}\real-app-logs
         run: cargo test -- --nocapture --test-threads=1
 
-      # What the suite leaves behind on failure: the per-test screenshots and
-      # the per-test working dirs (tauri-driver's log, the seam files).
+      # What the run leaves behind on failure, all under SPM_E2E_LOGS: the
+      # suite's per-test dirs (the seam files, the app's own log with its
+      # captured panics, the tauri-driver log — which also carries
+      # msedgedriver's stderr log, tauri-driver 2.2.0 nulls only its stdout
+      # and has no --verbose passthrough — and the failure screenshots),
+      # plus the smoke step's folder. The old runner.temp pattern never
+      # matched: a step's %TEMP% is not the runner's temp dir.
       - name: Upload the logs and screenshots
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: real-app-e2e-logs
-          path: |
-            real-app-logs
-            ${{ runner.temp }}\spm-real-app-e2e-*
+          path: real-app-logs
+          if-no-files-found: warn
 
   linux-compile:
     name: Real-app suite compiles (ubuntu-latest)
