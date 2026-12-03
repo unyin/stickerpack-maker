@@ -695,16 +695,32 @@ pub fn editor_remove_background(
     Ok(tauri::ipc::Response::new(remover.remove(&layer)?.to_frame()))
 }
 
+/// Mock app builder for command tests: manages the app state every
+/// Library and Editor command reads (`SharedConfig` holding `config`, and
+/// a `LibraryLock`), as `lib.rs` does for the real app.
+#[cfg(test)]
+pub(crate) fn mock_app_builder(config: AppConfig) -> tauri::Builder<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+        .manage(SharedConfig {
+            config: std::sync::Mutex::new(config),
+        })
+        .manage(LibraryLock::default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::library::{packs, stickers};
     use crate::pack_commands;
-    use std::sync::Mutex;
-    use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
+    use tauri::test::{mock_context, noop_assets, MockRuntime};
     use tauri::utils::config::AppDirectoriesOverride;
 
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    /// On Linux the test re-runs itself in a child process with a
+    /// redirected HOME; the child writes this marker file after its
+    /// assertion passes, so the parent never relies on libtest's output.
+    #[cfg(target_os = "linux")]
+    const TEST_PASSED_MARKER: &str = "SPM_TEST_PASSED_MARKER";
+
     #[test]
     fn default_library_path_uses_os_documents() {
         #[cfg(target_os = "linux")]
@@ -716,6 +732,7 @@ mod tests {
                 // process's environment or writing to the user's profile.
                 let home = tempfile::tempdir().unwrap();
                 let documents = home.path().join("Redirected Documents");
+                let marker = home.path().join("child-passed");
                 fs::write(
                     home.path().join("user-dirs.dirs"),
                     "XDG_DOCUMENTS_DIR=\"$HOME/Redirected Documents\"\n",
@@ -726,12 +743,13 @@ mod tests {
                     .env("HOME", home.path())
                     .env("XDG_CONFIG_HOME", home.path())
                     .env(TEST_DOCUMENTS, &documents)
+                    .env(TEST_PASSED_MARKER, &marker)
                     .output()
                     .unwrap();
-                let stdout = String::from_utf8_lossy(&out.stdout);
                 assert!(
-                    out.status.success() && stdout.contains("1 passed"),
-                    "{stdout}\n{}",
+                    out.status.success() && marker.is_file(),
+                    "the child test run failed or never ran the assertion\n{}\n{}",
+                    String::from_utf8_lossy(&out.stdout),
                     String::from_utf8_lossy(&out.stderr)
                 );
                 return;
@@ -748,6 +766,10 @@ mod tests {
         let app = tauri::test::mock_app();
         let actual = default_library_path(app.handle().clone()).unwrap();
         assert_eq!(PathBuf::from(actual), documents.join("Stickerpack Library"));
+        #[cfg(target_os = "linux")]
+        if let Some(marker) = std::env::var_os(TEST_PASSED_MARKER) {
+            fs::write(marker, b"passed").unwrap();
+        }
     }
 
     #[cfg(windows)]
@@ -770,11 +792,7 @@ mod tests {
         let mut context = mock_context(noop_assets());
         context.config_mut().app.app_directories_override =
             Some(AppDirectoriesOverride::Root(config_dir.to_path_buf()));
-        mock_builder()
-            .manage(SharedConfig {
-                config: Mutex::new(AppConfig::load(&config_dir.join("config.json")).unwrap()),
-            })
-            .manage(LibraryLock::default())
+        mock_app_builder(AppConfig::load(&config_dir.join("config.json")).unwrap())
             .build(context)
             .unwrap()
     }
@@ -824,20 +842,32 @@ mod tests {
         (pack.id, sticker.id, dir.join(pack.short_name).join(&sticker.file_name))
     }
 
-    #[test]
-    fn repoint_library_command_requires_an_intact_library_and_refreshes_the_view() {
+    /// The shared setup of the re-point tests: a temp app configured at an OLD
+    /// Library whose single sticker's file has just been removed, and the
+    /// state memo primed with that Missing flag — what a re-point must never
+    /// leak into the next Library's colliding row ids.
+    struct OldLibraryWithMissingSticker {
+        config_file: PathBuf,
+        app: tauri::App<MockRuntime>,
+        original: AppConfig,
+        /// The OLD Library's pack and sticker ids (they collide with the other
+        /// Library's, both databases being built the same way).
+        pack: i64,
+        sticker: i64,
+        /// The written `cat.png` fixture the other Library's sticker is added
+        /// from — every re-point test builds its second Library from it.
+        source: PathBuf,
+    }
+
+    fn old_library_with_missing_sticker() -> (tempfile::TempDir, OldLibraryWithMissingSticker) {
         let root = tempfile::tempdir().unwrap();
         let config_dir = root.path().join("app-config");
         let config_file = config_dir.join("config.json");
         let old_dir = root.path().join("old-library");
-        let new_dir = root.path().join("existing-library");
         let source = root.path().join("cat.png");
         fs::write(&source, library::test_images::png("cat")).unwrap();
-        let (old_pack, old_sticker, old_file) = library_with_one_sticker(&old_dir, "Old", &source);
-        let (new_pack, new_sticker, new_file) = library_with_one_sticker(&new_dir, "New", &source);
-        // The previous Missing entry would apply to the new sticker if the
-        // re-point reused the memo: both libraries have the same row ids.
-        assert_eq!((old_pack, old_sticker), (new_pack, new_sticker));
+        let (pack, sticker, old_file) = library_with_one_sticker(&old_dir, "Old", &source);
+        // Prime the state memo against the OLD Library's (removed) file.
         fs::remove_file(old_file).unwrap();
         let original = AppConfig {
             library_path: Some(old_dir),
@@ -846,8 +876,34 @@ mod tests {
         };
         original.save(&config_file).unwrap();
         let app = library_app(&config_dir);
-        let before = pack_commands::open_pack(old_pack, app.state(), app.state()).unwrap();
+        let before = pack_commands::open_pack(pack, app.state(), app.state()).unwrap();
         assert!(before.stickers[0].missing, "the old Library must prime the memo with Missing");
+        (root, OldLibraryWithMissingSticker { config_file, app, original, pack, sticker, source })
+    }
+
+    /// A plain view load after a re-point (what other operations use; an
+    /// explicit open would rescan and hide a missed memo reset): the
+    /// pointed-at Library's own row loads, and the memo's Missing flag for
+    /// the colliding id has not survived the re-point.
+    fn view_after_repoint(app: &tauri::App<MockRuntime>, pack: i64, title: &str) -> crate::library::desync::PackView {
+        let view = pack_commands::load_pack_view(pack, app.state(), app.state()).unwrap();
+        assert_eq!(view.pack.title, title);
+        assert!(
+            !view.stickers[0].missing,
+            "the memo's Missing flag for the colliding id leaked across the re-point"
+        );
+        view
+    }
+
+    #[test]
+    fn repoint_library_command_requires_an_intact_library_and_refreshes_the_view() {
+        let (root, setup) = old_library_with_missing_sticker();
+        let OldLibraryWithMissingSticker { config_file, app, original, pack: old_pack, sticker: old_sticker, source } = setup;
+        let new_dir = root.path().join("existing-library");
+        let (new_pack, new_sticker, new_file) = library_with_one_sticker(&new_dir, "New", &source);
+        // The previous Missing entry would apply to the new sticker if the
+        // re-point reused the memo: both libraries have the same row ids.
+        assert_eq!((old_pack, old_sticker), (new_pack, new_sticker));
 
         let error = repoint_library(
             root.path().to_str().unwrap().into(), app.handle().clone(), app.state(), app.state(),
@@ -865,13 +921,64 @@ mod tests {
         let saved = AppConfig::load(&config_file).unwrap();
         assert_eq!(saved.library_path.as_deref(), Some(new_dir.as_path()));
         assert_eq!(saved.emoji_style, original.emoji_style);
-        // A plain view load is what other operations use; an explicit open
-        // would rescan and hide a missed memo reset.
-        let after = pack_commands::load_pack_view(new_pack, app.state(), app.state()).unwrap();
-        assert_eq!(after.pack.title, "New");
-        assert!(!after.stickers[0].missing, "the previous Library's Missing flag survived the re-point");
+        let after = view_after_repoint(&app, new_pack, "New");
         let facts = after.stickers[0].file.as_ref().unwrap();
         assert_eq!(facts.bytes, fs::metadata(new_file).unwrap().len());
+    }
+
+    /// O-06's core case on real databases: two Libraries whose pack and
+    /// sticker ids collide, one of them moved on disk and pointed at twice
+    /// (away from home, then back) through the real `repoint_library`
+    /// command — the state memo must not leak a Missing flag across a
+    /// re-point on EITHER leg (it is primed again between the two), and the
+    /// pointed-at Library's own rows and files are what loads every time.
+    #[test]
+    fn repoint_library_survives_colliding_ids_and_a_moved_then_restored_library() {
+        let (root, setup) = old_library_with_missing_sticker();
+        let OldLibraryWithMissingSticker { config_file, app, pack: old_pack, sticker: old_sticker, source, .. } = setup;
+        // The Library that gets moved is created at HOME, moved AWAY, then
+        // moved back home and re-pointed at again.
+        let dir_home = root.path().join("home-library");
+        let dir_away = root.path().join("away-library");
+        let (moved_pack, moved_sticker, _) = library_with_one_sticker(&dir_home, "Moved", &source);
+        // The two databases were created the same way, so their row ids
+        // collide exactly as a restored backup's would (O-06).
+        assert_eq!((old_pack, old_sticker), (moved_pack, moved_sticker));
+
+        // The Library is moved on disk, then re-pointed at where it now lives.
+        fs::rename(&dir_home, &dir_away).unwrap();
+        let state = repoint_library(dir_away.to_str().unwrap().into(), app.handle().clone(), app.state(), app.state()).unwrap();
+        assert!(matches!(state.library_status, LibraryStatus::Ready));
+        assert_eq!(state.library_path.as_deref(), Some(dir_away.to_str().unwrap()));
+        assert_eq!(AppConfig::load(&config_file).unwrap().library_path.as_deref(), Some(dir_away.as_path()));
+        // A plain view load serves the MOVED Library's own row: the colliding
+        // id resolves to its sticker, present, with the moved file's facts.
+        let moved_view = view_after_repoint(&app, moved_pack, "Moved");
+        let moved_file = dir_away.join(&moved_view.pack.short_name).join(&moved_view.stickers[0].sticker.file_name);
+        assert!(moved_file.is_file(), "the moved Library's file is served from its new path");
+        assert_eq!(
+            moved_view.stickers[0].file.as_ref().unwrap().bytes,
+            fs::metadata(&moved_file).unwrap().len()
+        );
+
+        // Prime the memo AGAIN between the re-points, so the restored leg
+        // catches a missed reset on its own: the moved file goes away while
+        // the Library lives at its away path, an explicit open records the
+        // Missing flag, and the file returns before the move home.
+        let parked = root.path().join("parked.png");
+        fs::rename(&moved_file, &parked).unwrap();
+        let away_view = pack_commands::open_pack(moved_pack, app.state(), app.state()).unwrap();
+        assert!(away_view.stickers[0].missing, "the moved Library's removed file must prime the memo again");
+        fs::rename(&parked, &moved_file).unwrap();
+
+        // Restored: the Library moves back home and is re-pointed at again;
+        // the same colliding id still resolves to ITS own row, present.
+        fs::rename(&dir_away, &dir_home).unwrap();
+        let state = repoint_library(dir_home.to_str().unwrap().into(), app.handle().clone(), app.state(), app.state()).unwrap();
+        assert!(matches!(state.library_status, LibraryStatus::Ready));
+        let restored_view = view_after_repoint(&app, moved_pack, "Moved");
+        let restored_file = dir_home.join(&restored_view.pack.short_name).join(&restored_view.stickers[0].sticker.file_name);
+        assert!(restored_file.is_file(), "the restored Library's file is served from its home path");
     }
 
     #[test]

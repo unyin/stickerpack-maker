@@ -1,3 +1,6 @@
+// The IPC contract between the webview and the Rust core: every Tauri
+// command name the frontend invokes (found by parsing src/) must be
+// registered in src-tauri/src/lib.rs's generate_handler!, and vice versa.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

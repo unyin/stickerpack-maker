@@ -227,12 +227,19 @@ mod tests {
         assert_eq!(serde_json::to_value(DownloadOutcome::Cancelled).unwrap(), "cancelled");
     }
 
-    /// Where the ignored real-model test keeps the model: `SPM_MODEL_DIR`,
-    /// else `target/test-models`.
-    fn test_model_dir() -> PathBuf {
-        std::env::var_os("SPM_MODEL_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-models"))
+    /// Share the download so parallel tests never write the same `.part` file.
+    fn real_model_remover() -> &'static BackgroundRemover {
+        static REMOVER: OnceLock<(BackgroundRemover, Result<DownloadOutcome, String>)> = OnceLock::new();
+        let (remover, outcome) = REMOVER.get_or_init(|| {
+            let dir = std::env::var_os("SPM_MODEL_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-models"));
+            let remover = BackgroundRemover::new(dir, model::MODEL);
+            let outcome = remover.download(&mut |_| {});
+            (remover, outcome)
+        });
+        assert_eq!(outcome, &Ok(DownloadOutcome::Done));
+        remover
     }
 
     /// A cartoon-like face (a flat disc with a dark outline and two eyes) on
@@ -240,10 +247,8 @@ mod tests {
     /// (it is downloaded into `SPM_MODEL_DIR`, default `target/test-models`,
     /// on the first run; ~179 MB).
     #[test]
-    #[ignore = "downloads and runs the real background removal model"]
+    #[ignore = "SPM-107: needs the real background-removal model; run in CI by the model job"]
     fn the_real_model_keeps_a_subject_and_drops_a_plain_background() {
-        let dir = test_model_dir();
-        let remover = BackgroundRemover::new(dir, model::MODEL);
         let (width, height) = (300u32, 200u32);
         let mut pixels = Vec::with_capacity((width * height * 4) as usize);
         for y in 0..height {
@@ -264,7 +269,7 @@ mod tests {
             }
         }
         let image = Rgba { width, height, pixels };
-        assert_eq!(remover.download(&mut |_| {}), Ok(DownloadOutcome::Done));
+        let remover = real_model_remover();
         let started = std::time::Instant::now();
         let out = remover.remove(&image).unwrap();
         eprintln!("removal took {:?}", started.elapsed());
@@ -276,19 +281,45 @@ mod tests {
         assert_eq!(&out.pixels[..3], &image.pixels[..3], "colours are unchanged");
     }
 
-    /// A real cut-out picture (a PNG with a transparent background) laid on
+    /// A built-in cut-out: a cartoon cat's head (outlined, two ears, eyes and
+    /// a nose) on a transparent 400×400 field, the kind of subject a sticker
+    /// has. Used when `SPM_SAMPLE_IMAGE` names no picture of the owner's own.
+    fn builtin_cutout() -> image::RgbaImage {
+        let inside_triangle = |p: (f32, f32), a: (f32, f32), b: (f32, f32), c: (f32, f32)| {
+            let side = |p: (f32, f32), q: (f32, f32), r: (f32, f32)| (p.0 - r.0) * (q.1 - r.1) - (q.0 - r.0) * (p.1 - r.1);
+            let (d1, d2, d3) = (side(p, a, b), side(p, b, c), side(p, c, a));
+            !((d1 < 0.0 || d2 < 0.0 || d3 < 0.0) && (d1 > 0.0 || d2 > 0.0 || d3 > 0.0))
+        };
+        image::RgbaImage::from_fn(400, 400, |x, y| {
+            let p = (x as f32, y as f32);
+            let head = ((p.0 - 200.0).powi(2) + (p.1 - 220.0).powi(2)).sqrt();
+            let ear = |sx: f32| inside_triangle(p, (200.0 + sx * 40.0, 140.0), (200.0 + sx * 120.0, 60.0), (200.0 + sx * 125.0, 170.0));
+            let eye = |sx: f32| ((p.0 - 200.0 - sx * 45.0).powi(2) + (p.1 - 205.0).powi(2)).sqrt() < 14.0;
+            let nose = inside_triangle(p, (188.0, 240.0), (212.0, 240.0), (200.0, 254.0));
+            if head < 120.0 && (eye(-1.0) || eye(1.0) || nose) {
+                image::Rgba([30, 25, 35, 255])
+            } else if head < 120.0 || ear(-1.0) || ear(1.0) {
+                image::Rgba([240, 150, 60, 255])
+            } else if head < 128.0 {
+                image::Rgba([30, 25, 35, 255])
+            } else {
+                image::Rgba([0, 0, 0, 0])
+            }
+        })
+    }
+
+    /// A cut-out picture (a PNG with a transparent background) laid on
     /// white, removed by the model: prints how well it recovers the picture's
     /// own outline (intersection over union of the opaque pixels) and
-    /// requires at least 0.8. Set `SPM_SAMPLE_IMAGE` to the PNG; the model
-    /// comes from `SPM_MODEL_DIR`.
+    /// requires at least 0.8. `SPM_SAMPLE_IMAGE` may name a PNG to use
+    /// instead of the built-in cartoon; the model comes from `SPM_MODEL_DIR`.
     #[test]
-    #[ignore = "needs SPM_SAMPLE_IMAGE and the real model"]
+    #[ignore = "SPM-107: needs the real background-removal model; run in CI by the model job"]
     fn the_real_model_recovers_a_sample_cutout() {
-        let Some(sample) = std::env::var_os("SPM_SAMPLE_IMAGE") else {
-            panic!("set SPM_SAMPLE_IMAGE to a PNG with a transparent background");
+        let cutout = match std::env::var_os("SPM_SAMPLE_IMAGE") {
+            Some(sample) => image::open(&sample).expect("readable PNG").to_rgba8(),
+            None => builtin_cutout(),
         };
-        let dir = test_model_dir();
-        let cutout = image::open(&sample).expect("readable PNG").to_rgba8();
         let (width, height) = cutout.dimensions();
         let truth: Vec<bool> = cutout.pixels().map(|p| p[3] > 128).collect();
         // On white: what a sticker source picture usually looks like.
@@ -301,9 +332,7 @@ mod tests {
             pixels.push(255);
         }
         let image = Rgba { width, height, pixels };
-        let remover = BackgroundRemover::new(dir, model::MODEL);
-        assert_eq!(remover.download(&mut |_| {}), Ok(DownloadOutcome::Done));
-        let out = remover.remove(&image).unwrap();
+        let out = real_model_remover().remove(&image).unwrap();
         let kept = out.pixels.as_chunks::<4>().0.iter().map(|p| p[3] > 128);
         let (mut both, mut either) = (0u64, 0u64);
         for (k, t) in kept.zip(&truth) {

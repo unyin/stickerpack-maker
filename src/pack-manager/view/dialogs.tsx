@@ -116,11 +116,6 @@ export function NewPackFields({
       })
       .catch(() => {});
   };
-  // The derived Short Name shows before the first keystroke; one mount-time
-  // ask, so a re-render never asks again.
-  useEffect(() => {
-    preview();
-  }, []);
   useImperativeHandle(
     ref,
     () => ({
@@ -135,6 +130,12 @@ export function NewPackFields({
     }),
     [],
   );
+  // Preview the derived Short Name and report the live field values before
+  // the first keystroke, once the form handle is available.
+  useEffect(() => {
+    preview();
+    onChange();
+  }, []);
   /** A Short Name edit: the value becomes the user's (freezing derivation) or, cleared, derived again. */
   const onShortNameInput = (): void => {
     const input = shortNameRef.current!;

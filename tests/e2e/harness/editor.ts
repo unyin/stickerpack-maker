@@ -17,6 +17,13 @@ export const FIX = {
   wide: "C:\\fixtures\\wide.png", // 512x300
 };
 
+/** A byte count as the app words it (src/pack-manager/model/messages.ts, formatBytes): bytes, then KB or MB to one decimal. */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export type Tab = "Editor" | "Pack Manager" | "Settings";
 
 export class Ed {
@@ -49,6 +56,93 @@ export class Ed {
     );
   }
 
+  /**
+   * Make this page's next `times` calls of `cmd` fail as a refusing core does: Tauri rejects the invoke promise with
+   * Rust's `Err(String)`, which `errorMessage` passes through as it stands. The layer wraps
+   * `window.__TAURI_INTERNALS__.invoke` (the seam `fake/install.ts` sets up, and what `@tauri-apps/api/core` reaches
+   * for every command), so the shared fake stays untouched, the fault dies with the page, and a refused call never
+   * reaches the fake: its call log and disk show that nothing was done. See tests/e2e/README.md, "Invoke faults".
+   */
+  async fault(cmd: string, message: string, times = 1): Promise<void> {
+    await this.page.evaluate(
+      ([name, reason, count]) => {
+        const w = window as any;
+        if (!w.__faults) {
+          const faults: { cmd: string; message: string; left: number }[] = [];
+          const refused: Record<string, number> = {};
+          w.__faults = { faults, refused };
+          const below = w.__TAURI_INTERNALS__.invoke;
+          w.__TAURI_INTERNALS__.invoke = (c: string, a: unknown, o: unknown) => {
+            const one = faults.find((f) => f.cmd === c && f.left > 0);
+            if (!one) return below(c, a, o);
+            one.left -= 1;
+            refused[c] = (refused[c] ?? 0) + 1;
+            return Promise.reject(one.message);
+          };
+        }
+        w.__faults.faults.push({ cmd: name, message: reason, left: count });
+      },
+      [cmd, message, times] as const,
+    );
+  }
+  /** How many calls of `cmd` this page's faults refused (proof that a failure came from the fault). */
+  refused(cmd: string): Promise<number> {
+    return this.page.evaluate((c) => (window as any).__faults?.refused[c] ?? 0, cmd);
+  }
+  /** The fake Library's row for a pack, by Title (null when there is none, e.g. once it is deleted). */
+  packRow(title: string): Promise<{ id: number; title: string; shortName: string; status: string; thumbnail: string | null } | null> {
+    return this.page.evaluate((t) => {
+      const p = (window as any).__e2e.backend.packs.find((q: { title: string }) => q.title === t);
+      return p ? { id: p.id, title: p.title, shortName: p.shortName, status: p.status, thumbnail: p.thumbnail } : null;
+    }, title);
+  }
+  /** The fake Library's row for the last sticker in its table (the one the last save appended). */
+  lastSticker(): Promise<{ id: number; packId: number; position: number; fileName: string; format: string; emojiString: string } | null> {
+    return this.backend((b) => {
+      const s = b.stickers[b.stickers.length - 1];
+      return s ? { id: s.id, packId: s.packId, position: s.position, fileName: s.fileName, format: s.format, emojiString: s.emojiString } : null;
+    });
+  }
+  /**
+   * What the fake disk holds at `path`: the size the core reports for it, the image format the bytes' own header
+   * proves (PNG's 8-byte signature, or WebP's RIFF…WEBP form; never the extension or the request), and the pixel
+   * size a reader sees. null when there is no file.
+   */
+  storedAt(path: string): Promise<{ size: number; mime: string; png: boolean; webp: boolean; signature: string; riff: string; form: string; width: number; height: number } | null> {
+    return this.page.evaluate((p) => {
+      const file = (window as any).__e2e.backend.files.get(p);
+      if (!file) return null;
+      const bytes: Uint8Array = file.bytes;
+      const hex = (from: number, to: number) =>
+        Array.from(bytes.slice(from, to))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join(" ");
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const png = bytes.length > 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+      const webp = bytes.length > 12 && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
+      return {
+        size: file.size ?? bytes.length,
+        mime: file.mime,
+        png,
+        webp,
+        signature: hex(0, 8),
+        riff: hex(0, 4),
+        form: hex(8, 12),
+        width: png ? view.getUint32(16) : file.width,
+        height: png ? view.getUint32(20) : file.height,
+      };
+    }, path);
+  }
+  /** The focused element, as the owner sees it (SPEC §6 Save says which control takes the focus). */
+  focused(): Promise<{ tag: string; label: string; expanded: string; text: string } | null> {
+    return this.page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      return el
+        ? { tag: el.tagName, label: el.getAttribute("aria-label") ?? "", expanded: el.getAttribute("aria-expanded") ?? "", text: (el.textContent ?? "").trim() }
+        : null;
+    });
+  }
+
   // ---- shell ----
   async tab(name: Tab): Promise<void> {
     await this.page.click(`button.nav-btn:has-text("${name}")`);
@@ -76,6 +170,20 @@ export class Ed {
         last = n;
       }
     });
+  }
+  /**
+   * Polls `read` until `done` holds or `timeout` ms pass, and returns the last value read. The caller asserts on
+   * that value, so a positive check waits for the real state instead of a fixed sleep, and a failure still prints
+   * what the page actually showed.
+   */
+  async until<T>(read: () => Promise<T>, done: (v: T) => boolean, timeout = 3000): Promise<T> {
+    const end = Date.now() + timeout;
+    let v = await read();
+    while (!done(v) && Date.now() < end) {
+      await this.page.waitForTimeout(25);
+      v = await read();
+    }
+    return v;
   }
   async settle(ms = 120): Promise<void> {
     await this.page.waitForTimeout(ms);
@@ -321,9 +429,25 @@ export class Ed {
     await this.page.waitForSelector(`[data-slot=dialog-content] h2:has-text('${title}')`);
     await this.settle(350);
   }
+  /** The save dialogs' pack field: the shared Picker's input. */
+  get packField(): Locator {
+    return this.saveDialog.locator("[data-picker=pack] input");
+  }
+  /** The pack picker's open list (its popup). */
+  get packPopup(): Locator {
+    return this.saveDialog.locator("[data-picker-popup=pack]");
+  }
+  /** The pack picker's rows. */
+  get packItems(): Locator {
+    return this.saveDialog.locator("[data-picker-popup=pack] [cmdk-item]");
+  }
+  /** The pack picker's rows, by Title. */
+  async packTitles(): Promise<string[]> {
+    return (await this.packItems.locator(".pm-target-title").allInnerTexts()).map((t) => t.trim());
+  }
   async pickPack(title = "Cats"): Promise<void> {
-    const opt = this.saveDialog.locator("[data-picker-popup=pack] [cmdk-item]", { hasText: title });
-    if (!(await opt.isVisible())) await this.saveDialog.locator("[data-picker=pack] input").click();
+    const opt = this.packItems.filter({ hasText: title });
+    if (!(await opt.isVisible())) await this.packField.click();
     await opt.click();
     await this.settle(100);
   }

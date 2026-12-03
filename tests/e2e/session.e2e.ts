@@ -97,7 +97,7 @@ e2e("[#42] open image, add text, type, pick a font, change colour with the eyedr
   await e.openSave();
   await e.pickPack("Cats");
   await e.pressSave();
-  expect(await e.note()).toMatch(/^Saved as 04\.png, sticker #4 of “Cats”/);
+  expect(await e.note()).toMatch(/^Saved as 004\.png, sticker #4 of “Cats”/);
   const saved = await e.backend((b) => b.lastSave);
   expect(saved.layers).toHaveLength(2);
   expect(saved.layers[1]).toMatchObject({ text: "Hello\nWorld", textColor: "#43a047", fontFamily: "Georgia" });

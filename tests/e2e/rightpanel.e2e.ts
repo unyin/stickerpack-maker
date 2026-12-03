@@ -65,9 +65,19 @@ e2e("[#20] layer actions Add / Delete / Move up / Move down / Merge enable and d
   expect(await st("editor-cell-merge")).toEqual({ off: true, title: "Merge selected — Select two or more layers to merge." });
   expect(await e.page.locator("p.editor-hint").first().innerText()).toBe("");
   expect(await t("editor-cell-add").isEnabled()).toBe(true);
-  // Add: one more layer
-  await pasteLayer(e);
-  await pasteLayer(e);
+  // Add: press it twice; each press asks the picker for an image and adds it as one more layer
+  for (const k of [1, 2]) {
+    const before = (await e.layers()).map((l) => l.id);
+    await e.answerDialog("C:\\fixtures\\small.png");
+    await t("editor-cell-add").click();
+    await e.page.waitForFunction((n) => document.querySelectorAll(".editor-layers-list li").length === n + 1, before.length);
+    await e.settle(150);
+    const now = await e.layers();
+    expect(now.length).toBe(k + 1);
+    // the earlier layers keep their order; the new one sits above them and is the only one selected
+    expect(now.slice(0, -1).map((l) => l.id)).toEqual(before);
+    expect(now.map((l) => l.selected)).toEqual([...before.map(() => false), true]);
+  }
   expect((await e.layers()).length).toBe(3);
   // the newest is selected: top of the stack
   expect(await st("editor-cell-up")).toEqual({ off: true, title: "Move up — The layer is already at the top" });
@@ -105,6 +115,21 @@ e2e("[#20] layer actions Add / Delete / Move up / Move down / Merge enable and d
   await t("editor-cell-delete").click();
   await e.settle(150);
   expect((await e.layers()).length).toBe(1);
+  // Add image as layer… PRESSED for real (the picker's file, not a synthetic
+  // paste): it lands on top at its native size, centred on the 512x512 canvas,
+  // selected, as one undo step named after the action.
+  const trail = await e.actions();
+  await e.answerDialog(FIX.photo);
+  await t("editor-cell-add").click();
+  await e.page.waitForFunction(() => document.querySelectorAll(".editor-layers-list li").length === 2);
+  await e.settle(200);
+  const added = (await e.layers())[1];
+  expect(added.name, "the picked file's own name").toBe("photo.png");
+  expect(added.selected, "the new layer is the selection").toBe(true);
+  expect(await e.actions(), "one undo step, named after the action").toEqual([...trail, "Add image as layer"]);
+  const doc = await e.sessionDoc();
+  expect([doc.layers[1].w, doc.layers[1].h], "native pixel size").toEqual([300, 200]);
+  expect([doc.layers[1].transform.x, doc.layers[1].transform.y], "centred: round((512-300)/2), round((512-200)/2)").toEqual([106, 156]);
 });
 
 e2e("[#21] the Actions tab's current badge follows undo and redo (undo x3, redo)", async (e) => {
@@ -161,7 +186,7 @@ e2e("[#22] with a long Actions list, an app-tab trip away and back leaves the cu
   expect(v.scrollTop).toBe(0);
 });
 
-e2e("[#23] Emoji box: Enter commits and hands focus back, Shift+Enter adds a line, >20 emoji warns without blocking, shortcuts typed in the box act on the box only", async (e) => {
+e2e("[#23] Emoji box: Enter commits and hands focus back, Shift+Enter adds a line, 21 emoji warns with the exact count warning and 20 does not, nothing blocks, shortcuts typed in the box act on the box only", async (e) => {
   await e.openImage(FIX.photo);
   await e.layerTab("Emoji");
   const box = e.page.locator("textarea.editor-emoji-input");
@@ -205,16 +230,22 @@ e2e("[#23] Emoji box: Enter commits and hands focus back, Shift+Enter adds a lin
   expect(await e.undoEnabled()).toBe(true);
   expect(await e.tool("Move").getAttribute("aria-pressed"), "tool letters typed in the box change no tool").toBe("true");
   await e.page.keyboard.press("Escape");
-  // more than 20 emoji: a warning appears, nothing blocks
+  // more than 20 emoji: the exact warn-only count warning (SPEC §3, §7; the
+  // wording is the Pack Manager's own, `emojiWarning`), and nothing blocks
   await box.fill("😀".repeat(21));
   await box.press("Enter");
   await e.settle(250);
-  const say = await e.say();
-  expect(say.length).toBeGreaterThan(0);
-  expect(say).toMatch(/21|20/);
+  expect(await e.say()).toBe("21 emoji: Telegram allows at most 20.");
+  expect(await e.message.getAttribute("class"), "a note, not an error").toContain("is-note");
   expect(await box.isEnabled()).toBe(true);
   expect(await box.inputValue()).toBe("😀".repeat(21));
   expect(await e.btn("Save…").isEnabled()).toBe(true);
+  // exactly 20 is inside the range: the warning clears (the boundary, not just "some warning")
+  await box.fill("😀".repeat(20));
+  await box.press("Enter");
+  await e.settle(250);
+  expect(await e.say(), "20 emoji is in range, so the warning is gone").toBe("");
+  expect(await box.inputValue()).toBe("😀".repeat(20));
 });
 
 e2e("[#23b] a blocked Emoji box is disabled and shows its reason (origin sticker gone / other Library)", async (e) => {
@@ -249,28 +280,101 @@ e2e("[#25] a Thumbnail session hides the Emoji tab and shows Layers; a sticker s
   await e.openThumbnailSession();
   expect(await e.page.locator("#editor-layer-tab-emoji").isVisible(), "Emoji tab hidden").toBe(false);
   expect(await e.activeLayerTab()).toBe("Layers");
+  // A real edit (one more layer from the picker), so Close's unsaved-changes question is REQUIRED below.
+  await dirtyByAddingALayer(e);
   // end it; a sticker session brings Emoji back
-  await e.btn("Close").click();
-  await confirmDiscardIfAsked(e);
-  await e.page.waitForSelector(".editor-empty:not([hidden])");
+  await closeWithDiscard(e);
   await e.openImage(FIX.photo);
   expect(await e.page.locator("#editor-layer-tab-emoji").isVisible(), "Emoji tab back").toBe(true);
+});
+
+e2e("[#25b] the Unsaved changes question: Keep editing, and Esc (the safe choice, SPEC §2), keep the session, its edits and its undo trail; Discard ends it and drops them", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.dragDoc([256, 256], [276, 268]); // one Move layer step: dirty
+  expect(await e.dirty()).toBe(true);
+  const layers = await e.layers();
+  expect(await e.actions()).toEqual(["Opened image", "Move layer"]);
+  const dialog = (title: string) => e.page.locator(`[data-slot=dialog-content] h2:has-text('${title}')`);
+
+  // ---- Keep editing: nothing changes ----
+  await e.btn("Close").click();
+  const dlg = e.page.locator("[data-slot=dialog-content]");
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
+  expect(await dlg.locator("p").first().innerText()).toBe(
+    "The editor has unsaved changes. Do you want to discard these or continue editing?",
+  );
+  expect((await dlg.locator("button").allInnerTexts()).map((t) => t.trim()), "action first, the safe choice last").toEqual([
+    "Discard",
+    "Keep editing",
+  ]);
+  await dlg.locator("button:has-text('Keep editing')").click();
+  await e.settle(250);
+  expect(await dialog("Unsaved changes").count(), "the question closed").toBe(0);
+  expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "the session is still open").toBe(1);
+  expect(await e.layers(), "the layers, selection and all").toEqual(layers);
+  expect(await e.actions(), "the undo trail").toEqual(["Opened image", "Move layer"]);
+  expect(await e.dirty(), "still unsaved").toBe(true);
+  expect(await e.undoEnabled()).toBe(true);
+
+  // ---- Esc: the safe choice, exactly as Keep editing (SPEC §2: "Esc and closing choose the safe option") ----
+  await e.btn("Close").click();
+  await dialog("Unsaved changes").waitFor();
+  await e.page.keyboard.press("Escape");
+  expect(await e.until(() => dialog("Unsaved changes").count(), (n) => n === 0), "Esc closed the question").toBe(0);
+  await e.idle();
+  expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "the session is still open").toBe(1);
+  expect(await e.layers(), "the layers, selection and all").toEqual(layers);
+  expect(await e.actions(), "the undo trail").toEqual(["Opened image", "Move layer"]);
+  expect(await e.dirty(), "still unsaved").toBe(true);
+
+  // ---- Discard: the session ends, and the edits went with it ----
+  await e.btn("Close").click();
+  await dialog("Unsaved changes").waitFor();
+  await dlg.locator("button:has-text('Discard')").click();
+  await e.page.waitForSelector(".editor-empty:not([hidden])");
+  await e.settle(250);
+  expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "no session").toBe(0);
+  expect(await e.layers(), "no layers survive").toEqual([]);
+  expect(await e.dirty()).toBe(false);
+  expect(await e.undoEnabled()).toBe(false);
 });
 
 e2e("[#26] a Thumbnail session on Actions: Close, open another Thumbnail session: still on Actions", async (e) => {
   await e.openPack("Cats");
   await e.openThumbnailSession();
+  await dirtyByAddingALayer(e); // dirty, so Close asks (required)
   await e.layerTab("Actions");
   expect(await e.activeLayerTab()).toBe("Actions");
-  await e.btn("Close").click();
-  await confirmDiscardIfAsked(e);
-  await e.page.waitForSelector(".editor-empty:not([hidden])");
+  await closeWithDiscard(e);
   await e.openPack("Cats");
   await e.openThumbnailSession();
   expect(await e.activeLayerTab()).toBe("Actions");
 });
 
-async function confirmDiscardIfAsked(e: Ed): Promise<void> {
+/** Make the open session dirty with a real edit that needs no canvas geometry: one more layer. */
+async function dirtyByAddingALayer(e: Ed): Promise<void> {
+  const rows = (await e.layers()).length;
+  await e.answerDialog(FIX.small);
+  await e.page.locator("button.editor-cell-add").click();
+  await e.page.waitForFunction((n) => document.querySelectorAll(".editor-layers-list li").length === n + 1, rows);
+  await e.settle(200);
+  expect(await e.dirty(), "the session has unsaved changes").toBe(true);
+}
+
+/**
+ * Close a DIRTY session and take Discard: the Unsaved changes question is
+ * required (no "if it appears" tolerance — a session that lost its warning
+ * would close silently, which is exactly the bug T5 names), and the click's
+ * real outcome is asserted: the Editor is empty again.
+ */
+async function closeWithDiscard(e: Ed): Promise<void> {
+  await e.btn("Close").click();
   const d = e.page.locator("[data-slot=dialog-content]");
-  if (await d.count()) await d.locator("button:has-text('Discard')").click();
+  await d.waitFor();
+  expect(await d.locator("h2").innerText()).toBe("Unsaved changes");
+  expect((await d.locator("button").allInnerTexts()).map((t) => t.trim())).toEqual(["Discard", "Keep editing"]);
+  await d.locator("button:has-text('Discard')").click();
+  await e.page.waitForSelector(".editor-empty:not([hidden])");
+  await e.settle(200);
 }

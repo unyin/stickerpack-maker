@@ -29,10 +29,13 @@ e2e("[ST-01] Appearance: Light and Dark flip the theme and the choice survives a
   expect(await pm.theme()).toBe("light");
 
   // A reload is a real app start: the preference is stored outside the fake's Library.
+  // Dark, not Light: the OS here is light, so a lost override would reload as light.
+  await pm.themeSelect.selectOption("dark");
+  await pm.settle(150);
   await pm.reload();
   await pm.showSettings();
-  expect(await pm.theme()).toBe("light");
-  expect(await pm.themeSelect.inputValue()).toBe("light");
+  expect(await pm.theme()).toBe("dark");
+  expect(await pm.themeSelect.inputValue()).toBe("dark");
 
   // Back to Follow system: the stored override is gone and the OS setting decides again.
   await pm.themeSelect.selectOption("system");
@@ -109,14 +112,48 @@ e2e("[ST-03] Emoji font: a wrong suffix and a file the web engine refuses are bo
   await e.answerDialog("C:\\fixtures\\broken.ttf");
   await pm.emojiSelect.selectOption("custom");
   await pm.settle(700);
-  const [message] = await pm.cardMessages("Emoji font");
-  // Exact shape: file NAME first (no directory), no second sentence, raw engine error in brackets.
-  expect(message.startsWith("broken.ttf looks like a font, but the app's embedded web engine refused to load it. (")).toBe(true);
-  expect(message).not.toContain("fixtures");
-  expect(message).not.toContain("Other apps");
-  expect(message).toMatch(/\([^()]+\)$/);
+  // The engine's own raw refusal of the same 40 zero bytes, asked of this browser directly.
+  const engineError = await brokenFontError(pm);
+  // Exact text: file NAME first (no directory), no second sentence, the engine's raw error in brackets.
+  expect(await pm.cardMessages("Emoji font")).toEqual([
+    `broken.ttf looks like a font, but the app's embedded web engine refused to load it. (${engineError})`,
+  ]);
+  // The earlier style keeps rendering.
   expect(await pm.emojiSelect.inputValue()).toBe("android");
+  expect(await emojiStack(pm)).toContain("SPM Noto Color Emoji");
+  expect(await emojiStack(pm)).not.toContain("SPM Custom Emoji");
   expect((await pm.calls()).includes("set_emoji_style")).toBe(false);
+});
+
+async function brokenFontError(pm: Pm): Promise<string> {
+  const message = await pm.page.evaluate(async () => {
+    try {
+      await new FontFace("SPM probe", new Uint8Array(40)).load();
+      return "loaded";
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  });
+  expect(message).not.toBe("loaded");
+  return message;
+}
+
+e2e("[ST-04b] a re-point the app cannot save reports the config error and keeps the old Library", async (e) => {
+  const pm = new Pm(e);
+  await pm.showSettings();
+  const before = await pm.libraryPath();
+  await pm.run((b) => {
+    b.addLibraryDir("D:\\Restored");
+    b.configWriteFailure = "Access is denied. (os error 5)";
+  }, null);
+  await e.answerDialog("D:\\Restored\\library.db");
+  await pm.page.getByRole("button", { name: "Re-point to another Library…" }).click();
+  await pm.page.getByText(/^cannot write config /).waitFor({ timeout: 5000 });
+  expect(await pm.cardMessage("Library path")).toBe(
+    "cannot write config C:\\Users\\owner\\AppData\\Roaming\\com.stickerpackmaker.desktop\\config.json: Access is denied. (os error 5)",
+  );
+  expect(await pm.libraryPath()).toBe(before);
+  expect(await pm.run((b) => b.libraryPath, null)).toBe(before);
 });
 
 e2e("[ST-04] Library path: re-pointing at a picked library.db switches the Library and lands back on Settings", async (e) => {
@@ -204,9 +241,14 @@ e2e("[ST-07] Library path: Create fresh Library… confirms the folder first and
   expect(await pm.dialogBody()).toContain("E:\\Packs\\New Library");
   expect(await pm.dialogBody()).toContain("The folder must be empty.");
   expect(await pm.dialogButtons()).toEqual(["Create Library", "Cancel"]);
-  // Esc is the safe choice: nothing is created.
+  // Cancel is the safe default: it holds the focus, so Enter would not create anything.
+  expect(await pm.focusedLabel()).toBe("Cancel");
+  const before = await pm.libraryPath();
+  // Esc is the safe choice: nothing is created and the Library stays.
   await pm.esc();
+  expect(await pm.page.locator("[data-slot=dialog-content]").count()).toBe(0);
   expect((await pm.calls()).includes("create_library")).toBe(false);
+  expect(await pm.libraryPath()).toBe(before);
 
   await e.answerDialog("E:\\Packs\\New Library");
   await pm.page.locator('.card button:has-text("Create fresh Library…")').click();
@@ -214,9 +256,32 @@ e2e("[ST-07] Library path: Create fresh Library… confirms the folder first and
   await pm.settle(250);
   await pm.clickDialog("Create Library");
   await pm.settle(900);
+  // The app re-boots on the new Library and lands back on Settings.
+  expect(await e.activeTab()).toBe("Settings");
   expect(await pm.libraryPath()).toBe("E:\\Packs\\New Library");
   expect(await pm.libraryStatus()).toBe("Status: Ready");
   expect((await pm.calls()).filter((c) => c === "create_library")).toHaveLength(1);
+});
+
+e2e("[ST-07b] creating a fresh Library when config cannot be saved reports the error and keeps the old Library", async (e) => {
+  const pm = new Pm(e);
+  const folder = "E:\\Packs\\New Library";
+  await pm.showSettings();
+  const before = await pm.libraryPath();
+  await pm.run((b) => void (b.configWriteFailure = "Access is denied. (os error 5)"), null);
+
+  await e.answerDialog(folder);
+  await pm.card("Library path").getByRole("button", { name: "Create fresh Library…" }).click();
+  await pm.clickDialog("Create Library");
+  await pm.page.getByText(/^cannot write config /).waitFor({ timeout: 5000 });
+  expect(await pm.cardMessage("Library path")).toBe(
+    "cannot write config C:\\Users\\owner\\AppData\\Roaming\\com.stickerpackmaker.desktop\\config.json: Access is denied. (os error 5)",
+  );
+  expect(await pm.libraryPath()).toBe(before);
+  expect(await pm.libraryStatus()).toBe("Status: Ready");
+  expect(await pm.run((b) => b.libraryPath, null)).toBe(before);
+  // commands.rs creates the database before it tries to persist the selection.
+  expect(await pm.run((b, path) => b.libraryDirs.get(path)?.entries, folder)).toEqual(["library.db"]);
 });
 
 e2e("[ST-11] Library path: Create fresh Library… on a folder that already holds files is refused with the core's message", async (e) => {
@@ -239,9 +304,10 @@ e2e("[ST-11] Library path: Create fresh Library… on a folder that already hold
 e2e("[ST-08] Credits: Open licence texts reports the core's failure in the card's message line", async (e) => {
   const pm = new Pm(e);
   await pm.showSettings();
-  // The success path says nothing (the texts open in the system's text app).
+  // The success path asks the core to open the texts (in the system's text app) and says nothing.
   await pm.page.locator('.card button:has-text("Open licence texts")').click();
   await pm.settle(400);
+  expect((await pm.calls()).filter((c) => c === "open_licence_texts")).toHaveLength(1);
   expect(await pm.cardMessage("Credits")).toBe("");
 
   const failure = "cannot find the licence texts at C:\\Program Files\\Stickerpack Maker\\THIRD-PARTY-NOTICES.txt: reinstall the app";
@@ -291,4 +357,139 @@ e2e(
     expect(await pm.page.evaluate(() => (window as any).__e2e.backend.libraryPath)).toBe("E:\\Packs\\Library");
   },
   { query: "?library=unconfigured" },
+);
+
+e2e("[ST-02b] Emoji font: Choose another file… repicks the Custom font; a cancelled or refused repick keeps the current one", async (e) => {
+  const pm = new Pm(e);
+  await pm.run((b) => {
+    b.addFontFile("C:\\fixtures\\emoji.ttf");
+    b.addFontFile("D:\\Fonts\\other.ttf");
+    b.writeJunk("C:\\fixtures\\broken.ttf", 40);
+  }, null);
+  await pm.showSettings();
+  await e.answerDialog("C:\\fixtures\\emoji.ttf");
+  await pm.emojiSelect.selectOption("custom");
+  await pm.settle(600);
+  expect(flat(await pm.emojiUsing())).toBe("Using: C:\\fixtures\\emoji.ttf");
+  const repick = pm.page.locator('.card button:has-text("Choose another file…")');
+
+  // A second file replaces the first: named, stored, drawn.
+  await e.answerDialog("D:\\Fonts\\other.ttf");
+  await repick.click();
+  await pm.settle(600);
+  expect(flat(await pm.emojiUsing())).toBe("Using: D:\\Fonts\\other.ttf");
+  expect(await pm.run((b) => b.customEmojiFontPath, null)).toBe("D:\\Fonts\\other.ttf");
+  expect(await emojiStack(pm)).toContain("SPM Custom Emoji");
+  expect(await pm.cardMessages("Emoji font")).toEqual([]);
+
+  // A cancelled picker keeps it and says nothing.
+  await repick.click();
+  await pm.settle(400);
+  expect(flat(await pm.emojiUsing())).toBe("Using: D:\\Fonts\\other.ttf");
+  expect(await pm.cardMessages("Emoji font")).toEqual([]);
+
+  // A file the engine refuses: the reason shows, and the current font stays stored and drawn.
+  await e.answerDialog("C:\\fixtures\\broken.ttf");
+  await repick.click();
+  await pm.settle(700);
+  expect(await pm.cardMessages("Emoji font")).toEqual([
+    `broken.ttf looks like a font, but the app's embedded web engine refused to load it. (${await brokenFontError(pm)})`,
+  ]);
+  expect(flat(await pm.emojiUsing())).toBe("Using: D:\\Fonts\\other.ttf");
+  expect(await pm.run((b) => b.customEmojiFontPath, null)).toBe("D:\\Fonts\\other.ttf");
+  expect(await pm.emojiSelect.inputValue()).toBe("custom");
+  expect(await emojiStack(pm)).toContain("SPM Custom Emoji");
+});
+
+e2e("[ST-02c] Emoji font: a choice the app cannot save is reported in the core's words and does not render", async (e) => {
+  const pm = new Pm(e);
+  await pm.showSettings();
+  await pm.run((b) => void (b.configWriteFailure = "Access is denied. (os error 5)"), null);
+  await pm.emojiSelect.selectOption("twemoji");
+  await pm.settle(400);
+  expect(await pm.cardMessages("Emoji font")).toEqual([
+    "cannot write config C:\\Users\\owner\\AppData\\Roaming\\com.stickerpackmaker.desktop\\config.json: Access is denied. (os error 5)",
+  ]);
+  // Nothing stuck: the select, the drawing stack and the stored style are all still Android.
+  expect(await pm.emojiSelect.inputValue()).toBe("android");
+  expect(await emojiStack(pm)).toContain("SPM Noto Color Emoji");
+  expect(await emojiStack(pm)).not.toContain("SPM Twemoji");
+  expect(await pm.run((b) => b.emojiStyle, null)).toBe("android");
+
+  // Once the config can be written again, the same choice goes through.
+  await pm.run((b) => void (b.configWriteFailure = null), null);
+  await pm.emojiSelect.selectOption("twemoji");
+  await pm.settle(400);
+  expect(await pm.cardMessages("Emoji font")).toEqual([]);
+  expect(await emojiStack(pm)).toContain("SPM Twemoji");
+});
+
+e2e(
+  "[ST-10b] first run: no default path, a cancelled pick, and a folder the core refuses all keep the screen; another folder then works",
+  async (e) => {
+    const pm = new Pm(e);
+    await pm.run((b) => b.addLibraryDir("E:\\Occupied", ["notes.txt"]), null);
+    const path = pm.page.locator(".first-run code.path");
+    const create = pm.page.locator('.first-run button:has-text("Create Library")');
+    const message = pm.page.locator(".first-run .message");
+    await pm.page.waitForSelector(".first-run");
+    await pm.settle(300);
+    expect(await path.innerText()).toBe("No default available — choose a folder.");
+    expect(await message.innerText()).toBe("cannot resolve Documents folder: unknown path");
+    expect(await create.isDisabled()).toBe(true);
+
+    // A cancelled picker changes nothing.
+    await pm.page.locator('.first-run button:has-text("Choose folder…")').click();
+    await pm.settle(400);
+    expect(await path.innerText()).toBe("No default available — choose a folder.");
+    expect(await create.isDisabled()).toBe(true);
+
+    // A folder that is not empty: the core's refusal, the screen stays, Create can be pressed again.
+    await e.answerDialog("E:\\Occupied");
+    await pm.page.locator('.first-run button:has-text("Choose folder…")').click();
+    await pm.settle(400);
+    expect(await message.innerText()).toBe("");
+    await create.click();
+    await pm.settle(500);
+    expect(await message.innerText()).toBe(
+      "E:\\Occupied is not empty. A fresh Library requires an empty folder; moving or reconstructing an existing Library is not supported in v1.",
+    );
+    expect(await pm.page.locator(".first-run").count()).toBe(1);
+    expect(await create.isEnabled()).toBe(true);
+    expect(await pm.run((b) => b.libraryPath, null)).toBe(null);
+
+    await e.answerDialog("E:\\Fresh");
+    await pm.page.locator('.first-run button:has-text("Choose folder…")').click();
+    await pm.settle(400);
+    await create.click();
+    await pm.page.waitForSelector("button.nav-btn[data-active][data-view=editor]");
+    expect(await pm.run((b) => b.libraryPath, null)).toBe("E:\\Fresh");
+  },
+  { query: "?library=unconfigured&documents=fail" },
+);
+
+e2e(
+  "[ST-10c] first run: a folder picked while the default path is still resolving is never overwritten by it",
+  async (e) => {
+    const pm = new Pm(e);
+    const path = pm.page.locator(".first-run code.path");
+    const create = pm.page.locator('.first-run button:has-text("Create Library")');
+    await pm.page.waitForSelector(".first-run");
+    await pm.settle(300);
+    expect(await path.innerText()).toBe("Resolving default…");
+    expect(await create.isDisabled()).toBe(true);
+
+    await e.answerDialog("E:\\Packs\\Library");
+    await pm.page.locator('.first-run button:has-text("Choose folder…")').click();
+    await pm.settle(400);
+    expect(await path.innerText()).toBe("E:\\Packs\\Library");
+    // The default arrives late: the pick stands.
+    await pm.run((b) => b.release("default_library_path"), null);
+    await pm.settle(400);
+    expect(await path.innerText()).toBe("E:\\Packs\\Library");
+    await create.click();
+    await pm.page.waitForSelector("button.nav-btn[data-active][data-view=editor]");
+    expect(await pm.run((b) => b.libraryPath, null)).toBe("E:\\Packs\\Library");
+  },
+  { query: "?library=unconfigured&documents=hold" },
 );

@@ -96,7 +96,7 @@ export function PackList({ store, onOpen }: { store: PackListStore; onOpen: (pac
         </div>
       </div>
       <p className="muted">Organise stickers into packs. Files are named in pack order, ready to drag into @Stickers.</p>
-      <p className="message" role="alert">
+      <p className="message pm-list-message" role="alert">
         {store.message.text}
       </p>
       <p className="pm-notice" role="status">

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createLibrary, getDefaultLibraryPath, pickFolder } from "../api";
+import { Tip } from "../components/Tip";
 import { errorMessage } from "../ui";
 
 /**
@@ -61,6 +62,7 @@ export function FirstRun({ onReady }: { onReady: () => void }) {
     }
   }
 
+  const createReason = chosenPath ? "Creating the Library…" : "Choose a Library folder first.";
   return (
     <div className="first-run">
       <h1>Welcome to Stickerpack Maker</h1>
@@ -74,13 +76,11 @@ export function FirstRun({ onReady }: { onReady: () => void }) {
           <button className="secondary" onClick={() => void chooseFolder()}>
             Choose folder…
           </button>
-          <button
-            className="primary"
-            disabled={createDisabled}
-            onClick={() => void create()}
-          >
-            Create Library
-          </button>
+          <Tip text={createDisabled ? createReason : undefined}>
+            <button className="primary" disabled={createDisabled} onClick={() => void create()}>
+              Create Library
+            </button>
+          </Tip>
         </div>
         <p className="message" role="alert">
           {message}
