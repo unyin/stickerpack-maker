@@ -710,16 +710,19 @@ e2e("[#7] Esc cascade, innermost first: region, then the effect preview (selecti
   expect(await e.tool("Move").getAttribute("aria-pressed")).toBe("true");
 
   // text: an open edit takes Esc, leaving the selection and the tool alone
+  const toolNow = () => e.page.evaluate(() => (globalThis as any).__spmController.tool as string);
   await e.page.locator(".editor-layers-list li").first().click();
   await e.toolTab("Text");
   await e.page.locator('button[data-tooltip^="Add text"]').click();
   await e.page.waitForSelector("textarea.editor-text-edit");
+  expect(await toolNow(), "the open edit runs on the Move tool").toBe("move");
   await e.page.keyboard.type("hello");
   await e.page.keyboard.press("Escape");
   await e.settle(200);
   expect(await e.page.locator("textarea.editor-text-edit").count()).toBe(0);
   expect((await e.layers()).length, "Esc cancelled the text: no text layer").toBe(1);
   expect((await e.layers())[0].selected, "the layer selection is untouched by the text Esc").toBe(true);
+  expect(await toolNow(), "the text Esc leaves the tool alone").toBe("move");
   await e.page.keyboard.press("Escape");
   expect((await e.layers())[0].selected).toBe(false);
 });
