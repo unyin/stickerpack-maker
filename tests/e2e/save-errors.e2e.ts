@@ -1,4 +1,4 @@
-// Save errors (SPM-107, checklist G8): what the Editor's save dialogs do when
+// Save errors (SPM-107, checklist #37k–#37o, audit G8): what the Editor's save dialogs do when
 // the core refuses — the pack list, the pack read, the write — and the guard
 // that keeps a thumbnail from being written into a pack that is gone. Each
 // failure is the core's own shape: Tauri rejects the command with Rust's
@@ -112,7 +112,7 @@ const packRow = (e: Ed, title: string) =>
     return p ? { id: p.id, thumbnail: p.thumbnail } : null;
   }, title);
 
-e2e("[G8a] the pack list fails: Save stays blocked, the dialog shows the core's message, Cancel still closes it", async (e) => {
+e2e("[#37k] the pack list fails: Save stays blocked, the dialog shows the core's message, Cancel still closes it", async (e) => {
   await e.openImage(FIX.square);
   // Every list_packs on this page fails, so the dialog mounts into a Library it cannot read.
   await fault(e, "list_packs", DB_CLOSED, 99);
@@ -132,7 +132,7 @@ e2e("[G8a] the pack list fails: Save stays blocked, the dialog shows the core's 
   expect(await e.page.locator("p.editor-message button.editor-link").count()).toBe(0);
 });
 
-e2e("[G8b] the pack read fails while the pack is fine: Replace is disabled with the gone line, and a new sticker still saves", async (e) => {
+e2e("[#37l] the pack read fails while the pack is fine: Replace is disabled with the gone line, and a new sticker still saves", async (e) => {
   await e.openPack("Cats");
   await e.editSticker(102);
   // The pack is there; reading it fails (the same lever a failed pack check uses).
@@ -153,7 +153,7 @@ e2e("[G8b] the pack read fails while the pack is fine: Replace is disabled with 
   expect(await e.backend((b) => b.lastSave)).toMatchObject({ target: { kind: "append" } });
 });
 
-e2e("[G8c] the thumbnail's pack read fails: Save is blocked with the pack-gone line, and nothing is written", async (e) => {
+e2e("[#37m] the thumbnail's pack read fails: Save is blocked with the pack-gone line, and nothing is written", async (e) => {
   await e.openPack("Cats");
   await e.openThumbnailSession(FIX.photo);
   // A 100x100 canvas: the size rule is met, so the guard alone would keep this save back.
@@ -173,7 +173,7 @@ e2e("[G8c] the thumbnail's pack read fails: Save is blocked with the pack-gone l
   expect((await packRow(e, "Cats"))!.thumbnail, "the pack still points at no thumbnail").toBeNull();
 });
 
-e2e("[G8d] the thumbnail's pack is deleted after the session opened: Save is blocked, and forcing it writes nothing", async (e) => {
+e2e("[#37n] the thumbnail's pack is deleted after the session opened: Save is blocked, and forcing it writes nothing", async (e) => {
   await e.openPack("Cats");
   await e.openThumbnailSession(FIX.photo);
   await e.btn("Fit in 100").click();
@@ -195,7 +195,7 @@ e2e("[G8d] the thumbnail's pack is deleted after the session opened: Save is blo
   expect(await stored(e, "C:\\Library\\cats\\thumbnail.png")).toBe(false);
 });
 
-e2e("[G8e] the write fails: the reason stays in the dialog with the chosen format and pack, the Editor keeps its session, and a second Save writes it", async (e) => {
+e2e("[#37o] the write fails: the reason stays in the dialog with the chosen format and pack, the Editor keeps its session, and a second Save writes it", async (e) => {
   await e.openImage(FIX.square);
   await e.dragDoc([256, 256], [262, 258]); // a change, so "unsaved" means something
   await e.openSave();
