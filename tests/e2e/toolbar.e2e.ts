@@ -932,3 +932,48 @@ e2e("[#10j] a second model download sent while one copies waits for it, then fin
     "Remove background",
   );
 });
+
+e2e("[SPM-93] effect sliders show their value fill and thumb (no hidden pre-measure state) and the thumb stays clear of the value field at min and max", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.page.locator(".editor-layers-list li").first().click();
+  await e.toolTab("Effects");
+  await e.tool("Glow").click();
+  for (const label of ["Radius", "Softness", "Opacity"]) {
+    const { control, field, root } = await sliderRow(e, "Glow settings", label);
+    const range = control.locator("[data-slot=slider-range]");
+    const thumb = control.locator("[data-slot=slider-thumb]");
+    const min = await control.locator("input[type=range]").getAttribute("min");
+    const max = await control.locator("input[type=range]").getAttribute("max");
+    for (const value of [min!, max!]) {
+      await field.click();
+      await field.fill(value);
+      await field.press("Enter");
+      const geo = await control.evaluate((el) => {
+        const r = (s: string) => el.querySelector(s)!.getBoundingClientRect();
+        const vis = (s: string) => getComputedStyle(el.querySelector(s)!).visibility;
+        const t = r("[data-slot=slider-thumb]"), f = r("[data-slot=slider-range]"), tr = r("[data-slot=slider-track]");
+        const root = el.getBoundingClientRect();
+        return { rootL: root.left, rootR: root.right, thumbVis: vis("[data-slot=slider-thumb]"), fillVis: vis("[data-slot=slider-range]"), thumbL: t.left, thumbR: t.right, thumbC: t.left + t.width / 2, fillR: f.right, trackL: tr.left, trackR: tr.right };
+      });
+      const fieldBox = (await field.boundingBox())!;
+      expect(geo.thumbVis).toBe("visible");
+      expect(geo.fillVis).toBe("visible");
+      // the fill ends under the thumb's centre
+      expect(Math.abs(geo.fillR - geo.thumbC)).toBeLessThanOrEqual(1);
+      // the thumb stays inside the slider's own box, so it never reaches the value field
+      expect(geo.thumbL).toBeGreaterThanOrEqual(geo.rootL - 0.5);
+      expect(geo.thumbR).toBeLessThanOrEqual(geo.rootR + 0.5);
+      expect(geo.thumbR).toBeLessThan(fieldBox.x);
+      void root;
+    }
+  }
+  // switching tabs away and back keeps them shown
+  await e.toolTab("Select");
+  await e.toolTab("Effects");
+  await e.tool("Glow").click();
+  for (const label of ["Radius", "Softness", "Opacity"]) {
+    const { control } = await sliderRow(e, "Glow settings", label);
+    for (const part of ["[data-slot=slider-thumb]", "[data-slot=slider-range]"])
+      expect(await control.locator(part).evaluate((el) => getComputedStyle(el).visibility)).toBe("visible");
+  }
+});
