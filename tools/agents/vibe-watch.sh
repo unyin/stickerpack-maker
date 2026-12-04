@@ -76,9 +76,15 @@ EOF
 tick=0
 log_lines=0
 [ -f "$vibe_log" ] && log_lines=$(wc -l < "$vibe_log" | tr -d ' ')
+# The markers live in a private folder of this run, removed when the watch ends.
+mdir=$(mktemp -d "${TMPDIR:-/tmp}/vibe-watch.XXXXXX") || exit 2
+trap 'rm -rf "$mdir"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+now0=$(date +%s)
 for i in $(seq 1 $#); do
-  eval "marker_$i=\${TMPDIR:-/tmp}/vibe-watch-$i.marker"
-  eval "failures_$i=0 last_$i=0"
+  eval "marker_$i=\$mdir/$i.marker"
+  eval "failures_$i=0 last_$i=$now0"
   eval "seen_exit_$i= seen_stall_$i="
 done
 

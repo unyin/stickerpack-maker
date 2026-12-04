@@ -10,7 +10,7 @@
 #   <tag>         a label for this run: the session title and the file names
 #   model         e.g. mistral/deepseek-v4-1-flash-1017#high; or set OPENCODE_MODEL
 # Env (all optional but the model):
-#   OPENCODE_MODEL     the model, when it is not given as the 4th argument
+#   OPENCODE_MODEL     the model, when it is not given as the 4th argument (which wins)
 #   OPENCODE_BIN       the OpenCode executable (default: opencode)
 #   AGENT_RUNS_DIR     where runs write (default: $TMPDIR/spm-agent-runs, else /tmp/spm-agent-runs)
 #   TIMEOUT            seconds before the run is stopped, however busy it looks (default: 14400)
@@ -44,7 +44,8 @@
 # so the time limit is this script's own loop.
 
 usage() {
-  sed -n '2,44p' "$0" | sed 's/^# \{0,1\}//' >&2
+  # The leading comment block, up to the first line that is not a comment.
+  awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" >&2
   exit 2
 }
 
@@ -52,7 +53,7 @@ usage() {
 wt=$1
 brief=$2
 tag=$3
-model=${OPENCODE_MODEL:-${4:-}}
+model=${4:-${OPENCODE_MODEL:-}}
 [ -n "$model" ] || { echo "run-opencode-task: no model: give provider/model[#variant] as the 4th argument or set OPENCODE_MODEL" >&2; usage; }
 [ -d "$wt" ] || { echo "run-opencode-task: no such worktree: $wt" >&2; exit 2; }
 wt=$(cd "$wt" && pwd) || exit 2
@@ -139,10 +140,11 @@ kill_tree() {
 # Runs from the traps below.
 # shellcheck disable=SC2329
 on_signal() {
+  # $1 = exit status
   say "interrupted; stopping the run"
   kill_tree "$pid"
   rm -f "$pidfile"
-  exit 130
+  exit "$1"
 }
 
 stop_run() {
@@ -164,8 +166,8 @@ rm -f "$rcfile" "$cpu_state" "$marker"
 ( "$OPENCODE_BIN" run -m "$model" --auto --archived --title "$tag" "$msg" > "$log" 2>&1; echo $? > "$rcfile" ) &
 pid=$!
 echo "$pid" > "$pidfile"
-trap on_signal INT
-trap on_signal TERM
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 
 say "started in $wt: model $model, time limit ${TIMEOUT}s, hung after ${HANG_AFTER}s without CPU use or file changes"
 say "log: $log"

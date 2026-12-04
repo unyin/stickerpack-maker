@@ -92,6 +92,9 @@ check "vibe: pid file removed at the end" "" "$(ls "$T/runs/wt/vibe.pid" 2>/dev/
 out=$(VIBE_BIN="$T/bin/fake-vibe" FAKE_VIBE_FAILS=9 RETRY_WAIT=1 MAX_ATTEMPTS=2 "$A/run-vibe-task.sh" "$T/wt" "$T/brief.md" v2 2>&1); rc=$?
 check "vibe: gives up after MAX_ATTEMPTS" 1 "$rc"
 check "vibe: says so" "1" "$(echo "$out" | grep -c 'gave up after 2 attempts')"
+mkdir -p "$T/with space" "$T/other"
+out=$(VIBE_BIN="$T/bin/fake-vibe" EXTRA_DIRS="$T/with space:$T/other" "$A/run-vibe-task.sh" "$T/wt" "$T/brief.md" v4 2>&1); rc=$?
+check "vibe: EXTRA_DIRS is split on colons, spaces kept" "1 1" "$(grep -c -x "$T/with space" "$T/runs/wt/vibe-out-v4/args.txt") $(grep -c -x "$T/other" "$T/runs/wt/vibe-out-v4/args.txt")"
 out=$(VIBE_BIN="$T/bin/fake-vibe" EXTRA_DIRS="/nonexistent-dir" "$A/run-vibe-task.sh" "$T/wt" "$T/brief.md" v3 2>&1); rc=$?
 check "vibe: a missing extra directory is warned about, not added" "1" "$(echo "$out" | grep -c 'left out: /nonexistent-dir')"
 check "vibe: and is not passed to vibe" "0" "$(grep -c 'nonexistent-dir' "$T/runs/wt/vibe-out-v3/args.txt")"
@@ -100,7 +103,6 @@ echo "=== vibe-watch.sh (against a stub run of 20 s, with a fake Vibe session fo
 printf '{"environment": {"working_directory": "%s"}}\n' "$T/wt" > "$T/vhome/logs/session/unified/aaaa-aaaa/meta.json"
 printf '%s\n' '{"type":"turn/start"}' '{"type":"completion_failed"}' > "$T/vhome/logs/session/unified/aaaa-aaaa/journal/0000000000000001.jsonl"
 echo "old line" > "$T/vhome/logs/vibe-rs.log"
-rm -f "${TMPDIR:-/tmp}/vibe-watch-1.marker"
 ( VIBE_BIN="$T/bin/fake-vibe" FAKE_VIBE_SLEEP=20 RETRY_WAIT=1 "$A/run-vibe-task.sh" "$T/wt" "$T/brief.md" w1 > "$T/watched.log" 2>&1 ) &
 runner=$!
 sleep 1
@@ -127,5 +129,34 @@ out=$("$A/e2e-worktree.sh" "$R" 5407 tests/e2e/nope.e2e.ts 2>&1); rc=$?
 check "e2e: a missing e2e file" 2 "$rc"
 check "e2e: and it says which" 1 "$(echo "$out" | grep -c 'no such e2e file.*./tests/e2e/nope.e2e.ts')"
 
+out=$("$A/e2e-worktree.sh" "$R" 5407 /etc/hostname 2>&1); rc=$?
+check "e2e: an absolute path outside the worktree is refused" 2 "$rc"
+check "e2e: and it says so" 1 "$(echo "$out" | grep -c 'outside the worktree')"
+out=$("$A/e2e-worktree.sh" "$R" 5407 "$R/tests/e2e/nope.e2e.ts" 2>&1); rc=$?
+check "e2e: an absolute path inside the worktree gets the ./ form" 1 "$(echo "$out" | grep -c 'no such e2e file.*: ./tests/e2e/nope.e2e.ts')"
+mkdir -p "$T/lockwt/tests/e2e/harness" "$T/lockwt/node_modules/.vite-e2e/e2e-run.lock.d"
+: > "$T/lockwt/tests/e2e/harness/preload.ts"
+sleep 30 & holder=$!
+echo $holder > "$T/lockwt/node_modules/.vite-e2e/e2e-run.lock.d/pid"
+out=$("$A/e2e-worktree.sh" "$T/lockwt" 2>&1); rc=$?
+kill $holder 2>/dev/null; wait $holder 2>/dev/null
+check "e2e: a lock held by a live pid refuses a second run" 2 "$rc"
+check "e2e: and names the pid" 1 "$(echo "$out" | grep -c "already in progress")"
+rm -f "$T/lockwt/node_modules/.vite-e2e/e2e-run.lock.d/pid"
+out=$("$A/e2e-worktree.sh" "$T/lockwt" 2>&1); rc=$?
+check "e2e: a fresh pid-less lock counts as held" 2 "$rc"
+check "e2e: and says so" 1 "$(echo "$out" | grep -c "already in progress")"
+
+echo "=== pr-checks.sh"
+cat > "$T/bin/gh" <<'GHEOF'
+#!/bin/bash
+echo "HTTP 401: bad credentials" >&2
+exit 1
+GHEOF
+chmod +x "$T/bin/gh"
+out=$(PATH="$T/bin:$PATH" POLL=0 MAX_GH_ERRORS=3 "$A/pr-checks.sh" 1 2>&1); rc=$?
+check "pr-checks: a permanent gh error stops the watch" 4 "$rc"
+check "pr-checks: and prints gh's message" 1 "$(echo "$out" | grep -c 'gh failed 3 times.*bad credentials')"
+
 echo "=== result: $pass ok, $fail failed"
-rm -rf "$T" "${TMPDIR:-/tmp}/vibe-watch-1.marker"; exit $fail
+rm -rf "$T"; exit $fail

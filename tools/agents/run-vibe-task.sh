@@ -12,7 +12,11 @@
 #   AGENT_RUNS_DIR    where runs write (default: $TMPDIR/spm-agent-runs, else /tmp/spm-agent-runs)
 #   MAIN_CHECKOUT     the main checkout, added with --add-dir (for the tracker, Trekker,
 #                     which must run from the main checkout, never from a worktree)
-#   EXTRA_DIRS        more directories added with --add-dir, separated by spaces
+#   EXTRA_DIRS        more directories added with --add-dir, separated by colons (':'),
+#                     so that paths with spaces work
+#   VIBE_CONTINUE_PROMPT  the prompt of a retry session after an infrastructure failure
+#                     (default: continue the brief, checking git status and git diff first,
+#                     and follow the brief's own instructions about commits)
 #   AGENT_BASE_REF    the branch the "commits since" count starts from (default: origin/main)
 #   VIBE_BIN          the Vibe executable (default: vibe)
 #   VIBE_MODEL        default: zai-glm-5-3
@@ -39,7 +43,8 @@
 # read from export.json with sed.
 
 usage() {
-  sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//' >&2
+  # The leading comment block, up to the first line that is not a comment.
+  awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" >&2
   exit 2
 }
 
@@ -71,23 +76,29 @@ mkdir -p "$out" || { echo "run-vibe-task: cannot create $out" >&2; exit 2; }
 
 # Every directory the agent may need beside its worktree: where the brief lives (the
 # report is written next to it), where this run writes, then the configured ones.
-dirs="$(dirname "$brief") $out_root"
-for d in ${MAIN_CHECKOUT:-} ${EXTRA_DIRS:-}; do
-  if [ -d "$d" ]; then
-    dirs="$dirs $d"
+dirs=("$(dirname "$brief")" "$out_root")
+add_dir() {
+  if [ -d "$1" ]; then
+    dirs+=("$1")
   else
-    echo "run-vibe-task: warning: directory to add does not exist, left out: $d" >&2
+    echo "run-vibe-task: warning: directory to add does not exist, left out: $1" >&2
   fi
-done
+}
+[ -n "${MAIN_CHECKOUT:-}" ] && add_dir "$MAIN_CHECKOUT"
+while IFS= read -r d; do
+  [ -n "$d" ] && add_dir "$d"
+done <<DIRS_END
+$(printf '%s\n' "${EXTRA_DIRS:-}" | tr ':' '\n')
+DIRS_END
 
 msg="Read the brief file $brief and every file it tells you to read first, and follow it exactly."
-continue_msg="You continue a task an earlier agent started; a Mistral API error cut it off. Read the brief file $brief and every file it tells you to read, then check git status and git diff in $wt to see what is already done (the fixes are meant to stay uncommitted). Make sure no mutation is left in place, then carry on with the remaining items, the verification and the report."
+continue_msg=${VIBE_CONTINUE_PROMPT:-"You continue a task an earlier agent started; a Mistral API error cut it off. Read the brief file $brief and every file it tells you to read, then check git status and git diff in $wt to see what is already done, and carry on with the remaining items, the verification and the report. Follow the brief's own instructions about commits."}
 
 cd "$wt" || exit 2
 i=1
 while :; do
   opts=(-p "$msg" --model "$VIBE_MODEL" --thinking "$VIBE_THINKING" --auto-approve --trust --workdir "$wt")
-  for d in $dirs; do
+  for d in "${dirs[@]}"; do
     opts+=(--add-dir "$d")
   done
   opts+=(--time-limit "$VIBE_TIME_LIMIT" --max-price "$VIBE_MAX_PRICE" --output text --output-dir "$out")

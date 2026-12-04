@@ -172,7 +172,7 @@ must pass.
       bunx playwright-core install chromium-headless-shell
       tools/agents/e2e-worktree.sh .        # the whole suite, a summary, and the path of the full log
       ```
-      `e2e-worktree.sh` finds the downloaded headless shell under `~/.cache/ms-playwright`
+      `e2e-worktree.sh` finds the downloaded headless shell under `${PLAYWRIGHT_BROWSERS_PATH:-~/Library/Caches/ms-playwright}`
       by itself. To choose another browser, set `E2E_CHROMIUM`; `tests/e2e/README.md` lists
       the other variables.
 - [ ] `git status --short` is empty again after the tests.
