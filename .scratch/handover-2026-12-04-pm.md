@@ -29,7 +29,10 @@ The machine goes away this evening (cutoff ~15:00). The next session runs on the
   - Tolerance % wraps;
   - Draft/Live pill text off-centre, and the picker count column;
   - no emoji in the delete confirmations. This reverses CMT-8.
-- **STATE AT HANDOVER: see the end of this note.**
+- **SPM-112 fixed:** c749766 (units stay on the field's line), 9b14e0e (centred equal-width pills, picker count column, no emoji in delete confirm), f593622 (#44 panel-spill test adjusted for the shorter panel).
+- **Verified 14:34:** bun 711/0, build OK, full e2e 232/1/0, sheet 72/72. Branch pushed (head f593622); CI running on #79.
+- **NOT reviewed:** the SPM-112 commits had no review-cycle round (cutoff).
+- **STATE AT HANDOVER:** PR #79 open and unmerged, waiting on the owner's look at the sheet. On the Mac, run one delta review-cycle over 093da46..f593622 (plus the slider test tidies above), then merge and close SPM-93, SPM-112 and EPIC-5.
 - Owner follow-up questions (not in #79):
   - Save dialog radios and the PNG/WEBP toggle → a shadcn RadioGroup?
   - Dialog footer buttons: styled disabled tooltip (needs a reactive disabled/reason API).
