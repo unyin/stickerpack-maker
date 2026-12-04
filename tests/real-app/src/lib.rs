@@ -49,12 +49,10 @@ pub const DRIVER_VAR: &str = "SPM_E2E_TAURI_DRIVER";
 /// log) and the failure screenshots go. Default: the OS temp dir.
 pub const LOGS_VAR: &str = "SPM_E2E_LOGS";
 
-const DRIVER_URL: &str = "http://127.0.0.1:4444";
-
 /// Every poll's interval (see `poll_until`, the suite's one wait loop).
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
-/// One app at a time: one WebDriver port, one per-user app config. Held
+/// One app at a time: one driver at a time, one per-user app config. Held
 /// across awaits; `#[tokio::test]`'s current-thread runtime allows that.
 static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -64,6 +62,23 @@ pub fn serial() -> MutexGuard<'static, ()> {
 
 /// The suite's error type: strings, so failures read clearly.
 pub type R = Result<(), String>;
+
+/// Two distinct free localhost ports, chosen by binding both at once. The
+/// ports are released before tauri-driver binds them; on a lost race the
+/// driver exits and `App::connect` reports it.
+fn free_ports() -> Result<(u16, u16), String> {
+    let bind = || {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .map_err(|e| format!("cannot find a free port: {e}"))
+    };
+    let (first, second) = (bind()?, bind()?);
+    let port = |l: &std::net::TcpListener| {
+        l.local_addr()
+            .map(|addr| addr.port())
+            .map_err(|e| format!("cannot read the free port: {e}"))
+    };
+    Ok((port(&first)?, port(&second)?))
+}
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     format!("{e}")
@@ -235,11 +250,28 @@ impl App {
             clean_app_config();
         }
         let driver_bin = std::env::var(DRIVER_VAR).unwrap_or_else(|_| "tauri-driver".to_string());
-        let driver_log = std::fs::File::create(env.dir.join("tauri-driver.log"))
-            .map_err(|e| format!("cannot create the driver log: {e}"))?;
+        // Own ports per launch, not tauri-driver's fixed 4444/4445: a killed
+        // driver tree's native port can linger, and the relaunch's
+        // msedgedriver then fails to bind it.
+        let (port, native_port) = free_ports()?;
+        let url = format!("http://127.0.0.1:{port}");
+        // Append: a relaunch with the same `env.dir` keeps the first
+        // launch's log, the one that diagnoses relaunch failures.
+        let mut driver_log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(env.dir.join("tauri-driver.log"))
+            .map_err(|e| format!("cannot open the driver log: {e}"))?;
+        writeln!(
+            driver_log,
+            "=== launch: tauri-driver --port {port} --native-port {native_port} ==="
+        )
+        .map_err(|e| format!("cannot write the driver log: {e}"))?;
         let mut driver = Command::new(&driver_bin)
             .arg("--port")
-            .arg("4444")
+            .arg(port.to_string())
+            .arg("--native-port")
+            .arg(native_port.to_string())
             .env(DIALOG_ANSWERS_VAR, &env.answers)
             .env(CRASH_FILE_VAR, &env.crash)
             .stdin(Stdio::null())
@@ -248,11 +280,13 @@ impl App {
             .spawn()
             .map_err(|e| format!("cannot spawn {driver_bin}: {e} (is tauri-driver installed?)"))?;
 
-        let client = match Self::connect(&mut driver).await {
+        let client = match Self::connect(&mut driver, &url).await {
             Ok(client) => client,
             Err(e) => {
                 kill_tree(&mut driver);
-                return Err(format!("cannot open a WebDriver session: {e}"));
+                return Err(format!(
+                    "cannot open a WebDriver session (driver port {port}, native port {native_port}): {e}"
+                ));
             }
         };
         // The window takes a moment to load the bundled assets and boot.
@@ -297,7 +331,7 @@ impl App {
     /// Retry the session until the driver is up or `driver` exits. The
     /// exit check runs in the closure's sync part (the polled future
     /// cannot borrow the closure's captures, `driver` least of all).
-    async fn connect(driver: &mut Child) -> Result<Client, String> {
+    async fn connect(driver: &mut Child, url: &str) -> Result<Client, String> {
         let app = app_binary();
         let mut capabilities = serde_json::Map::new();
         capabilities.insert(
@@ -317,7 +351,7 @@ impl App {
                 }
                 match ClientBuilder::native()
                     .capabilities(capabilities)
-                    .connect(DRIVER_URL)
+                    .connect(url)
                     .await
                 {
                     Ok(client) => Some(Ok(client)),
