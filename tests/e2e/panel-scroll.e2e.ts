@@ -72,10 +72,12 @@ e2e(
     // The last control of the category: the clipboard's Paste button.
     const paste = e.btn("Paste (Ctrl+V)");
     const before = await boxOf(e, paste);
-    expect(before.bottom, "Paste hangs past the body's visible bottom").toBeGreaterThan(body.bottom);
+    // SPM-112: the Tolerance row no longer wraps, so the category spills by only a few px (the body's
+    // bottom padding): Paste's box may end just inside the body's edge, but the body must still scroll.
+    expect(before.bottom, "Paste ends at or past the body's visible bottom, less its padding").toBeGreaterThan(body.bottom - 8);
     expect(before.top, "…but it starts inside, so the clip is a partial one").toBeLessThan(body.bottom);
 
-    await paste.scrollIntoViewIfNeeded();
+    await e.page.locator(".editor-tools .editor-tools-body").evaluate((el) => void ((el as HTMLElement).scrollTop = el.scrollHeight));
     await e.settle(150);
     const scrolled = await bodyOf(e, ".editor-tools");
     expect(scrolled.scrollTop, "the body scrolled").toBeGreaterThan(0);
