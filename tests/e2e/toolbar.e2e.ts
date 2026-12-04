@@ -256,7 +256,10 @@ e2e("[#12] the side-length field: Resize follows the typed value and the typed t
 /** Read a slider row of the visible settings block: slider value and its text field. */
 async function sliderRow(e: Ed, group: string, label: string) {
   const root = e.page.locator(`[role=group][aria-label="${group}"]`);
-  return { range: root.locator(`input[type=range][aria-label="${label}"]`), field: root.locator(`input[aria-label="${label} value"]`), root };
+  const range = root.locator(`input[type=range][aria-label="${label}"]`);
+  // The visible shadcn Slider that owns the (visually hidden) range input: what the mouse hovers and drags.
+  const control = root.locator(`[data-slot="slider"]:has(input[type=range][aria-label="${label}"])`);
+  return { range, control, field: root.locator(`input[aria-label="${label} value"]`), root };
 }
 
 e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on Enter/blur, Esc reverts and blurs; Brush and Tolerance commit on Enter/blur", async (e) => {
@@ -264,7 +267,7 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   await e.page.locator(".editor-layers-list li").first().click();
   await e.toolTab("Effects");
   await e.tool("Outline").click();
-  const { range, field } = await sliderRow(e, "Outline settings", "Width");
+  const { range, control, field } = await sliderRow(e, "Outline settings", "Width");
   expect(await range.inputValue()).toBe("8");
   expect(await field.inputValue()).toBe("8");
   const lastWidth = async () => ((await e.metas("editor_apply_effect")).at(-1) as any)?.effect?.width;
@@ -299,10 +302,10 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   expect(await field.inputValue()).toBe("100");
   expect(await e.page.evaluate(() => (document.activeElement as HTMLElement)?.getAttribute("aria-label"))).not.toBe("Width value");
   // wheel over the row steps by one
-  await range.hover();
+  await control.hover();
   await e.page.mouse.wheel(0, -100);
   await e.settle(150);
-  await range.hover();
+  await control.hover();
   await e.page.mouse.wheel(0, 100);
   await e.settle(150);
   await e.page.mouse.wheel(0, 100);
@@ -311,7 +314,7 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   expect(await field.inputValue()).toBe("98");
   expect(await lastWidth(), "the preview follows the wheel").toBe(98);
   // drag the slider thumb to its middle
-  const box = (await range.boundingBox())!;
+  const box = (await control.boundingBox())!;
   await e.page.mouse.move(box.x + box.width * 0.99, box.y + box.height / 2);
   await e.page.mouse.down();
   await e.page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 5 });

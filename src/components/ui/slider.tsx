@@ -1,0 +1,46 @@
+import { Slider as SliderPrimitive } from "@base-ui/react/slider"
+import { cn } from "@/lib/utils"
+
+/**
+ * shadcn (Nova) Slider over Base UI, one thumb. `aria-label` names the thumb's
+ * range input (the element the e2e tests and the keyboard reach), and
+ * `thumbRef` hands that input to a caller that wants to blur it.
+ */
+function Slider({
+  className,
+  "aria-label": ariaLabel,
+  thumbRef,
+  ...props
+}: Omit<SliderPrimitive.Root.Props<number>, "aria-label"> & {
+  "aria-label"?: string
+  thumbRef?: React.Ref<HTMLInputElement>
+}) {
+  return (
+    <SliderPrimitive.Root
+      data-slot="slider"
+      className={cn("group/slider relative flex h-5 min-w-0 touch-none items-center select-none data-disabled:opacity-50", className)}
+      thumbAlignment="edge"
+      {...props}
+    >
+      <SliderPrimitive.Control className="flex h-full w-full items-center">
+        <SliderPrimitive.Track
+          data-slot="slider-track"
+          className="relative h-1.5 w-full grow rounded-full bg-muted"
+        >
+          <SliderPrimitive.Indicator
+            data-slot="slider-range"
+            className="rounded-full bg-primary"
+          />
+          <SliderPrimitive.Thumb
+            data-slot="slider-thumb"
+            inputRef={thumbRef}
+            getAriaLabel={ariaLabel ? () => ariaLabel : undefined}
+            className="block size-4 rounded-full border border-accent-ink bg-card shadow-sm transition-[box-shadow] outline-none has-focus-visible:ring-3 has-focus-visible:ring-ring data-disabled:cursor-not-allowed"
+          />
+        </SliderPrimitive.Track>
+      </SliderPrimitive.Control>
+    </SliderPrimitive.Root>
+  )
+}
+
+export { Slider }
