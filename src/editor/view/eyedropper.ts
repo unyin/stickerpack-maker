@@ -33,6 +33,18 @@ export function eyedropperButton(pick: () => void, enroll: { disabled: boolean }
     { class: `${buttonVariants({ variant: "outline", size: "icon-sm" })} editor-eyedropper`, "data-slot": "button", type: "button", title: EYEDROPPER_TITLE, "aria-label": PICK_FROM_CANVAS },
     icon("eyedropper"),
   ) as HTMLButtonElement;
+  // The component's variants gate hover on `not-data-disabled:`, which the React
+  // Button gets from Base UI; this island mirrors the native flag into
+  // data-disabled itself, so a disabled eyedropper shows no hover fill.
+  const native = Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype, "disabled")!;
+  Object.defineProperty(button, "disabled", {
+    configurable: true,
+    get: () => native.get!.call(button) as boolean,
+    set: (value: boolean) => {
+      native.set!.call(button, value);
+      button.toggleAttribute("data-disabled", value);
+    },
+  });
   enroll.push(button);
   button.addEventListener("click", () => {
     pick();

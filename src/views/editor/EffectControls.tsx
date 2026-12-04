@@ -104,7 +104,9 @@ function SliderRow({
   const row = useRef<HTMLLabelElement>(null);
   const slider = useRef<HTMLInputElement>(null);
   const disabledRef = useRef(disabled);
-  disabledRef.current = disabled;
+  useLayoutEffect(() => {
+    disabledRef.current = disabled;
+  }, [disabled]);
   const field = useRef<HTMLInputElement>(null);
   // The setting's value as this row last read or wrote it: a wheel burst and
   // the blur an Enter already committed step from it, never from a stale render.

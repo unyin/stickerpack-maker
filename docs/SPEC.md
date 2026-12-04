@@ -40,34 +40,38 @@ dragged straight out of the app or from the explorer.
     Pack Manager's `pack-list`, `pack-view`, `panels`, `upload-list` and `emoji-field`, and
     SPM-56 the Editor's `views/editor/Toolbar`, `ToolsPanel`, `EffectControls`,
     `TextControls`, `RightPanel`, `LayersPanel`, `EmojiPanel` and `StatusStrip`),
-    hand-maintained file by file because directory entries would scan surfaces
-    that are not migrated yet. The shell, Settings, the Pack Manager and the Editor's
-    controls are on shadcn components now (Button, Badge, Input, Textarea, NativeSelect,
-    Checkbox); their own layout stays in the app stylesheets, and the tabs stay custom
-    Buttons (no Tabs component is installed). SPM-93 (T5, owner rule 2026-12-02: the new
-    styling wherever possible) moved the remaining surfaces onto the components: the first-run
-    screen (Buttons, as Settings), the Editor's effect sliders (the shadcn `Slider`,
-    `src/components/ui/slider.tsx`, whose thumb input is the named range input; the value field
-    stays the shared Input and the wheel, drag and revert rules stay SPEC §6's own), the
-    Editor's empty-state **Open image** and the saved-note link (a `link`-variant Button), the
-    colour swatches (`ColorSwatch`, the shared Input's frame around the OS colour picker, which
-    stays the picking UI), the Pack Manager's dialog bodies (the New-pack inputs and buttons and
-    the Move checkbox), the in-message link buttons (`pm-link`, a `link`-variant Button), the
+    hand-maintained file by file because directory entries would scan surfaces that are not
+    migrated yet. The shell, Settings, the Pack Manager and the Editor's controls are on
+    shadcn components now (Button, Badge, Input, Textarea, NativeSelect, Checkbox); their
+    own layout stays in the app stylesheets, and the tabs stay custom Buttons (no Tabs
+    component is installed). SPM-93 (T5, owner rule 2026-12-02: the new styling wherever
+    possible) moved the remaining surfaces onto the components: the first-run screen
+    (Buttons, as Settings), the Editor's effect sliders (the shadcn `Slider`,
+    `src/components/ui/slider.tsx`, whose thumb input is the named range input; the value
+    field stays the shared Input and the wheel, drag and revert rules stay SPEC §6's own),
+    the Editor's empty-state **Open image** and the saved-note link (a `link`-variant
+    Button), the colour swatches (`ColorSwatch`, the shared Input's frame around the OS
+    colour picker, which stays the picking UI), the Pack Manager's dialog bodies (the
+    New-pack inputs and buttons and the Send dialog's Delete originals checkbox), the
+    in-message link buttons (`pm-link`, a `link`-variant Button at the `inline` size), the
     notice's X (`pm-banner-close`, a ghost Button at the notice's fixed size) and the
-    eyedropper (the outline icon Button's class list, applied by hand because eyedropper.ts is
-    an imperative island). What stays app-styled, each for a reason: (a) the pack-row opener
-    (`pm-pack-open`), a composite layout element whose exact box is an invariant of the pack
-    row; (b) the Editor's canvas (Konva, ADR-0005) and its in-canvas text editor (a native
-    textarea laid over the canvas, `text-edit.ts`, sized and positioned by the layer); (c) the
-    Save dialog's PNG/WEBP halves and its Replace / Save-as-new radios, native radios (no shadcn
-    RadioGroup is installed; the halves are one segmented rectangle, §6 Save) — a follow-up if
-    the owner wants them converted; (d) the shared dialog's footer buttons, which are shadcn
-    Buttons but whose disabled state and reason are set imperatively by the dialog code, so
-    they keep the native `title` while disabled (the one place the styled disabled tooltip does
-    not reach); and (e) the `.pm-missing-art` placeholders in the dialog bodies, whose colour
-    rule keeps its `:not(.tone-surface)` seam. A small
-    Preflight reset in `@layer base` is scoped to `[data-slot]` elements (shadcn's components)
-    and their descendants. The CLI must not rewrite this file.
+    eyedropper (the outline icon Button's class list, applied by hand because eyedropper.ts
+    is an imperative island). What stays app-styled, each for a reason: (a) the pack-row
+    opener (`pm-pack-open`), a composite layout element whose exact box is an invariant of
+    the pack row; (b) the Editor's canvas (Konva, ADR-0005) and its in-canvas text editor (a
+    native textarea laid over the canvas, `text-edit.ts`, sized and positioned by the
+    layer); (c) the Save dialog's PNG/WEBP halves and its Replace / Save-as-new radios,
+    native radios (no shadcn RadioGroup is installed; the halves are one segmented
+    rectangle, §6 Save) — a follow-up if the owner wants them converted; (d) the shared
+    dialog's footer buttons, which are shadcn Buttons but whose disabled state and reason
+    are set imperatively by the dialog code, so they keep the native `title` while disabled;
+    (e) the `.pm-missing-art` placeholders in the dialog bodies, whose colour rule keeps its
+    `:not(.tone-surface)` seam; and (f) the eyedropper's tooltip, an exception: the island
+    builds its DOM by hand outside React, so it cannot render through `Tip` and keeps the
+    native `title` (also while disabled, with the blocker reason); routing it through `Tip`
+    is a follow-up. A small Preflight reset in `@layer base` is scoped to `[data-slot]`
+    elements (shadcn's components) and their descendants. The CLI must not rewrite this
+    file.
   - **Dark**: `@custom-variant dark` keys on `data-theme="dark"` (what `src/theme.ts` sets),
     not on a `.dark` class or the OS setting.
   - **Nova style**: 36px default controls, radius 0.625rem (owner pick, 2026-12-02,
@@ -86,15 +90,17 @@ dragged straight out of the app or from the explorer.
     measured spacing, which keeps its ten buttons on one line at the 1100px floor — the
     panels' list buttons and the status strip `sm` (32px), the right panel's action cells and
     both panels' tab leaves `xs` (28px), and the effect sliders' value fields 24px so a row stays
-    the height of its slider. The tab leaves and
-    the colour swatches are the shared Input's frame at 36x32px with the OS picker inside (`height: auto` on the leaf). Measured at a 1100px window on the 36px tree (SPM-95): the row's
-    natural width stays 1060px with no overflow, one control height (36px) tall, and 31.9px
+    the height of its slider. The tab leaves and the colour swatches are the shared Input's
+    frame at 36x32px with the OS picker inside (`height: auto` on the leaf). Measured at a
+    1100px window on the 36px tree (SPM-95): the row's natural width stays 1060px with no
+    overflow, one control height (36px) tall, and 31.9px
     of slack in its flexible spacer (41.9px before the whole-pixel rounding, 51.9px at SPM-56's
-    32px controls, 67.9px at the 37px buttons before it). The Pack view header's one line at 36px was
-    measured on the SPM-95 branch, before the Title became a Textarea (SPM-94): 60px tall, no overflow,
-    its 38px field pin unchanged. On the combined tree it is guarded by `[SPM-94] a Title that fits keeps the header on one
-    line at the 1100x600 floor` in `title-wrap.e2e.ts`, which pins the field to 37.5-38.5px and checks that
-    the other header controls sit on its line; the 60px total height is not asserted anywhere.
+    32px controls, 67.9px at the 37px buttons before it). The Pack view header's one line at
+    36px was measured on the SPM-95 branch, before the Title became a Textarea (SPM-94): 60px
+    tall, no overflow, its 38px field pin unchanged. On the combined tree it is guarded by
+    `[SPM-94] a Title that fits keeps the header on one line at the 1100x600 floor` in
+    `title-wrap.e2e.ts`, which pins the field to 37.5-38.5px and checks that the other header
+    controls sit on its line; the 60px total height is not asserted anywhere.
   - **App colours in shadcn's variables**, on `:root`, as `var()` onto the app's tokens, so
     the dark theme follows without a second set. `--background` is `--bg`; `--card` and
     `--popover` are `--panel`; `--foreground` is `--text`; `--primary` is `--accent` with
@@ -151,7 +157,8 @@ dragged straight out of the app or from the explorer.
     panel lists' measured padding, type size and width over the Button `sm`/`xs` sizes. They
     are deliberate surface layout, not a component fork: the height, radius, fill, boundary
     and label colour stay the component's.
-    The first-run screen is now Buttons like Settings (SPM-93), so `data-slot` is on its controls too.
+    The first-run screen is now Buttons like Settings (SPM-93), so `data-slot` is on its
+    controls too.
   - **The dialog, the pickers and the tooltips are shadcn components** (SPM-54, T2): the
     app's one dialog is the shadcn Dialog behind `src/react/app-dialog.tsx`, whose
     `openDialog`/`confirmChoice` take React bodies while `dialogOpen()` stays what the
@@ -163,12 +170,16 @@ dragged straight out of the app or from the explorer.
     finding, 2026-12-02, SPM-102); and every
     control's tooltip renders through `src/components/Tip.tsx` (shadcn Tooltip, one
     `TooltipProvider` per React root, 500ms). A disabled shadcn Button shows the same styled
-    tooltip (SPM-93): Chromium suppresses the mouse events of a natively disabled control, so
-    `Tip` renders such a Button focusable-when-disabled — `aria-disabled` and `data-disabled`
-    instead of the `disabled` attribute, no wrapper element — and Base UI blocks its click and
-    keys; 80 button boxes across the Editor, its Effects tab, the Pack list and the Pack view
-    were identical before and after. Any other disabled control (an input, a select, the slider,
-    the dialog footer's buttons) keeps the native `title` with its blocker reason (CMT-837).
+    tooltip (SPM-93): Chromium suppresses the mouse events of a natively disabled control,
+    so `Tip` renders such a Button focusable-when-disabled — `aria-disabled` and
+    `data-disabled` instead of the `disabled` attribute, no wrapper element — and Base UI
+    blocks its click and keys. Its box is the enabled button's: the `[SPM-93]` tests in
+    `tests/e2e/disabled-hover.e2e.ts` measure every visible disabled Button, then measure
+    the same button again with `aria-disabled`, `data-disabled` and `disabled` stripped, and
+    the two boxes agree within 0.5px. The surfaces are the Editor, the Pack view with the
+    Create… dialog, Send to pack's disabled New pack… and the first-run screen. Any other
+    disabled control (an input, a select, the slider, the dialog footer's buttons and the
+    imperative eyedropper) keeps the native `title` with its blocker reason (CMT-837).
     A disabled Button stays in the Tab order, and code that looks for the first enabled one
     tests `aria-disabled` as well as `:disabled`. The imperative `dialog.ts`, `combobox.ts`
     and their stylesheets are retired.
@@ -179,7 +190,9 @@ dragged straight out of the app or from the explorer.
     thresholded; `--input` also tints the faint fills of the dark Checkbox and the Input
     Group, which no threshold covers. What the state cues are: the `--accent-ink`
     boundaries (the default button, a checked checkbox, the focus ring), the
-    `--danger-border` and tone edges, and the tone fills' text.
+    `--danger-border` and tone edges, and the tone fills' text. A slider's value fill
+    (`--primary`, 2.41:1 on its track in Light) is exempt too (owner decision 2026-12-04):
+    the thumb carries the position and the fill keeps the Telegram-blue accent.
     `tests/shadcn-contrast.test.ts` is the source of truth: it asserts the thresholded pairs
     and that this table equals the computed ratios, exempt rows included; print the table
     with `SHADCN_CONTRAST_TABLE=1 bun test tests/shadcn-contrast.test.ts`.
@@ -211,6 +224,7 @@ dragged straight out of the app or from the explorer.
     | warning (text) / card | 8.06 | 11.41 |
     | input (boundary, exempt) / background | 1.24 | 1.53 |
     | input (boundary, exempt) / card | 1.32 | 1.38 |
+    | slider fill (exempt) / track | 2.41 | 7.01 |
     | primary border (accent-ink) / background | 5.16 | 7.01 |
     | primary border (accent-ink) / card | 5.51 | 6.33 |
     | destructive border / background | 4.03 | 4.24 |
@@ -802,8 +816,9 @@ pass.
   fields, the Feather checkbox, the Emoji box and the status strip's Reset view. The shared
   tone variants paint Close, the red message line, the off readout and a blocked effect
   target. The layout above is unchanged — one row from the 1100px floor, the 8px rules,
-  192px and 240px. Since SPM-93 the effect sliders, the colour swatches and the eyedroppers are shadcn too (§2); only the
-  canvas and the in-canvas text editor keep their own controls (§2's exceptions).
+  192px and 240px. Since SPM-93 the effect sliders, the colour swatches and the eyedroppers
+  are shadcn too (§2); only the canvas and the in-canvas text editor keep their own controls
+  (§2's exceptions).
 - **Implementation notes** for this pass: **Close** gains the app's danger colour treatment
   (owner decision 2026-11-25), with a boundary that passes the project's 3:1 UI rule in BOTH
   themes — the `--danger-border` token measured 2.70:1 on `--bg` in dark, the same class of fix
@@ -1135,7 +1150,8 @@ pass.
     editable field — a typed whole number commits on Enter or blur, clamped into the
     range; invalid or empty reverts, and Esc reverts and blurs; nothing reverts while typing.
     The sliders are the shadcn Slider (SPM-93) and the slider drops focus once a drag or key
-    press ends. The Warp panel's sliders work the same way. Every Editor number field that refuses an entry does the same
+    press ends. The Warp panel's sliders work the same way. Every Editor number field that
+    refuses an entry does the same
     (SPM-91, owner decision 2026-12-02): at Enter or blur the field goes back to the
     value it last held — the current one, nothing changed — instead of keeping the
     refused text, and the fields that give a refusal message still show it. This covers

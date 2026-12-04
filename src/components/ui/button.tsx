@@ -42,6 +42,10 @@ const buttonVariants = cva(
         "icon-sm":
           "size-8 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-10",
+        /* A link inside running text (the in-message links): no padding or
+           fixed height, the surrounding text's size inherited (the base
+           inline-flex and border still apply). */
+        inline: "h-auto p-0 text-[length:inherit]",
       },
     },
     defaultVariants: {

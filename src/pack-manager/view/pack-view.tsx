@@ -953,15 +953,15 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
                 </Tip>
                 {store.rejected.length > 0 && (
                   <Tip text="Show… — List the files that were not added, with the reasons">
-                    <Button variant="link" className="pm-link h-auto p-0 text-[length:inherit]" type="button" onClick={() => store.showRejected()}>
-Show…
-</Button>
+                    <Button variant="link" size="inline" className="pm-link" type="button" onClick={() => store.showRejected()}>
+                      Show…
+                    </Button>
                   </Tip>
                 )}
               </div>
-              <Button variant="link" className="pm-link h-auto p-0 text-[length:inherit]" type="button" onClick={() => store.dismissNotice()}>
-Dismiss
-</Button>
+              <Button variant="link" size="inline" className="pm-link" type="button" onClick={() => store.dismissNotice()}>
+                Dismiss
+              </Button>
             </div>
           )}
         </div>
@@ -1111,9 +1111,9 @@ function RejectedList({ files, onOpenInEditor }: { files: readonly FileError[]; 
           <span className="pm-mono">{fileNameOf(rejected.path)}</span>
           {` ${rejected.reason}. `}
           {editorCanImport(rejected.path) && (
-            <Button variant="link" className="pm-link h-auto p-0 text-[length:inherit]" type="button" onClick={() => onOpenInEditor(rejected.path)}>
-Open in editor
-</Button>
+            <Button variant="link" size="inline" className="pm-link" type="button" onClick={() => onOpenInEditor(rejected.path)}>
+              Open in editor
+            </Button>
           )}
         </li>
       ))}

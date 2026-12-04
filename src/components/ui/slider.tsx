@@ -23,10 +23,13 @@ function Slider({
       {...props}
     >
       <SliderPrimitive.Control className="flex h-full w-full items-center">
+        {/* The track on the panel is a resting control boundary: exempt from 3:1 (owner rule). */}
         <SliderPrimitive.Track
           data-slot="slider-track"
           className="relative h-1.5 w-full grow rounded-full bg-muted"
         >
+          {/* The fill is 2.41:1 on the track in Light: exempt from 3:1 (owner, 2026-12-04);
+              the thumb marks the value and the fill keeps the Telegram-blue accent. */}
           <SliderPrimitive.Indicator
             data-slot="slider-range"
             className="rounded-full bg-primary"

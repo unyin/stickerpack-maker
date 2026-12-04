@@ -57,8 +57,10 @@ function SavedNoteLink({ link }: { link: SavedLink }) {
         type="button"
         variant="link"
         // A link inside running text: it takes the note's size and sits inline
-        // (`editor-link` stays as the hook the tests find it by).
-        className="editor-link inline h-auto p-0 text-[length:inherit] whitespace-normal"
+        // (`editor-link` stays as the hook the tests find it by). `size="inline"`
+        // is the Button's inline-link size; the `inline` class is `display: inline`.
+        size="inline"
+        className="editor-link inline whitespace-normal"
         aria-label={label}
         onClick={() => void controller.followSavedLink(link)}
       >

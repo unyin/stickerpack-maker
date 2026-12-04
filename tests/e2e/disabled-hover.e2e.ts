@@ -8,7 +8,7 @@ import { expect } from "bun:test";
 import { e2e } from "./harness/test";
 import { FIX } from "./harness/editor";
 import { Pm } from "./harness/pack-manager";
-import type { Locator } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 
 /** Scrolls `control` into view and checks it is disabled, has the exact `reason` as its title, and receives the pointer at its centre. */
 async function expectHoverable(control: Locator, name: string, reason: string): Promise<void> {
@@ -206,4 +206,80 @@ e2e("[SPM-102] Pack Manager: a disabled Upload… and a Missing sticker's Open i
   await pm.settle(400);
   await pm.openUploadList();
   await expectHoverable(pm.page.locator(".ul-open").nth(1), "Open in explorer", "This sticker's file is Missing; replace it first.");
+});
+
+// [SPM-93] layout evidence: rendering a Button as disabled (focusable-when-disabled, the styled tooltip) must not change its
+// box. For every disabled shadcn Button in `scope` the box is measured as it stands, then again with the disabled state
+// stripped (the same button, enabled), and the two must agree within 0.5px.
+type BoxFacts = { name: string; disabled: DOMRect; enabled: DOMRect };
+async function expectDisabledBoxesUnchanged(page: Page, surface: string, scopeSelector: string): Promise<number> {
+  const facts = await page.evaluate((sel) => {
+    const scope = document.querySelector(sel)!;
+    const isDisabled = (b: Element) => b.getAttribute("aria-disabled") === "true" || (b as HTMLButtonElement).disabled === true;
+    const out: unknown[] = [];
+    for (const b of scope.querySelectorAll('[data-slot="button"]')) {
+      if (!isDisabled(b)) continue;
+      const before = b.getBoundingClientRect().toJSON();
+      if (before.width === 0 || before.height === 0) continue; // not rendered (a hidden tab's Button)
+      const saved = ["aria-disabled", "data-disabled", "disabled"].map((a) => [a, b.getAttribute(a)] as const);
+      for (const [a] of saved) b.removeAttribute(a);
+      const after = b.getBoundingClientRect().toJSON();
+      for (const [a, v] of saved) if (v !== null) b.setAttribute(a, v);
+      out.push({ name: (b.textContent || b.getAttribute("aria-label") || b.className).trim().slice(0, 40), disabled: before, enabled: after });
+    }
+    return out;
+  }, scopeSelector) as BoxFacts[];
+  for (const f of facts) {
+    for (const k of ["x", "y", "width", "height"] as const) {
+      expect(Math.abs(f.disabled[k] - f.enabled[k]), `${surface}: "${f.name}" ${k} disabled ${f.disabled[k]} vs enabled ${f.enabled[k]}`).toBeLessThanOrEqual(0.5);
+    }
+  }
+  return facts.length;
+}
+
+e2e("[SPM-93] Editor: disabled toolbar and panel Buttons keep their enabled boxes", async (e) => {
+  await e.openImage(FIX.square);
+  expect(await expectDisabledBoxesUnchanged(e.page, "Editor", "body"), "the Editor shows disabled Buttons (Undo, Redo, Crop)").toBeGreaterThanOrEqual(3);
+});
+
+e2e("[SPM-93] Pack Manager: disabled Pack view and Create… dialog Buttons keep their enabled boxes (the Pack list has none at rest)", async (e) => {
+  const pm = new Pm(e);
+  await pm.run((b) => b.addPackRow("Empty", "empty"), null);
+  await pm.showList();
+  // The Pack list has no disabled shadcn Button at rest; the pass still checks that none is distorted.
+  await expectDisabledBoxesUnchanged(e.page, "Pack list", "body");
+  await pm.openByRowClick("Empty");
+  expect(await expectDisabledBoxesUnchanged(e.page, "Pack view", "body"), "the empty pack's Upload… is disabled").toBeGreaterThanOrEqual(1);
+  await pm.thumbTile.click();
+  await pm.panelButton("Create…").click();
+  expect(await expectDisabledBoxesUnchanged(e.page, "Create dialog", "[data-slot=dialog-content]"), "the dialog's disabled choice").toBeGreaterThanOrEqual(1);
+  await pm.esc();
+});
+
+e2e("[SPM-93] Pack Manager: Send to pack's disabled New pack… keeps its enabled box", async (e) => {
+  const pm = new Pm(e);
+  await pm.showList();
+  await pm.openByRowClick("Cats");
+  await pm.tile((await pm.run((b) => b.stickerIds(b.packs[0].id), null))[0]).click();
+  await pm.panelButton("Send to pack…").click();
+  await pm.dialog.getByRole("button", { name: "New pack…" }).click();
+  expect(await expectDisabledBoxesUnchanged(e.page, "Send dialog", "[data-slot=dialog-content]"), "New pack… is disabled").toBeGreaterThanOrEqual(1);
+});
+
+e2e("[SPM-93] first run: the disabled Create Library keeps its enabled box", async (e) => {
+  await e.page.getByText("No default available — choose a folder.").waitFor({ timeout: 5000 });
+  expect(await expectDisabledBoxesUnchanged(e.page, "First run", "body"), "Create Library is disabled").toBeGreaterThanOrEqual(1);
+}, { query: "?library=unconfigured&documents=fail" });
+
+e2e("[SPM-93] the disabled eyedropper carries data-disabled, so it shows no hover fill", async (e) => {
+  await e.openImage(FIX.square);
+  const dropper = e.page.locator("button.editor-eyedropper").first();
+  const state = () => dropper.evaluate((el) => ({ disabled: (el as HTMLButtonElement).disabled, data: el.hasAttribute("data-disabled") }));
+  expect(await state()).toEqual({ disabled: false, data: false });
+  await e.backend((b) => b.hold("editor_import_image"));
+  await e.answerDialog(FIX.small);
+  await e.page.locator("button.editor-cell-add").click();
+  await e.page.waitForFunction(() => (document.querySelector("button.editor-eyedropper") as HTMLButtonElement)?.disabled === true);
+  expect(await state()).toEqual({ disabled: true, data: true });
+  await e.backend((b) => b.release("editor_import_image"));
 });

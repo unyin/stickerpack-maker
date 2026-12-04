@@ -242,6 +242,11 @@ body.pm-row-dragging * {
   bottom: -7px;
 }
 
+.pm-pack-open:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+
 .pm-pack-open {
   display: flex;
   flex-direction: column;
@@ -610,7 +615,9 @@ body.pm-row-dragging * {
   max-height: 100%;
 }
 
-/* The Dismiss link: a box exactly one line tall, whatever the font. */
+/* The Dismiss link: a box exactly one line tall, whatever the font. This rule
+   outranks the `inline` size variant's `h-auto` on purpose: inside a notice the
+   link's height is the notice's line, everywhere else the variant's auto holds. */
 .pm-banner > button.pm-link,
 .pm-banner-main > button.pm-link {
   box-sizing: border-box;
@@ -915,12 +922,12 @@ body.pm-row-dragging * {
   margin: 0;
 }
 
-/* Four rows of five (owner, 2026-11-21). panels.ts sets the content width
+/* Four rows of five (owner, 2026-11-21). panels.tsx sets the content width
    from the measured emoji width (emojiBoxWidth) and grows the height instead
    of showing a scrollbar; this width is only the first-paint fallback. */
 .pm-emoji-input {
   box-sizing: content-box;
-  width: 165px; /* matches EMOJI_BOX_FALLBACK_WIDTH in panels.ts; CSS cannot import it */
+  width: 165px; /* matches EMOJI_BOX_FALLBACK_WIDTH in panels.tsx; CSS cannot import it */
   /* A shadcn Input allows shrinking (min-width: 0); this box must keep its
      measured width or a row drops to four emoji. */
   flex-shrink: 0;
