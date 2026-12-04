@@ -184,7 +184,7 @@ jobs:
           # tauri-build's own default manifest: the version Cargo.lock pins,
           # from the registry source under CARGO_HOME (cargo's default when
           # the variable is unset: ~/.cargo).
-          $lock = Get-Content "..\Cargo.lock" -Raw
+          $lock = Get-Content "Cargo.lock" -Raw
           $entry = @($lock -split '(?m)^\[\[package\]\]\s*$' | Where-Object { $_ -match '(?m)^name = "tauri-build"\s*$' })
           if ($entry.Count -ne 1) { throw "Cargo.lock names tauri-build $($entry.Count) times, expected once" }
           if ($entry[0] -notmatch '(?m)^version = "([^"]+)"\s*$') { throw "Cargo.lock's tauri-build entry has no version" }
