@@ -54,6 +54,7 @@ const SCHEDULE: readonly Slot[] = [
   { name: "dialog-image-too-large", label: "Editor: Image too large (the import cap question)" },
   { name: "editor-session", label: "Editor — an open image session" },
   { name: "editor-session-1100", label: "Editor — session at the 1100px floor", floor: true },
+  { name: "editor-glow", label: "Editor — Glow tool: the effect sliders and colour swatch (SPM-93)" },
   { name: "dialog-save-sticker", label: "Editor: Save sticker dialog" },
   { name: "dialog-too-large-png", label: "Editor: Too large as PNG (the WEBP offer)" },
   { name: "dialog-too-large-webp", label: "Editor: Too large even as WEBP" },
@@ -480,6 +481,14 @@ async function tour(browser: Browser, theme: Theme): Promise<void> {
     await e.openImage(FIX.photo);
     await shot(page, "editor-session");
     await atWidth(page, FLOOR_WIDTH, () => shot(page, "editor-session-1100"));
+    // The effect settings: shadcn sliders and the colour swatch (SPM-93). Back to Move after.
+    await guarded(page, "editor-glow", async () => {
+      await e.toolTab("Effects");
+      await e.tool("Glow").click();
+      await shot(page, "editor-glow");
+      await e.toolTab("Select");
+      await e.tool("Move").click();
+    });
 
     await editorDialogs(e, pm);
 
