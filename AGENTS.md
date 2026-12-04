@@ -1,5 +1,8 @@
 ## Agent skills
 
+### Dev setup and agent tooling
+The guide for setting up dev on a new machine (the Mac) is `docs/agents/mac-setup.md`; the agent scripts (e2e in a worktree, headless Vibe and OpenCode runs, the Vibe watchdog, the CI watcher) are in `tools/agents/` (see `tools/agents/README.md`).
+
 ### Issue tracker
 
 Issues are tracked with Trekker (`.trekker/trekker.db`), managed via the `trekker` CLI. See `docs/agents/issue-tracker.md`.

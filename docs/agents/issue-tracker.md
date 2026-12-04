@@ -16,6 +16,8 @@ wsl -d Ubuntu -- bash -lc "cd '/home/xuser/Projects/Stickerpack maker' && trekke
 
 From a WSL shell at the repo root, plain `trekker --toon <command>` works.
 
+On macOS there is no WSL step: install Trekker as described in [mac-setup.md](mac-setup.md) (step 5) and run `trekker --toon <command>` at the repo root.
+
 ## Conventions
 
 - **Structure**: epic → task → subtask. The v1 work packages (see `docs/SPEC.md` §10) live under three epics: Foundation, Editor, Pack Manager.
