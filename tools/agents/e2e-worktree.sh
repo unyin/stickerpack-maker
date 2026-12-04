@@ -1,0 +1,126 @@
+#!/bin/bash
+# Run the Playwright e2e suite in ONE worktree. This is the only way to run e2e in a
+# worktree: never type `bun run e2e` or a direct `bun test ... *.e2e.ts` yourself.
+#
+# Usage: e2e-worktree.sh <worktree> [port] [file ...]
+#   <worktree>   path of the worktree (or checkout) to test
+#   port         dev-server port, only when the argument is all digits. Default: $E2E_PORT,
+#                else 5295. Give worktrees that run in parallel different ports.
+#   file ...     e2e files to run, e.g. tests/e2e/hmr.e2e.ts. None = the whole suite.
+#                A bare path gets the "./" prefix that bun 1.4.5 needs.
+# Env:
+#   E2E_LOG_DIR          where the full log goes (default: $TMPDIR, else /tmp)
+#   E2E_CHROMIUM,        passed on to the harness (tests/e2e/README.md lists them)
+#   E2E_LD_LIBRARY_PATH, E2E_SERVER_LOG
+#   On macOS, when E2E_CHROMIUM is unset, the newest Playwright headless shell under
+#   ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-mac-*/ is used,
+#   and E2E_LD_LIBRARY_PATH is set empty when unset: the Linux libnss3 workaround
+#   (apt-get download + dpkg -x, no root) does not exist on macOS, where
+#   `bunx playwright-core install chromium-headless-shell` is all it takes.
+# Output: the summary lines of the run, and the path of the full log,
+#         <E2E_LOG_DIR>/spm-e2e-<worktree name>.out
+# Exit status: bun's (0 = every test passed); 2 for a usage error or a run already in progress.
+#
+# Rules encoded here:
+# - ONE e2e run per worktree at a time. Runs share a dev-server pid file
+#   (node_modules/.vite-e2e/e2e-server.pid), so a second run would kill the first run's
+#   server. A lock file holding the running script's pid refuses a second run; a lock
+#   whose pid no longer exists is taken over.
+# - No process is ever looked up by a command-line pattern (no `pgrep -f`, no
+#   `ps | grep`): only pids that were captured are used.
+#
+# Portable: stock bash 3.2 (macOS) and bash 5 (Linux).
+
+usage() {
+  sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+}
+
+[ $# -ge 1 ] || usage
+wt=$1
+shift
+port=${E2E_PORT:-5295}
+if [ $# -ge 1 ]; then
+  case $1 in
+    '' | *[!0-9]*) ;;
+    *) port=$1; shift ;;
+  esac
+fi
+case $port in
+  '' | *[!0-9]*) echo "e2e-worktree: '$port' is not a port number" >&2; exit 2 ;;
+esac
+
+[ -d "$wt" ] || { echo "e2e-worktree: no such directory: $wt" >&2; exit 2; }
+wt=$(cd "$wt" && pwd) || exit 2
+[ -f "$wt/tests/e2e/harness/preload.ts" ] || {
+  echo "e2e-worktree: $wt is not a checkout of this repo (no tests/e2e/harness/preload.ts)" >&2
+  exit 2
+}
+
+files=()
+for f in "$@"; do
+  case $f in
+    /* | ./* | ../*) ;;
+    *) f="./$f" ;;
+  esac
+  [ -f "$wt/$f" ] || { echo "e2e-worktree: no such e2e file in $wt: $f" >&2; exit 2; }
+  files+=("$f")
+done
+
+case $(uname -s) in
+  Darwin)
+    if [ -z "$E2E_CHROMIUM" ]; then
+      # The glob lists the revision folders in ascending order, so the last match is the newest.
+      for shell_bin in "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-mac-*/chrome-headless-shell; do
+        [ -x "$shell_bin" ] && E2E_CHROMIUM=$shell_bin
+      done
+      [ -n "$E2E_CHROMIUM" ] && echo "e2e-worktree: using $E2E_CHROMIUM"
+    fi
+    # The harness default only applies when the variable is unset; set it empty on macOS.
+    E2E_LD_LIBRARY_PATH=${E2E_LD_LIBRARY_PATH-}
+    export E2E_LD_LIBRARY_PATH
+    ;;
+esac
+export E2E_PORT=$port
+# An empty value would reach the harness as "" and override its own default, so only
+# export a path that was found or given.
+[ -n "$E2E_CHROMIUM" ] && export E2E_CHROMIUM
+
+# One run per worktree.
+lockdir="$wt/node_modules/.vite-e2e"
+mkdir -p "$lockdir" 2>/dev/null || { echo "e2e-worktree: cannot write $lockdir" >&2; exit 2; }
+lock="$lockdir/e2e-run.lock"
+if [ -f "$lock" ]; then
+  old=$(cat "$lock" 2>/dev/null)
+  if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
+    echo "e2e-worktree: an e2e run (pid $old) is already in progress in $wt; wait for it to end." >&2
+    echo "e2e-worktree: if no such run exists, delete $lock and try again." >&2
+    exit 2
+  fi
+fi
+echo $$ > "$lock"
+trap 'rm -f "$lock"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+logdir=${E2E_LOG_DIR:-${TMPDIR:-/tmp}}
+log="$logdir/spm-e2e-$(basename "$wt").out"
+cd "$wt" || exit 2
+
+if [ ${#files[@]} -eq 0 ]; then
+  bun run e2e > "$log" 2>&1
+else
+  bun test --preload ./tests/e2e/harness/preload.ts --timeout 120000 "${files[@]}" > "$log" 2>&1
+fi
+rc=$?
+
+summary=$(grep -E '^[[:space:]]*[0-9]+ (pass|fail|skip|flaky)|^\(fail\)' "$log")
+if [ -z "$summary" ]; then
+  # No test reported anything: show why (a crash, a build error, no browser).
+  echo "e2e-worktree: no test summary in the log; last 20 lines:" >&2
+  tail -20 "$log" >&2
+else
+  echo "$summary"
+fi
+echo "e2e-worktree: exit $rc; port $port; full log: $log"
+exit $rc
