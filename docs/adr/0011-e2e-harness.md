@@ -2,7 +2,7 @@
 
 The Editor's owner Windows checklists for the React port (S08-S12) were consolidated into 43
 deduplicated items (34 full, 8 partial, 1 owner-only), collected from PRs #60-#62
-(tests/e2e/CHECKLIST.md). The unit suite targets DOM-free model code only (ADR-0010), so these
+(tests/e2e/CHECKLIST.md). The unit suite then targeted DOM-free model code only (ADR-0010), so these
 view-layer checks were the owner's to click. On 2026-12-02 the owner asked to automate them, with
 the Rust side left to `cargo test` (SPM-89). SPM-89 built the harness (PR #63); its run found bugs
 that SPM-90..92 fixed (PR #64, merged 2026-12-02; CMT-810, CMT-812, CMT-824).
@@ -16,7 +16,8 @@ in-memory fake. It runs as `bun run e2e`, about 2-3 minutes (CMT-810).**
 - **The mocked seam is the Tauri IPC, not the app.** `vite.e2e.config.ts` injects `fake/install.ts`
   into `index.html` ahead of `src/main.ts`, without production source changes. One checklist item
   (43) is a runtime exception: it temporarily edits `src/views/editor/LayersPanel.tsx` on disk and
-  restores it through the test's `finally`, exit/signal handlers and next-run startup.
+  restores it — a best-effort attempt through the test's `finally`, exit/signal handlers and
+  next-run startup (the restore marker is removed even if a restore write fails).
   `@tauri-apps/api/mocks` intercepts IPC; the fake backend implements the commands the tests need
   and throws for unknown non-plugin commands, with the pixel commands' HTTP-style request header
   recovered by wrapping `__TAURI_INTERNALS__.invoke`. Plain `bun test` does not discover the
@@ -54,12 +55,15 @@ in-memory fake. It runs as `bun run e2e`, about 2-3 minutes (CMT-810).**
 - The fake duplicates the Rust contracts the suite exercises. Changes to those contracts require
   corresponding updates in `tests/e2e/fake/backend.ts` and/or `tests/e2e/fake/imaging.ts`; the
   fake cannot prove pixel parity.
-- The `e2eKnownBug` helper passes only for an assertion failure matching the named symptom and fails
+- The `e2eKnownBug` helper passes only for an assertion-like error — matched by its message
+  (a regular expression, not a Bun assertion type) — whose message matches the named symptom, and fails
   with "known bug no longer reproduces" when the body succeeds. No tests currently use it; it
   remains available.
 - The harness stays useful for the shadcn pass (EPIC-5).
 - This extends, does not amend, ADR-0010's "tests are unaffected" consequence: the unit tests
-  still target DOM-free model code; the e2e harness adds a separate view-layer suite. The
+  targeted DOM-free model code at the time; the e2e harness adds a separate view-layer suite, and
+  the regular suite has since gained browser-free React-markup and style-token tests (see
+  ADR-0010's 2026-12-04 amendment). The
   AGENTS.md review-before-manual-testing rule still governs owner passes — the recorded fix
   workflow ran e2e before the owner's Windows pass (CMT-815) — but no standing e2e requirement is
   recorded.

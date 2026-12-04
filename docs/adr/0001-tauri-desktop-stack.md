@@ -5,7 +5,7 @@ The owner is a non-programmer who prioritizes a good canvas editing experience b
 ## Consequences
 
 - Canvas editing lives in the webview (a JS canvas library); file, library, and SQLite operations live in Rust.
-- Background removal must run offline via ONNX — either in Rust (e.g. `ort`) or in the webview (onnxruntime-web) — not via a Python `rembg` dependency. Which side runs it is a follow-up decision.
+- Background removal must run offline via ONNX — either in Rust (e.g. `ort`) or in the webview (onnxruntime-web) — not via a Python `rembg` dependency. Which side runs it is a follow-up decision. (Settled 2026-11-23: Rust, on `ort` — ADR-0006.)
 - macOS/Linux support later is mostly re-packaging, but native webview differences must be tested, not assumed.
 
 ## Amendment (development moves to the Mac; Windows installers from CI, macOS ad-hoc signed, 2026-12-02)

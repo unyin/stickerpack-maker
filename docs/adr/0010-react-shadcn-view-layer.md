@@ -59,3 +59,12 @@ Up to v1 the webview is plain TypeScript: one `el(tag, attrs, ...children)` help
 - v2.0.0 ships after the Editor icon pass (EPIC-10, SPM-72), the last v2 task (owner, 2026-11-28; SPM-74 sets the gates: the v2 plan fully moved into the spec body, README/install notes reviewed).
 
 This extends, not amends, the "Only Rust/model-only work runs alongside the port (the four v1.1 tasks)" consequence above.
+
+## Amendment (the shadcn pass lands on main; the unit suite grows React markup and token tests, 2026-12-04)
+
+**The T2–T4 shadcn work is on `main` (PR #77, SPM-54 and the follow-ups): the imperative islands are gone, and the regular `bun test` suite no longer targets DOM-free model code only.**
+
+- SPM-54 replaced the imperative Dialog, Combobox and tooltips with shadcn Dialog, Command and Tooltip; `src/react/bridge.ts`, `src/dialog.ts`/`dialog.css` and `src/combobox.ts`/`combobox.css` are deleted. Three of the original five stylesheets remain, still unlayered, beside `src/shadcn.css`; the dialog root now lives in `src/react/app-dialog.tsx`, so `createRoot` is confined to `src/react/mount.ts` and `src/react/app-dialog.tsx` (the persistent-state amendment above names `bridge.ts`, which no longer exists).
+- `src/shadcn.css` lists `@source` directories and individual files, and `lucide-react` ships inside the shadcn widgets (checkbox, dialog, native-select) ahead of the dedicated Editor icon pass (EPIC-10, SPM-72).
+- The "Shipped JS roughly doubles" figure above was the planning estimate accepted in ticket 08 (from the 127 kB baseline and the scratch prototypes), not a measurement of the completed migration.
+- The "Tests are unaffected" consequence above held only until S08/S09: the regular suite now also asserts server-rendered React markup (`renderToStaticMarkup`, browser-free) for the Editor root, toolbar, panels and status strip (`tests/editor-react-root.test.tsx`, `tests/editor-toolbar-panels.test.tsx` and friends), and SPM-53's `tests/shadcn-contrast.test.ts` checks the style tokens. Real-browser interaction stays with `bun run e2e` (ADR-0011).
