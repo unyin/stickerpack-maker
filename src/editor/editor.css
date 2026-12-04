@@ -276,6 +276,17 @@
   padding-left: 4px;
 }
 
+/* A number field with a unit after it (Tolerance %, Brush px): the unit stays on
+   the field's line (SPM-112); the field gives up width before the unit wraps. */
+.editor-field-nowrap {
+  flex-wrap: nowrap;
+}
+.editor-field-nowrap .editor-side-input,
+.view.editor .editor-tools .editor-field-nowrap .editor-side-input {
+  flex: 0 1 72px;
+  min-width: 40px;
+}
+
 /* A visible caption for a swatch that would otherwise be ambiguous. */
 .editor-cap {
   font-size: 12px;

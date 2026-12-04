@@ -977,3 +977,24 @@ e2e("[SPM-93] effect sliders show their value fill and thumb (no hidden pre-meas
       expect(await control.locator(part).evaluate((el) => getComputedStyle(el).visibility)).toBe("visible");
   }
 });
+
+e2e("[SPM-112] a number field's unit (Tolerance %, Brush px) sits on the field's own line, right of the input", async (e) => {
+  await e.openImage(FIX.photo);
+  const cases: [string, string, string][] = [["Select", "Wand", "Tolerance"], ["Paint", "Erase", "Brush"]];
+  for (const [tab, tool, label] of cases) {
+    await e.toolTab(tab as "Select" | "Paint");
+    await e.tool(tool).click();
+    const geo = await e.page.evaluate((name) => {
+      const lab = [...document.querySelectorAll(".editor-tools label.editor-field")].find((l) => (l.textContent ?? "").trim().startsWith(name))!;
+      const input = lab.querySelector("input")!.getBoundingClientRect();
+      const node = [...lab.childNodes].reverse().find((n) => n.nodeType === 3 && (n.textContent ?? "").trim())!;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const t = range.getBoundingClientRect();
+      return { iTop: input.top, iBottom: input.bottom, iRight: input.right, tTop: t.top, tBottom: t.bottom, tLeft: t.left };
+    }, label);
+    expect(geo.tTop, `${label}: unit top within the input's rows`).toBeLessThan(geo.iBottom);
+    expect(geo.tBottom, `${label}: unit bottom within the input's rows`).toBeGreaterThan(geo.iTop);
+    expect(geo.tLeft, `${label}: unit right of the input`).toBeGreaterThanOrEqual(geo.iRight - 0.5);
+  }
+});

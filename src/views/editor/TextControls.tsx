@@ -273,7 +273,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
           afterStyleChange(fontPicker.current!);
         }}
       />
-      <label className="editor-field editor-field-indent" onClick={keepEditOnLabelClick(fontSizeInput)}>
+      <label className="editor-field editor-field-indent editor-field-nowrap" onClick={keepEditOnLabelClick(fontSizeInput)}>
         {"Size "}
         <Tip
           text={blockedTitle(
@@ -322,7 +322,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
         </Tip>
         <ImperativeNode node={outlineEyedropper} />
       </div>
-      <label className="editor-field editor-field-indent" onClick={keepEditOnLabelClick(outlineWidthInput)}>
+      <label className="editor-field editor-field-indent editor-field-nowrap" onClick={keepEditOnLabelClick(outlineWidthInput)}>
         {"Outline "}
         <Tip
           text={blockedTitle(

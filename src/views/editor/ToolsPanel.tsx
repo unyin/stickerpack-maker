@@ -189,7 +189,7 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
               description="Click to select the colour-similar pixels of the selected image layer (or the base image); drag to set the tolerance; Shift adds a region, Alt removes one"
             />
           </div>
-          <label className="editor-field editor-field-indent">
+          <label className="editor-field editor-field-indent editor-field-nowrap">
             {"Tolerance "}
             {/* Uncontrolled: only the layout effect writes a wand drag's value, under the focus guard. */}
             <Tip
@@ -276,7 +276,7 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
               description="Enlarge parts of the selected layer (or the base image) with a bulge brush"
             />
           </div>
-          <label className="editor-field editor-field-indent">
+          <label className="editor-field editor-field-indent editor-field-nowrap">
             {"Brush "}
             <Tip text={`${brushStem} — The brush size in canvas px (${BRUSH_SIZE.min}–${BRUSH_SIZE.max})`}>
               <Input
