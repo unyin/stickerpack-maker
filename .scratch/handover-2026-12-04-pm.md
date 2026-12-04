@@ -32,6 +32,15 @@ The machine goes away this evening (cutoff ~15:00). The next session runs on the
 - **SPM-112 fixed:** c749766 (units stay on the field's line), 9b14e0e (centred equal-width pills, picker count column, no emoji in delete confirm), f593622 (#44 panel-spill test adjusted for the shorter panel).
 - **Verified 14:34:** bun 711/0, build OK, full e2e 232/1/0, sheet 72/72. Branch pushed (head f593622); CI running on #79.
 - **NOT reviewed:** the SPM-112 commits had no review-cycle round (cutoff).
+- **14:40 delta review** of 093da46..f593622 (Opus medium, both axes) found that **093da46 had lost the slider source fix**: only the test was committed, and slider.tsx was back on edge alignment. Most likely an interrupted command put edge back. The test also passed with the bug, because typing into the field let Base UI measure.
+  - Fixed in **6c5bf9a**: fix restored; the test now checks visibility on first show (proven red with edge, green with the fix); delete-confirm no-emoji assertions; dead .pm-emoji CSS removed; SPEC/CHECKLIST updated. bun 711/0, build OK, e2e 232/1/0, sheet regenerated 14:56.
+  - Carried as follow-ups (judgement):
+    - the pill-centring assertion may not fail on old code;
+    - w-14 vs the 3.5rem picker column kept in sync by hand;
+    - nth-child picker column selector;
+    - `new Function` helper in picker.e2e;
+    - the #44 test is looser.
+  - **Lesson:** after an interrupted or rejected command, check `git show --stat` that a commit holds what it claims.
 - **STATE AT HANDOVER:** PR #79 open and unmerged, waiting on the owner's look at the sheet. On the Mac, run one delta review-cycle over 093da46..f593622 (plus the slider test tidies above), then merge and close SPM-93, SPM-112 and EPIC-5.
 - Owner follow-up questions (not in #79):
   - Save dialog radios and the PNG/WEBP toggle → a shadcn RadioGroup?
