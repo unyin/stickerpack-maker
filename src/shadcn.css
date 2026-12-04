@@ -180,7 +180,7 @@ button.danger {
 /* A toned button keeps its fill on hover (a hover utility would otherwise swap
    in --bg and wipe the tint) and darkens its boundary to the text colour
    instead, which stays above 3:1. */
-button.tone-surface:enabled:hover {
+button.tone-surface:not([data-disabled]):hover {
   border-color: var(--tone-ink);
 }
 

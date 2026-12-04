@@ -13,20 +13,41 @@ import type { Locator } from "playwright-core";
 /** Scrolls `control` into view and checks it is disabled, has the exact `reason` as its title, and receives the pointer at its centre. */
 async function expectHoverable(control: Locator, name: string, reason: string): Promise<void> {
   await control.scrollIntoViewIfNeeded();
+  // A disabled Button shows the styled tooltip (SPM-93: it stays focusable-when-disabled,
+  // so the pointer reaches it); any other disabled control keeps the native title.
+  const isButton = (await control.getAttribute("data-slot")) === "button" && (await control.getAttribute("data-tooltip")) === reason;
   const r = await control.evaluate((el) => {
     const b = el.getBoundingClientRect();
     const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
     return {
-      disabled: (el as HTMLButtonElement).disabled === true,
+      disabled: (el as HTMLButtonElement).disabled === true || el.getAttribute("aria-disabled") === "true",
       title: el.getAttribute("title") ?? "",
+      tooltip: el.getAttribute("data-tooltip") ?? "",
+      ariaDisabled: el.getAttribute("aria-disabled") === "true",
       hit: hit === el || (hit !== null && el.contains(hit)),
       hitName: hit ? `${hit.tagName}.${hit.className}` : "nothing",
       pointerEvents: getComputedStyle(el).pointerEvents,
     };
   });
   expect(r.disabled, `${name} is disabled here`).toBe(true);
-  expect(r.title, `${name} carries its reason as the title`).toBe(reason);
+  if (isButton) {
+    expect(r.title, `${name}: a disabled Button has no native title (the styled tooltip shows)`).toBe("");
+    expect(r.tooltip, `${name} carries its reason as its tooltip`).toBe(reason);
+  } else {
+    expect(r.title, `${name} carries its reason as the title`).toBe(reason);
+  }
   expect(r.hit, `${name}: the element under its centre is the control itself, not ${r.hitName} (pointer-events: ${r.pointerEvents})`).toBe(true);
+  if (isButton) {
+    // The real hover: the popup opens over the disabled button with the exact reason, and a click on it dismisses it.
+    const page = control.page();
+    await control.hover();
+    const popup = page.locator("[data-slot=tooltip-content]");
+    await popup.first().waitFor({ state: "visible", timeout: 3000 });
+    expect(await popup.allInnerTexts(), `${name}: the styled tooltip text`).toEqual([reason]);
+    await popup.first().click();
+    await popup.first().waitFor({ state: "detached", timeout: 3000 });
+    await page.mouse.move(0, 0);
+  }
 }
 
 e2e("[SPM-102] Editor: disabled Undo, Redo and Crop take the pointer, so their title can show", async (e) => {
@@ -71,7 +92,7 @@ e2e("[SPM-108] on first run disabled Create Library explains the missing folder 
   await e.answerDialog("E:\\Fresh");
   await e.page.getByRole("button", { name: "Choose folder…" }).click();
   await create.click();
-  await create.and(e.page.locator(":disabled")).waitFor({ timeout: 5000 });
+  await create.and(e.page.locator("[aria-disabled=true]")).waitFor({ timeout: 5000 });
   await checkCreateReason("Creating the Library…");
   await e.backend((b) => b.release("create_library"));
   await e.page.locator("button.nav-btn[data-active][data-view=editor]").waitFor({ timeout: 5000 });
@@ -156,7 +177,7 @@ e2e("[SPM-102] Editor: Save and the Long/Short side select take the pointer whil
   await e.backend((b) => b.hold("editor_import_image"));
   await e.answerDialog(FIX.small);
   await e.page.locator("button.editor-cell-add").click();
-  await e.page.waitForFunction(() => (document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement)?.disabled);
+  await e.page.waitForFunction(() => (document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement)?.getAttribute("aria-disabled") === "true");
   await expectHoverable(e.btn("Save"), "Save", "Save… (Ctrl+S) — Save the canvas as a sticker in a pack");
   await expectHoverable(
     e.page.locator('select[data-slot="native-select"]').first(),

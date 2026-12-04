@@ -75,7 +75,7 @@ test("while the fonts are loading or missing every control says why, name stem k
   // The inert trigger's id/marker ride the disabled controls too (stable tree); the contract is the rest.
   const html = stripTooltipIds(markup());
   // Disabled: the reason is the native title, the styled tooltip's fallback (SPEC §2).
-  const addAction = tagOf(html, 'title="Add text — Looking for the installed fonts…"');
+  const addAction = tagOf(html, 'data-tooltip="Add text — Looking for the installed fonts…"');
   expect(addAction).toContain('disabled=""');
   expect(addAction).toContain('data-tooltip="Add text — Looking for the installed fonts…"');
   const size = tagOf(html, 'title="Font size — Looking for the installed fonts…"');
@@ -93,7 +93,7 @@ test("busy disables the controls but not the Edit text rule's own reason", () =>
   controller.busy = true;
   const html = markup();
   // Disabled: the reason rides the native title fallback with the data-tooltip marker (SPEC §2).
-  expect(tagOf(html, 'title="Add text —')).toContain('disabled=""');
+  expect(tagOf(html, 'data-tooltip="Add text —')).toContain('disabled=""');
   expect(tagOf(html, 'title="Text colour — The colour of the next text"')).toContain('disabled=""');
 });
 
