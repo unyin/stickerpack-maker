@@ -193,6 +193,20 @@ pub(crate) enum FaultPoint {
     BeforeJournalCleanup,
 }
 
+/// The fault callback production code passes: a no-op unless the `e2e-seams`
+/// feature is on, when the e2e suite can instead kill the process at a given
+/// fault point (tests/real-app, SPM-110) — exactly what a crash between the
+/// phases would do, leaving the committed journal for `recover` (ADR-0004).
+/// The fault point is passed TYPED; the seam owns the directive file's
+/// Debug-name format.
+pub(crate) fn production_fault(point: FaultPoint) -> Result<(), String> {
+    #[cfg(feature = "e2e-seams")]
+    crate::e2e_seams::maybe_crash_at(point);
+    #[cfg(not(feature = "e2e-seams"))]
+    let _ = point;
+    Ok(())
+}
+
 /// Apply a rename plan to one pack: commit the journal + row mutations, then
 /// move files in two phases. `mutate` runs inside the commit transaction and
 /// must bring the rows to the plan's final state (renumber via vacate-then-
@@ -206,7 +220,7 @@ pub fn apply_plan(
     steps: &[Step],
     mutate: impl FnOnce(&Transaction) -> Result<(), String>,
 ) -> Result<(), String> {
-    apply_plan_with_fault(conn, pack_dir, pack_id, steps, mutate, &|_| Ok(()))
+    apply_plan_with_fault(conn, pack_dir, pack_id, steps, mutate, &production_fault)
 }
 
 /// Crash-simulation seam (tests only in spirit): `fault` is invoked at each
@@ -381,7 +395,7 @@ pub fn recover(conn: &Connection, pack_dir: &Path, pack_id: i64) -> Result<(), S
 /// `apply_plan` runs it after the caller has staged copies for this very
 /// plan, and those staged temps must survive until the plan adopts them.
 fn roll_forward(conn: &Connection, pack_dir: &Path, pack_id: i64) -> Result<(), String> {
-    roll_forward_with_fault(conn, pack_dir, pack_id, &|_| Ok(()))
+    roll_forward_with_fault(conn, pack_dir, pack_id, &production_fault)
 }
 
 /// `roll_forward` with the crash-simulation seam, for tests of an

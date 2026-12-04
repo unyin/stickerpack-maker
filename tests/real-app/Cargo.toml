@@ -1,0 +1,24 @@
+[package]
+name = "spm-real-app-e2e"
+version = "1.1.0"
+license = "MIT"
+edition = "2021"
+description = "Real-app e2e suite for Stickerpack Maker: drives the built Tauri app through tauri-driver (SPM-110, W5)"
+publish = false
+
+# A standalone crate, not part of the src-tauri workspace: the app's normal
+# `cargo test` must not compile the WebDriver client. It is built and run by
+# .github/workflows/real-app-e2e.yml, and type-checks anywhere with
+# `cargo test --manifest-path tests/real-app/Cargo.toml --no-run`.
+[dependencies]
+# The W3C WebDriver client (SPM-110): one dependency, no Node toolchain.
+fantoccini = "0.22"
+serde_json = "1"
+# The async runtime fantoccini needs; nothing else.
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+# Writes the suite's source images and decodes the app's saved PNG/WEBP
+# (dimensions, magic); the same encoder the core's own fixtures use.
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+
+# Rust integration tests default to optimization-independent debug builds;
+# the suite mostly waits on the app, so the default profile is fine.

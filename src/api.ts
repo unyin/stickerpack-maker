@@ -2,7 +2,7 @@
 // Command names and camelCase field names must stay in sync with the Rust
 // side (serde rename_all = "camelCase").
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { openNativePicker } from "./dialog-seam";
 import { baseName, lastSeparatorIndex } from "./shared/path";
 
 export type LibraryStatus = "unconfigured" | "ready" | "invalid";
@@ -83,7 +83,7 @@ export function openLicenceTexts(): Promise<void> {
  * Returns the selected file path, or null when the user cancels.
  */
 export async function pickEmojiFont(): Promise<string | null> {
-  const selected = await open({
+  const selected = await openNativePicker({
     directory: false,
     multiple: false,
     title: "Choose an emoji font file",
@@ -94,7 +94,7 @@ export async function pickEmojiFont(): Promise<string | null> {
 
 /** Native folder picker. Returns null when the user cancels. */
 export async function pickFolder(defaultPath?: string): Promise<string | null> {
-  const selected = await open({
+  const selected = await openNativePicker({
     directory: true,
     multiple: false,
     defaultPath,
@@ -111,7 +111,7 @@ export async function pickFolder(defaultPath?: string): Promise<string | null> {
 export async function pickLibraryDb(
   defaultPath?: string,
 ): Promise<string | null> {
-  const selected = await open({
+  const selected = await openNativePicker({
     directory: false,
     multiple: false,
     defaultPath,

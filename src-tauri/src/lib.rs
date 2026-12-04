@@ -33,6 +33,11 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::Manager;
 
+/// Test seams for the real-app e2e suite: picker answers and crash points,
+/// compiled only with the `e2e-seams` feature (SPM-110, W5).
+#[cfg(feature = "e2e-seams")]
+mod e2e_seams;
+
 /// Shared app state: the persisted configuration, guarded by a mutex because
 /// Tauri commands may run on different threads. (Named SharedConfig, not
 /// AppState, to avoid colliding with the UI-facing AppStateDto / TS AppState.)
@@ -61,18 +66,69 @@ pub fn model_cache_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("models"))
 }
 
+/// Build the `main` window from its tauri.conf.json entry, which sets
+/// `create: false` so this is its only creation point. The e2e-seams build
+/// marks the webview (the `__SPM_E2E_SEAMS__` initialization script the
+/// frontend's picker seam reads, src/dialog-seam.ts — a plain build makes no
+/// seam IPC at all), hands msedgedriver's WebView2 variables to the webview
+/// before it exists (a built webview's browser arguments cannot change;
+/// `e2e_seams::webview2_driver_overrides`), and logs the URL the webview
+/// ENDS UP on from the page-load hook (the builder-time `window.url()` reads
+/// `about:blank`, before navigation — a smoke check on it is vacuous). The
+/// plain build gets the window tauri itself would have built from the same
+/// config: tauri's own setup runs this very `from_config(...).build()` for
+/// `create: true` windows right before the app's setup callback (tauri
+/// src/app.rs).
+fn build_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .cloned()
+        .ok_or("no `main` window in tauri.conf.json")?;
+    let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+    #[cfg(feature = "e2e-seams")]
+    let builder = builder
+        .initialization_script("window.__SPM_E2E_SEAMS__ = true;")
+        .on_page_load(|_webview, payload| {
+            // The URL after the load FINISHES: the smoke step waits for a
+            // line on the app's own origin, http://tauri.localhost, and
+            // fails on any other origin (the dev server, an error page) or
+            // on about:blank alone (SPM-110, W5 CI round 6 — the old
+            // builder-time note logged about:blank for a healthy build, so
+            // checking it could fail nothing; round 2 — "any URL but
+            // about:blank" let an error page count as loaded).
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                e2e_seams::note(&format!("page load finished at {}", payload.url()));
+            }
+        });
+    #[cfg(feature = "e2e-seams")]
+    let builder = e2e_seams::webview2_driver_overrides(builder);
+    builder.build()?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(feature = "e2e-seams")]
+    e2e_seams::init_log();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(pack_commands::LibraryLock::default())
         .setup(|app| {
+            build_main_window(app)?;
             let path = config_file_path(app.handle())?;
             let cfg = config::AppConfig::load(&path)?;
+            #[cfg(feature = "e2e-seams")]
+            e2e_seams::note("config loaded");
             app.manage(SharedConfig {
                 config: Mutex::new(cfg),
             });
             app.manage(ml::BackgroundRemover::new(model_cache_dir(app.handle())?, ml::model::MODEL));
+            #[cfg(feature = "e2e-seams")]
+            e2e_seams::note("setup complete");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -130,6 +186,8 @@ pub fn run() {
             pack_commands::thumbnail_image,
             drag_commands::drag_sticker,
             drag_commands::drag_thumbnail,
+            #[cfg(feature = "e2e-seams")]
+            e2e_seams::e2e_dialog_open,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

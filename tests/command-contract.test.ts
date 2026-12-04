@@ -95,7 +95,10 @@ function frontendCommands(): Set<string> {
 
 function registeredCommands(): Set<string> {
   const rust = readFileSync(new URL("../src-tauri/src/lib.rs", import.meta.url), "utf8")
-    .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+    .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "")
+    // Feature-gated handlers carry a cfg attribute (the e2e seams, SPM-110);
+    // strip it so the entry list stays a plain comma-separated path list.
+    .replace(/#\[cfg\([^)]*\)\]\s*/g, "");
   const handlers = [...rust.matchAll(/\.invoke_handler\(\s*tauri::generate_handler!\s*\[([^\]]*)\]\s*\)/g)];
   expect(handlers).toHaveLength(1);
   const entries = handlers[0][1].trim().replace(/,$/, "").split(",");

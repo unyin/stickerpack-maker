@@ -260,7 +260,7 @@ fn apply_new_order(
     deleted: &[Sticker],
     drop_files: &[String],
 ) -> Result<(), String> {
-    apply_new_order_with_fault(conn, dir, pack_id, slots, deleted, drop_files, &|_| Ok(()))
+    apply_new_order_with_fault(conn, dir, pack_id, slots, deleted, drop_files, &files::production_fault)
 }
 
 /// `apply_new_order` with the engine's crash-simulation seam (files.rs).
@@ -491,7 +491,7 @@ pub fn replace_sticker_file(
     sticker_id: i64,
     source: &Path,
 ) -> Result<Sticker, String> {
-    replace_sticker_file_with_fault(conn, library_dir, sticker_id, source, &|_| Ok(()))
+    replace_sticker_file_with_fault(conn, library_dir, sticker_id, source, &files::production_fault)
 }
 
 /// `replace_sticker_file` with the engine's crash-simulation seam (tests).

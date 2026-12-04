@@ -1,0 +1,472 @@
+name: Real-app e2e
+
+# Drives the REAL Tauri app on windows-latest through WebDriver: tauri-driver
+# (pinned) proxies to msedgedriver, which launches the release build with the
+# `e2e-seams` feature (tests/real-app, SPM-110, W5). The CHECKLIST lines it
+# automates are O-14, O-16, O-05 and O-13 (tests/e2e/CHECKLIST.md,
+# "Owner-only on the real platform"); what each test asserts is in its file
+# header and the W5 report.
+#
+# The suite is Windows-only here: the CHECKLIST lines name WebView2/Windows
+# facts, and the msedgedriver version must be derived from the runner's own
+# installed WebView2 runtime, at run time, on every run (it moves with the
+# runner image). A cheap ubuntu job keeps the suite compiling on Linux; it
+# cannot run there in this workflow because the runner's WebKitWebDriver is
+# not pinned and has not been proven against the suite. That job also
+# type-checks the suite's Windows-only #[cfg(windows)] code by cargo check-ing
+# it for the Windows target: `cargo check` needs no Windows linker, so a Linux
+# runner proves the MSVC build compiles the paths the host build never sees
+# (the round-2 lesson of o16's held-file leg).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: real-app-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Real app (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            tests/real-app -> target
+
+      - name: Install the frontend dependencies
+        run: bun install --frozen-lockfile
+
+      # The frontend is embedded into the app binary at compile time.
+      - name: Type-check and build the frontend
+        run: bun run build
+
+      # tauri-driver hands the app to msedgedriver; their versions must match
+      # the runner's INSTALLED WebView2 runtime, so the version is derived at
+      # run time. The primary source is the registry key WebView2's installer
+      # records its version in; the runtime's version folders are the
+      # fallback. Only folders whose name is a dotted quad count (the folder
+      # set also holds non-version entries such as "SetupMetrics").
+      - name: Install the msedgedriver matching the installed WebView2
+        shell: pwsh
+        run: |
+          $runtime = "C:\Program Files (x86)\Microsoft\EdgeWebView\Application"
+          $registry = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          $fromRegistry = $null
+          try { $fromRegistry = (Get-ItemProperty -Path $registry -ErrorAction Stop).pv } catch {}
+          Write-Host "WebView2 runtime version from the registry: $(if ($fromRegistry) { $fromRegistry } else { 'not found' })"
+          $newest = Get-ChildItem $runtime -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+          $fromFolders = if ($newest) { $newest.Name } else { $null }
+          Write-Host "WebView2 runtime version from the folders: $(if ($fromFolders) { $fromFolders } else { 'none' })"
+          $version = if ($fromRegistry) { $fromRegistry } else { $fromFolders }
+          if (-not $version) { throw "no WebView2 runtime version: neither the registry key $registry nor a dotted-quad folder under $runtime answers" }
+
+          # msedgedriver.azureedge.net no longer resolves; the live host is
+          # msedgedriver.microsoft.com. If the exact runtime version has no
+          # driver build, the newest driver of the same major version is the
+          # compatible fallback (LATEST_RELEASE_<major>).
+          $base = "https://msedgedriver.microsoft.com"
+          $zip = "$env:TEMP\edgedriver_win64.zip"
+          try {
+            Invoke-WebRequest -Uri "$base/$version/edgedriver_win64.zip" -OutFile $zip
+          } catch {
+            $major = $version.Split('.')[0]
+            Write-Host "no edgedriver build for WebView2 $version on $base; falling back to LATEST_RELEASE_$major"
+            $fallback = (Invoke-WebRequest -Uri "$base/LATEST_RELEASE_$major" -UseBasicParsing).Content.Trim()
+            if (-not $fallback) { throw "cannot read $base/LATEST_RELEASE_$major" }
+            Write-Host "latest driver for major version $major`: $fallback"
+            try {
+              Invoke-WebRequest -Uri "$base/$fallback/edgedriver_win64.zip" -OutFile $zip
+            } catch {
+              throw "cannot download msedgedriver: neither $version nor LATEST_RELEASE_$major ($fallback) is downloadable from $base; installed WebView2 runtime: $version"
+            }
+          }
+          Expand-Archive -Path $zip -DestinationPath "C:\edgedriver" -Force
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\edgedriver"
+          & "C:\edgedriver\msedgedriver.exe" --version
+
+      - name: Install tauri-driver (pinned)
+        run: cargo install tauri-driver --version 2.2.0 --locked
+
+      # The seam feature must be OFF in every normal and release build: prove
+      # the plain release binary contains none of its marker strings.
+      #
+      # `tauri/custom-protocol` must be ON in both builds below: without it
+      # tauri 2 compiles in dev mode (`dev = !custom-protocol`, its
+      # build.rs) and the webview loads `devUrl` (tauri src/manager/mod.rs
+      # `get_app_url`, `#[cfg(dev)]`) instead of the embedded `frontendDist`
+      # — CI round 5's app sat on Edge's "can't reach this page" for
+      # http://localhost:5173/. `tauri build` turns the feature on itself;
+      # plain `cargo build` must name it.
+      - name: Build the release app without the seams and prove they are absent
+        working-directory: src-tauri
+        shell: pwsh
+        run: |
+          cargo build --release --features tauri/custom-protocol
+          $binary = "target\release\stickerpack-maker.exe"
+          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($binary))
+          # The markers are the SPM_E2E_* environment variable NAMES: those
+          # strings exist ONLY in the Rust seam module
+          # (src-tauri/src/e2e_seams.rs), so a plain build genuinely cannot
+          # contain them. The webview flag (__SPM_E2E_SEAMS__) and the
+          # e2e_dialog_open command name are NOT markers: both also appear
+          # in the frontend bundle (src/dialog-seam.ts), brotli-compressed
+          # into the binary's embedded assets, so a byte grep for them would
+          # pass while the string is really there.
+          foreach ($marker in @("SPM_E2E_DIALOG_ANSWERS", "SPM_E2E_CRASH_FILE")) {
+            if ($text.Contains($marker)) { throw "the release build contains the seam marker $marker" }
+          }
+          Write-Host "the plain release binary contains none of the seam markers"
+
+      # build.rs embeds windows-app-manifest.xml into EVERY linked exe via
+      # /MANIFEST:EMBED + /MANIFESTINPUT (the MSVC linker), because
+      # tauri-build's own resource-compiler embedding cannot reach the lib's
+      # test targets. That is one of the plain build's deliberate deviations
+      # from a stock tauri-build app (the other: main window `create: false`
+      # + build_main_window in src-tauri/src/lib.rs).
+      #
+      # The two embeddings differ in ONE element. tauri-build embeds its
+      # default manifest FILE as it is. The linker instead merges the input
+      # into the manifest it generates, and "/MANIFEST ... without either
+      # /MANIFESTUAC or /DLL" puts link.exe's default UAC fragment in: a
+      # trustInfo element with requestedExecutionLevel asInvoker (link.exe
+      # docs, /MANIFEST and /MANIFESTINPUT). So the embedded manifest is
+      # tauri-build's default plus at most that one element, and this step
+      # proves exactly that — nothing more:
+      #
+      # - the reference is tauri-build's OWN file, read from the registry
+      #   source of the exact version Cargo.lock pins (not the repo copy,
+      #   which is only a copy of it);
+      # - the two manifests are compared as ELEMENT SETS, each element read
+      #   without formatting or ordering (namespace, name, attributes,
+      #   children), and both are printed;
+      # - every element of the reference must be in the embedded manifest;
+      # - any other element must be that asInvoker trustInfo, at most once.
+      #
+      # The Common Controls v6 dependency the dialog plugin needs is the
+      # reference's one element. This step runs BEFORE the seams build
+      # overwrites the plain exe in target/release.
+      - name: Check the plain exe's embedded app manifest against tauri-build's own
+        working-directory: src-tauri
+        shell: pwsh
+        run: |
+          $mt = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter mt.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "\\x64\\mt\.exe$" } |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $mt) { throw "no mt.exe under the Windows Kits (it ships with the Windows SDK on the runner)" }
+          Write-Host "using $($mt.FullName)"
+          $out = Join-Path $env:RUNNER_TEMP "app-manifest.xml"
+          & $mt.FullName -inputresource:"target\release\stickerpack-maker.exe;#1" -out:$out
+          if ($LASTEXITCODE -ne 0) { throw "mt.exe could not extract the manifest (exit $LASTEXITCODE)" }
+
+          # tauri-build's own default manifest: the version Cargo.lock pins,
+          # from the registry source under CARGO_HOME (cargo's default when
+          # the variable is unset: ~/.cargo).
+          $lock = Get-Content "Cargo.lock" -Raw
+          $entry = @($lock -split '(?m)^\[\[package\]\]\s*$' | Where-Object { $_ -match '(?m)^name = "tauri-build"\s*$' })
+          if ($entry.Count -ne 1) { throw "Cargo.lock names tauri-build $($entry.Count) times, expected once" }
+          if ($entry[0] -notmatch '(?m)^version = "([^"]+)"\s*$') { throw "Cargo.lock's tauri-build entry has no version" }
+          $version = $Matches[1]
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+          $reference = @(Get-ChildItem (Join-Path $cargoHome "registry\src") -Directory |
+            ForEach-Object { Join-Path $_.FullName "tauri-build-$version\src\windows-app-manifest.xml" } |
+            Where-Object { Test-Path $_ })
+          if ($reference.Count -ne 1) { throw "expected one tauri-build $version src\windows-app-manifest.xml under $cargoHome\registry\src, found $($reference.Count)" }
+          $extracted = [xml](Get-Content $out -Raw)
+          $default = [xml](Get-Content $reference[0] -Raw)
+
+          # One element as a string that ignores formatting and ordering:
+          # namespace, name, its attributes sorted, its child elements sorted
+          # the same way. Namespace declarations (xmlns) are not content:
+          # each element's namespace is read from the element itself.
+          function Get-ContentAttributes([System.Xml.XmlElement]$node) {
+            return @($node.Attributes | Where-Object { $_.Prefix -ne "xmlns" -and $_.Name -ne "xmlns" })
+          }
+          function Get-ElementText([System.Xml.XmlElement]$node) {
+            return "{$($node.NamespaceURI)}$($node.LocalName)[$(Get-AttributeText $node)]"
+          }
+          function Get-AttributeText([System.Xml.XmlElement]$node) {
+            return @(Get-ContentAttributes $node | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ";"
+          }
+          function Get-Canonical([System.Xml.XmlElement]$node) {
+            $children = @($node.ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] } | ForEach-Object { Get-Canonical $_ } | Sort-Object) -join "|"
+            return "$(Get-ElementText $node)($children)"
+          }
+          # The one element the linker may add: link.exe's default UAC
+          # fragment, and nothing else inside it.
+          function Test-AsInvokerTrustInfo([System.Xml.XmlElement]$node) {
+            $v3 = "urn:schemas-microsoft-com:asm.v3"
+            if ($node.LocalName -ne "trustInfo" -or $node.NamespaceURI -ne $v3 -or (Get-ContentAttributes $node).Count -ne 0) { return $false }
+            $security = @($node.ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] })
+            if ($security.Count -ne 1 -or $security[0].LocalName -ne "security" -or $security[0].NamespaceURI -ne $v3 -or (Get-ContentAttributes $security[0]).Count -ne 0) { return $false }
+            $privileges = @($security[0].ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] })
+            if ($privileges.Count -ne 1 -or $privileges[0].LocalName -ne "requestedPrivileges" -or $privileges[0].NamespaceURI -ne $v3 -or (Get-ContentAttributes $privileges[0]).Count -ne 0) { return $false }
+            $levels = @($privileges[0].ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] })
+            if ($levels.Count -ne 1 -or $levels[0].LocalName -ne "requestedExecutionLevel" -or $levels[0].NamespaceURI -ne $v3) { return $false }
+            $attributes = @(Get-ContentAttributes $levels[0])
+            if (@($attributes | Where-Object { $_.Name -notin @("level", "uiAccess") }).Count -ne 0) { return $false }
+            $level = @($attributes | Where-Object { $_.Name -eq "level" } | ForEach-Object { $_.Value })
+            $uiAccess = @($attributes | Where-Object { $_.Name -eq "uiAccess" } | ForEach-Object { $_.Value })
+            return ($level.Count -eq 1 -and $level[0] -eq "asInvoker") -and ($uiAccess.Count -eq 0 -or $uiAccess[0] -eq "false")
+          }
+          function Get-Children([System.Xml.XmlDocument]$doc) {
+            return @($doc.DocumentElement.ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] })
+          }
+
+          Write-Host "--- the manifest embedded in the plain release exe ($out):"
+          Write-Host (Get-Content $out -Raw)
+          Write-Host "--- tauri-build $version's own default ($($reference[0])):"
+          Write-Host (Get-Content $reference[0] -Raw)
+
+          foreach ($side in @(@("the embedded manifest", $extracted), @("tauri-build's default", $default))) {
+            $root = $side[1].DocumentElement
+            if ($root.LocalName -ne "assembly" -or $root.NamespaceURI -ne "urn:schemas-microsoft-com:asm.v1") {
+              throw "$($side[0]) has no <assembly> root in the assembly manifest namespace"
+            }
+          }
+          # The root's own name, namespace and attributes (its child elements
+          # are compared as a set below, where the one allowed extra lives).
+          $rootHave = Get-ElementText $extracted.DocumentElement
+          $rootWant = Get-ElementText $default.DocumentElement
+          if ($rootHave -ne $rootWant) {
+            throw "the embedded manifest's root element differs from tauri-build's default: $rootHave vs $rootWant"
+          }
+          $have = @(Get-Children $extracted)
+          $want = @(Get-Children $default)
+          $haveSet = @($have | ForEach-Object { Get-Canonical $_ })
+          $wantSet = @($want | ForEach-Object { Get-Canonical $_ })
+          Write-Host "the embedded manifest's elements ($($haveSet.Count)):"
+          $haveSet | ForEach-Object { Write-Host "  $_" }
+          Write-Host "tauri-build $version's default elements ($($wantSet.Count)):"
+          $wantSet | ForEach-Object { Write-Host "  $_" }
+
+          # The comparison keeps multiples: each default element is taken out
+          # of the embedded list once, and what remains is the extra.
+          $pool = [System.Collections.Generic.List[string]]::new()
+          foreach ($canonical in $haveSet) { $pool.Add($canonical) }
+          $missing = @()
+          foreach ($canonical in $wantSet) {
+            if ($pool.Contains($canonical)) { $null = $pool.Remove($canonical) } else { $missing += $canonical }
+          }
+          if ($missing.Count -ne 0) {
+            throw "the embedded manifest lacks an element of tauri-build's default manifest: $($missing -join ' ; ')"
+          }
+          $extraSet = @($pool)
+          $extra = @($have | Where-Object { $extraSet -contains (Get-Canonical $_) })
+          $trustInfos = @($extra | Where-Object { $_.LocalName -eq "trustInfo" })
+          if ($extra.Count -gt $trustInfos.Count) {
+            $others = @($extra | Where-Object { $_.LocalName -ne "trustInfo" } | ForEach-Object { Get-Canonical $_ })
+            throw "the embedded manifest holds elements that are neither tauri-build's default nor the linker's UAC fragment: $($others -join ' ; ')"
+          }
+          if ($trustInfos.Count -gt 1) { throw "the embedded manifest holds $($trustInfos.Count) trustInfo elements, expected at most one" }
+          if ($trustInfos.Count -eq 1 -and -not (Test-AsInvokerTrustInfo $trustInfos[0])) {
+            throw "the embedded manifest's extra trustInfo is not link.exe's default UAC fragment (requestedExecutionLevel asInvoker, nothing else): $(Get-Canonical $trustInfos[0])"
+          }
+          $identity = @($default.SelectNodes("/*[local-name()='assembly']/*[local-name()='dependency']/*[local-name()='dependentAssembly']/*[local-name()='assemblyIdentity']"))[0]
+          $what = if ($identity) { "$($identity.GetAttribute('name')) $($identity.GetAttribute('version'))" } else { "its $($wantSet.Count) element(s)" }
+          if ($trustInfos.Count -eq 1) {
+            Write-Host "the embedded manifest is tauri-build $version's default ($what) plus the linker's default UAC fragment: trustInfo / requestedExecutionLevel asInvoker"
+          } else {
+            Write-Host "the embedded manifest is exactly tauri-build $version's default ($what): no extra element"
+          }
+          Copy-Item $out "app-manifest.xml"
+
+      - name: Upload the embedded app manifest
+        uses: actions/upload-artifact@v7
+        with:
+          name: plain-release-app-manifest
+          path: src-tauri/app-manifest.xml
+          if-no-files-found: error
+
+      - name: Build the release app with the seams
+        working-directory: src-tauri
+        # Same `tauri/custom-protocol` as the plain build above: the suite's
+        # binary must load the embedded frontend like a real release.
+        run: cargo build --release --features e2e-seams,tauri/custom-protocol
+
+      # A cheap gate before the suite: launch the built exe directly, no
+      # driver, and watch its own log (the seam build writes app.log beside
+      # its seam files) and its stderr. This tells "the app cannot start"
+      # apart from "the driver cannot attach" without reading WebDriver tea
+      # leaves. Killed by the captured PID, tree-wide, like the suite kills
+      # its drivers — on every path, the try/finally sees to that.
+      - name: Smoke-launch the built app (no driver)
+        working-directory: src-tauri
+        shell: pwsh
+        env:
+          SPM_E2E_LOGS: ${{ github.workspace }}\real-app-logs
+        run: |
+          $logs = Join-Path $env:SPM_E2E_LOGS "smoke"
+          New-Item -ItemType Directory -Force -Path $logs | Out-Null
+          # The seam variables the suite sets too: the app's own log lands
+          # in the answers file's folder (e2e_seams.rs init_log derives its
+          # directory from the answers file's parent — the one shared
+          # contract with the harness and this step); [] answers every
+          # picker with cancel, and the crash file never names a fault point.
+          $env:SPM_E2E_DIALOG_ANSWERS = Join-Path $logs "dialog-answers.json"
+          Set-Content -Path $env:SPM_E2E_DIALOG_ANSWERS -Value "[]"
+          $env:SPM_E2E_CRASH_FILE = Join-Path $logs "crash-point.txt"
+          $appLog = Join-Path $logs "app.log"
+          $exe = (Resolve-Path "target\release\stickerpack-maker.exe").Path
+          $p = $null
+          try {
+            $p = Start-Process -FilePath $exe -PassThru `
+              -RedirectStandardError (Join-Path $logs "stderr.txt") `
+              -RedirectStandardOutput (Join-Path $logs "stdout.txt")
+            # "setup complete" is the seam log's last setup milestone
+            # (src-tauri/src/lib.rs: config loaded, then setup complete).
+            # Poll the app's own log for it under a deadline instead of
+            # sleeping a fixed 10 s: a fixed sleep says nothing about
+            # readiness, and an app that hangs before setup never gets
+            # caught by a liveness check alone.
+            $deadline = (Get-Date).AddSeconds(60)
+            $ready = $false
+            while ((Get-Date) -lt $deadline) {
+              if ($p.HasExited) { throw "smoke: the app exited by itself with code $($p.ExitCode) — an app-start problem, not a driver problem" }
+              if ((Test-Path $appLog) -and (Select-String -Path $appLog -Pattern "setup complete" -Quiet)) { $ready = $true; break }
+              Start-Sleep -Milliseconds 250
+            }
+            if (-not $ready) {
+              throw "smoke: the app's log shows no 'setup complete' line within 60 s — the app never finished its setup; the log and stderr in this step's tail say why"
+            }
+            Write-Host "smoke: setup complete, and the app is still running"
+
+            # The URL the webview ENDS UP on: the seams build logs every
+            # page-load Finished event ("page load finished at <url>",
+            # src-tauri/src/lib.rs on_page_load). The old builder-time URL
+            # note always read about:blank — the URL before navigation —
+            # so a check on it could fail nothing (CI round 6).
+            #
+            # The app has loaded only when a line names the app's own
+            # origin, http://tauri.localhost: the origin tauri serves the
+            # embedded frontend from on Windows (tauri src/protocol/mod.rs
+            # `origin`: `http://{scheme}.localhost`, https only for a webview
+            # built with use_https_scheme, which this app is not; CI round
+            # 7's log showed the load at http://tauri.localhost/). "Any URL
+            # but about:blank" was the old rule, and an error page passes it:
+            # a page on any OTHER origin (Edge's error pages, the dev server)
+            # fails at once, and a deadline with only about:blank lines
+            # means the frontend never loaded. The lines are read as a SET,
+            # not "the first one": the webview's own first document is
+            # about:blank.
+            $appOrigin = "http://tauri.localhost"
+            function Get-PageLoads {
+              return @(Get-Content $appLog -ErrorAction SilentlyContinue |
+                Where-Object { $_ -like "e2e-seams: page load finished at *" } |
+                ForEach-Object { $_ -replace "^e2e-seams: page load finished at ", "" })
+            }
+            function Test-OnAppOrigin([string]$url) {
+              $uri = $null
+              if (-not [System.Uri]::TryCreate($url, [System.UriKind]::Absolute, [ref]$uri)) { return $false }
+              return ($uri.Scheme -eq "http") -and ($uri.Host -eq "tauri.localhost")
+            }
+            $deadline = (Get-Date).AddSeconds(30)
+            $loaded = $null
+            while (((Get-Date) -lt $deadline) -and (-not $loaded)) {
+              $urls = Get-PageLoads
+              $other = $urls | Where-Object { ($_ -ne "about:blank") -and -not (Test-OnAppOrigin $_) } | Select-Object -First 1
+              if ($other) {
+                if ($other -like "http://localhost:5173*") {
+                  throw "smoke: the webview loaded the dev server ($($other)): the binary was built without tauri/custom-protocol"
+                }
+                throw "smoke: the webview finished loading a page that is not the app ($($other)): the embedded frontend is served from $appOrigin, so an error page or any other origin means it did not load (page loads: $($urls -join ', '))"
+              }
+              $loaded = $urls | Where-Object { Test-OnAppOrigin $_ } | Select-Object -First 1
+              if (-not $loaded) { Start-Sleep -Milliseconds 250 }
+            }
+            $urls = Get-PageLoads
+            if (-not $loaded) {
+              if ($urls.Count -eq 0) {
+                throw "smoke: the app's log has no 'page load finished at <url>' line within 30 s — the webview never finished loading"
+              }
+              throw "smoke: the webview finished loading only at about:blank (page loads: $($urls -join ', ')) — the frontend never loaded"
+            }
+            Write-Host "smoke: the webview finished loading the app at $loaded (origin $appOrigin; page loads: $($urls -join ', '))"
+          } finally {
+            # Every path dumps the logs and kills the app by its captured
+            # PID, tree-wide (the try/finally is the round-1 review item:
+            # taskkill used to run on the success path only).
+            Write-Host "--- the app's own log:"
+            Get-Content $appLog -ErrorAction SilentlyContinue
+            Write-Host "--- its stderr:"
+            Get-Content (Join-Path $logs "stderr.txt") -ErrorAction SilentlyContinue
+            if ($p -and -not $p.HasExited) {
+              taskkill /PID $p.Id /T /F | Out-Null
+              Write-Host "smoke: the app was killed by its captured PID"
+            }
+          }
+
+      - name: Run the real-app suite
+        working-directory: tests/real-app
+        shell: pwsh
+        env:
+          SPM_E2E_LOGS: ${{ github.workspace }}\real-app-logs
+        run: cargo test -- --nocapture --test-threads=1
+
+      # What the run leaves behind on failure, all under SPM_E2E_LOGS: the
+      # suite's per-test dirs (the seam files, the app's own log with its
+      # captured panics, the tauri-driver log — which also carries
+      # msedgedriver's stderr log, tauri-driver 2.2.0 nulls only its stdout
+      # and has no --verbose passthrough — and the failure screenshots),
+      # plus the smoke step's folder. The old runner.temp pattern never
+      # matched: a step's %TEMP% is not the runner's temp dir.
+      - name: Upload the logs and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-app-e2e-logs
+          path: real-app-logs
+          if-no-files-found: warn
+
+  linux-compile:
+    name: Real-app suite compiles (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tests/real-app -> target
+
+      # Compiling the suite needs no webview libraries; running it would need
+      # a matching WebKitWebDriver, which this job deliberately does not try.
+      - name: Build the suite without running it
+        working-directory: tests/real-app
+        run: cargo test --no-run
+
+      # The suite's Windows-only code paths (the #[cfg(windows)] legs) are
+      # invisible to the host build above, so check them for the Windows
+      # target too; `cargo check` links nothing and needs no MSVC toolchain.
+      - name: Type-check the Windows-only legs
+        working-directory: tests/real-app
+        run: cargo check --tests --target x86_64-pc-windows-msvc
