@@ -74,7 +74,7 @@ Glow (including Glow on text), but Outline on an editable text layer is a style 
 raster bake: the preview and Apply both use the text-rendering path (`outlinedTextRender` →
 `editor_render_text`). Apply renders the text again through that path, a second Rust draw from
 the same style that therefore matches the preview, and commits the layer's outline style with
-that render: one undo step, the text stays editable, nothing is baked into pixels. On the raster path, Apply
-reuses the finished render for the current request or the one being drawn, and starts a render
-when no matching one exists (`EffectPreview.result`), so Apply can still pay a draw the preview
-has not yet done.
+that render: one undo step, the text stays editable, nothing is baked into pixels. On the raster
+path, Apply reuses the finished render for the current request or the one being drawn, and
+starts a render when no matching one exists (`EffectPreview.result`), so Apply can still pay a
+draw the preview has not yet done.
