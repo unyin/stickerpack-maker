@@ -93,10 +93,13 @@ fn build_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
     let builder = builder
         .initialization_script("window.__SPM_E2E_SEAMS__ = true;")
         .on_page_load(|_webview, payload| {
-            // The URL after the load FINISHES: the smoke step waits for this
-            // line and fails on the dev server or about:blank (SPM-110, W5
-            // CI round 6 — the old builder-time note logged about:blank for
-            // a healthy build, so checking it could fail nothing).
+            // The URL after the load FINISHES: the smoke step waits for a
+            // line on the app's own origin, http://tauri.localhost, and
+            // fails on any other origin (the dev server, an error page) or
+            // on about:blank alone (SPM-110, W5 CI round 6 — the old
+            // builder-time note logged about:blank for a healthy build, so
+            // checking it could fail nothing; round 2 — "any URL but
+            // about:blank" let an error page count as loaded).
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 e2e_seams::note(&format!("page load finished at {}", payload.url()));
             }

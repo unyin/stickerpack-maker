@@ -31,7 +31,12 @@ fn main() {
 /// instead of tauri-build's resource compiler (the documented Tauri approach
 /// for manifests that must also reach test targets). The file mirrors
 /// tauri-build's own default manifest exactly: the Common Controls v6
-/// dependency the dialog plugin needs.
+/// dependency the dialog plugin needs. The embedded RESULT is that file
+/// plus link.exe's default UAC fragment (asInvoker): the linker merges the
+/// input into the manifest it generates instead of embedding the file as
+/// it is. The CI workflow's manifest step proves the embedded manifest is
+/// exactly that (real-app-e2e.yml, "Check the plain exe's embedded app
+/// manifest").
 fn embed_manifest() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
         .join("windows-app-manifest.xml");

@@ -141,19 +141,34 @@ jobs:
           Write-Host "the plain release binary contains none of the seam markers"
 
       # build.rs embeds windows-app-manifest.xml into EVERY linked exe via
-      # /MANIFEST:EMBED (the MSVC linker), because tauri-build's own
-      # resource-compiler embedding cannot reach test targets. That is one
-      # of the plain build's two deliberate deviations from a stock
-      # tauri-build app (the other: main window `create: false` +
-      # build_main_window in src-tauri/src/lib.rs), so prove the embedded
-      # manifest is exactly what tauri-build itself would have embedded:
-      # the repo's windows-app-manifest.xml is copied verbatim from
-      # tauri-build 2.7.6's default (tauri-build/src/windows-app-manifest.xml,
-      # embedded through include_str! at tauri-build/src/lib.rs
-      # `WindowsAttributes::app_manifest`) — the Common Controls v6
-      # dependency the dialog plugin needs. This step runs BEFORE the seams
-      # build overwrites the plain exe in target/release.
-      - name: Check the plain exe's embedded app manifest
+      # /MANIFEST:EMBED + /MANIFESTINPUT (the MSVC linker), because
+      # tauri-build's own resource-compiler embedding cannot reach the lib's
+      # test targets. That is one of the plain build's deliberate deviations
+      # from a stock tauri-build app (the other: main window `create: false`
+      # + build_main_window in src-tauri/src/lib.rs).
+      #
+      # The two embeddings differ in ONE element. tauri-build embeds its
+      # default manifest FILE as it is. The linker instead merges the input
+      # into the manifest it generates, and "/MANIFEST ... without either
+      # /MANIFESTUAC or /DLL" puts link.exe's default UAC fragment in: a
+      # trustInfo element with requestedExecutionLevel asInvoker (link.exe
+      # docs, /MANIFEST and /MANIFESTINPUT). So the embedded manifest is
+      # tauri-build's default plus at most that one element, and this step
+      # proves exactly that — nothing more:
+      #
+      # - the reference is tauri-build's OWN file, read from the registry
+      #   source of the exact version Cargo.lock pins (not the repo copy,
+      #   which is only a copy of it);
+      # - the two manifests are compared as ELEMENT SETS, each element read
+      #   without formatting or ordering (namespace, name, attributes,
+      #   children), and both are printed;
+      # - every element of the reference must be in the embedded manifest;
+      # - any other element must be that asInvoker trustInfo, at most once.
+      #
+      # The Common Controls v6 dependency the dialog plugin needs is the
+      # reference's one element. This step runs BEFORE the seams build
+      # overwrites the plain exe in target/release.
+      - name: Check the plain exe's embedded app manifest against tauri-build's own
         working-directory: src-tauri
         shell: pwsh
         run: |
@@ -165,17 +180,117 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP "app-manifest.xml"
           & $mt.FullName -inputresource:"target\release\stickerpack-maker.exe;#1" -out:$out
           if ($LASTEXITCODE -ne 0) { throw "mt.exe could not extract the manifest (exit $LASTEXITCODE)" }
+
+          # tauri-build's own default manifest: the version Cargo.lock pins,
+          # from the registry source under CARGO_HOME (cargo's default when
+          # the variable is unset: ~/.cargo).
+          $lock = Get-Content "..\Cargo.lock" -Raw
+          $entry = @($lock -split '(?m)^\[\[package\]\]\s*$' | Where-Object { $_ -match '(?m)^name = "tauri-build"\s*$' })
+          if ($entry.Count -ne 1) { throw "Cargo.lock names tauri-build $($entry.Count) times, expected once" }
+          if ($entry[0] -notmatch '(?m)^version = "([^"]+)"\s*$') { throw "Cargo.lock's tauri-build entry has no version" }
+          $version = $Matches[1]
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+          $reference = @(Get-ChildItem (Join-Path $cargoHome "registry\src") -Directory |
+            ForEach-Object { Join-Path $_.FullName "tauri-build-$version\src\windows-app-manifest.xml" } |
+            Where-Object { Test-Path $_ })
+          if ($reference.Count -ne 1) { throw "expected one tauri-build $version src\windows-app-manifest.xml under $cargoHome\registry\src, found $($reference.Count)" }
           $extracted = [xml](Get-Content $out -Raw)
-          $default = [xml](Get-Content "windows-app-manifest.xml" -Raw)
-          $dep = $extracted.assembly.dependency.dependentAssembly.assemblyIdentity
-          $want = $default.assembly.dependency.dependentAssembly.assemblyIdentity
-          foreach ($name in @("type", "name", "version", "processorArchitecture", "publicKeyToken", "language")) {
-            if ($dep.$name -ne $want.$name) {
-              throw "the embedded manifest's Common Controls dependency $name is '$($dep.$name)', the repo file (tauri-build's default) says '$($want.$name)'"
+          $default = [xml](Get-Content $reference[0] -Raw)
+
+          # One element as a string that ignores formatting and ordering:
+          # namespace, name, its attributes sorted, its child elements sorted
+          # the same way. Namespace declarations (xmlns) are not content:
+          # each element's namespace is read from the element itself.
+          function Get-ContentAttributes([System.Xml.XmlElement]$node) {
+            return @($node.Attributes | Where-Object { $_.Prefix -ne "xmlns" -and $_.Name -ne "xmlns" })
+          }
+          function Get-ElementText([System.Xml.XmlElement]$node) {
+            return "{$($node.NamespaceURI)}$($node.LocalName)[$(Get-AttributeText $node)]"
+          }
+          function Get-AttributeText([System.Xml.XmlElement]$node) {
+            return @(Get-ContentAttributes $node | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ";"
+          }
+          function Get-Canonical([System.Xml.XmlElement]$node) {
+            $children = @($node.ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] } | ForEach-Object { Get-Canonical $_ } | Sort-Object) -join "|"
+            return "$(Get-ElementText $node)($children)"
+          }
+          # The one element the linker may add: link.exe's default UAC
+          # fragment, and nothing else inside it.
+          function Test-AsInvokerTrustInfo([System.Xml.XmlElement]$node) {
+            $v3 = "urn:schemas-microsoft-com:asm.v3"
+            if ($node.LocalName -ne "trustInfo" -or $node.NamespaceURI -ne $v3 -or (Get-ContentAttributes $node).Count -ne 0) { return $false }
+            $security = @($node.ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] })
+            if ($security.Count -ne 1 -or $security[0].LocalName -ne "security" -or $security[0].NamespaceURI -ne $v3 -or (Get-ContentAttributes $security[0]).Count -ne 0) { return $false }
+            $privileges = @($security[0].ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] })
+            if ($privileges.Count -ne 1 -or $privileges[0].LocalName -ne "requestedPrivileges" -or $privileges[0].NamespaceURI -ne $v3 -or (Get-ContentAttributes $privileges[0]).Count -ne 0) { return $false }
+            $levels = @($privileges[0].ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] })
+            if ($levels.Count -ne 1 -or $levels[0].LocalName -ne "requestedExecutionLevel" -or $levels[0].NamespaceURI -ne $v3) { return $false }
+            $attributes = @(Get-ContentAttributes $levels[0])
+            if (@($attributes | Where-Object { $_.Name -notin @("level", "uiAccess") }).Count -ne 0) { return $false }
+            $level = @($attributes | Where-Object { $_.Name -eq "level" } | ForEach-Object { $_.Value })
+            $uiAccess = @($attributes | Where-Object { $_.Name -eq "uiAccess" } | ForEach-Object { $_.Value })
+            return ($level.Count -eq 1 -and $level[0] -eq "asInvoker") -and ($uiAccess.Count -eq 0 -or $uiAccess[0] -eq "false")
+          }
+          function Get-Children([System.Xml.XmlDocument]$doc) {
+            return @($doc.DocumentElement.ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] })
+          }
+
+          Write-Host "--- the manifest embedded in the plain release exe ($out):"
+          Write-Host (Get-Content $out -Raw)
+          Write-Host "--- tauri-build $version's own default ($($reference[0])):"
+          Write-Host (Get-Content $reference[0] -Raw)
+
+          foreach ($side in @(@("the embedded manifest", $extracted), @("tauri-build's default", $default))) {
+            $root = $side[1].DocumentElement
+            if ($root.LocalName -ne "assembly" -or $root.NamespaceURI -ne "urn:schemas-microsoft-com:asm.v1") {
+              throw "$($side[0]) has no <assembly> root in the assembly manifest namespace"
             }
           }
-          Write-Host "the embedded manifest carries tauri-build's default Common Controls v6 dependency:"
-          Write-Host "  name=$($dep.name) version=$($dep.version) processorArchitecture=$($dep.processorArchitecture) publicKeyToken=$($dep.publicKeyToken) language=$($dep.language)"
+          # The root's own name, namespace and attributes (its child elements
+          # are compared as a set below, where the one allowed extra lives).
+          $rootHave = Get-ElementText $extracted.DocumentElement
+          $rootWant = Get-ElementText $default.DocumentElement
+          if ($rootHave -ne $rootWant) {
+            throw "the embedded manifest's root element differs from tauri-build's default: $rootHave vs $rootWant"
+          }
+          $have = @(Get-Children $extracted)
+          $want = @(Get-Children $default)
+          $haveSet = @($have | ForEach-Object { Get-Canonical $_ })
+          $wantSet = @($want | ForEach-Object { Get-Canonical $_ })
+          Write-Host "the embedded manifest's elements ($($haveSet.Count)):"
+          $haveSet | ForEach-Object { Write-Host "  $_" }
+          Write-Host "tauri-build $version's default elements ($($wantSet.Count)):"
+          $wantSet | ForEach-Object { Write-Host "  $_" }
+
+          # The comparison keeps multiples: each default element is taken out
+          # of the embedded list once, and what remains is the extra.
+          $pool = [System.Collections.Generic.List[string]]::new()
+          foreach ($canonical in $haveSet) { $pool.Add($canonical) }
+          $missing = @()
+          foreach ($canonical in $wantSet) {
+            if ($pool.Contains($canonical)) { $null = $pool.Remove($canonical) } else { $missing += $canonical }
+          }
+          if ($missing.Count -ne 0) {
+            throw "the embedded manifest lacks an element of tauri-build's default manifest: $($missing -join ' ; ')"
+          }
+          $extraSet = @($pool)
+          $extra = @($have | Where-Object { $extraSet -contains (Get-Canonical $_) })
+          $trustInfos = @($extra | Where-Object { $_.LocalName -eq "trustInfo" })
+          if ($extra.Count -gt $trustInfos.Count) {
+            $others = @($extra | Where-Object { $_.LocalName -ne "trustInfo" } | ForEach-Object { Get-Canonical $_ })
+            throw "the embedded manifest holds elements that are neither tauri-build's default nor the linker's UAC fragment: $($others -join ' ; ')"
+          }
+          if ($trustInfos.Count -gt 1) { throw "the embedded manifest holds $($trustInfos.Count) trustInfo elements, expected at most one" }
+          if ($trustInfos.Count -eq 1 -and -not (Test-AsInvokerTrustInfo $trustInfos[0])) {
+            throw "the embedded manifest's extra trustInfo is not link.exe's default UAC fragment (requestedExecutionLevel asInvoker, nothing else): $(Get-Canonical $trustInfos[0])"
+          }
+          $identity = @($default.SelectNodes("/*[local-name()='assembly']/*[local-name()='dependency']/*[local-name()='dependentAssembly']/*[local-name()='assemblyIdentity']"))[0]
+          $what = if ($identity) { "$($identity.GetAttribute('name')) $($identity.GetAttribute('version'))" } else { "its $($wantSet.Count) element(s)" }
+          if ($trustInfos.Count -eq 1) {
+            Write-Host "the embedded manifest is tauri-build $version's default ($what) plus the linker's default UAC fragment: trustInfo / requestedExecutionLevel asInvoker"
+          } else {
+            Write-Host "the embedded manifest is exactly tauri-build $version's default ($what): no extra element"
+          }
           Copy-Item $out "app-manifest.xml"
 
       - name: Upload the embedded app manifest
@@ -244,38 +359,51 @@ jobs:
             # note always read about:blank — the URL before navigation —
             # so a check on it could fail nothing (CI round 6).
             #
-            # The lines are read as a SET, not "the first one": the webview's
-            # own first document is about:blank, and whether WebView2 raises
-            # a Finished event for it is not something to bet a CI round on.
-            # The app has loaded once any line names a URL that is neither
-            # about:blank nor the dev server; a dev-server line fails at
-            # once (a binary built without tauri/custom-protocol lands
-            # there, CI round 5); a deadline with only about:blank lines
-            # means the frontend never loaded.
+            # The app has loaded only when a line names the app's own
+            # origin, http://tauri.localhost: the origin tauri serves the
+            # embedded frontend from on Windows (tauri src/protocol/mod.rs
+            # `origin`: `http://{scheme}.localhost`, https only for a webview
+            # built with use_https_scheme, which this app is not; CI round
+            # 7's log showed the load at http://tauri.localhost/). "Any URL
+            # but about:blank" was the old rule, and an error page passes it:
+            # a page on any OTHER origin (Edge's error pages, the dev server)
+            # fails at once, and a deadline with only about:blank lines
+            # means the frontend never loaded. The lines are read as a SET,
+            # not "the first one": the webview's own first document is
+            # about:blank.
+            $appOrigin = "http://tauri.localhost"
+            function Get-PageLoads {
+              return @(Get-Content $appLog -ErrorAction SilentlyContinue |
+                Where-Object { $_ -like "e2e-seams: page load finished at *" } |
+                ForEach-Object { $_ -replace "^e2e-seams: page load finished at ", "" })
+            }
+            function Test-OnAppOrigin([string]$url) {
+              $uri = $null
+              if (-not [System.Uri]::TryCreate($url, [System.UriKind]::Absolute, [ref]$uri)) { return $false }
+              return ($uri.Scheme -eq "http") -and ($uri.Host -eq "tauri.localhost")
+            }
             $deadline = (Get-Date).AddSeconds(30)
             $loaded = $null
             while (((Get-Date) -lt $deadline) -and (-not $loaded)) {
-              $urls = @(Get-Content $appLog -ErrorAction SilentlyContinue |
-                Where-Object { $_ -like "e2e-seams: page load finished at *" } |
-                ForEach-Object { $_ -replace "^e2e-seams: page load finished at ", "" })
-              foreach ($seen in $urls) {
-                if ($seen -like "http://localhost:5173*") {
-                  throw "smoke: the webview loaded the dev server ($seen): the binary was built without tauri/custom-protocol"
+              $urls = Get-PageLoads
+              $other = $urls | Where-Object { ($_ -ne "about:blank") -and -not (Test-OnAppOrigin $_) } | Select-Object -First 1
+              if ($other) {
+                if ($other -like "http://localhost:5173*") {
+                  throw "smoke: the webview loaded the dev server ($($other)): the binary was built without tauri/custom-protocol"
                 }
+                throw "smoke: the webview finished loading a page that is not the app ($($other)): the embedded frontend is served from $appOrigin, so an error page or any other origin means it did not load (page loads: $($urls -join ', '))"
               }
-              $loaded = $urls | Where-Object { $_ -ne "about:blank" } | Select-Object -First 1
+              $loaded = $urls | Where-Object { Test-OnAppOrigin $_ } | Select-Object -First 1
               if (-not $loaded) { Start-Sleep -Milliseconds 250 }
             }
-            $urls = @(Get-Content $appLog -ErrorAction SilentlyContinue |
-              Where-Object { $_ -like "e2e-seams: page load finished at *" } |
-              ForEach-Object { $_ -replace "^e2e-seams: page load finished at ", "" })
+            $urls = Get-PageLoads
             if (-not $loaded) {
               if ($urls.Count -eq 0) {
                 throw "smoke: the app's log has no 'page load finished at <url>' line within 30 s — the webview never finished loading"
               }
               throw "smoke: the webview finished loading only at about:blank (page loads: $($urls -join ', ')) — the frontend never loaded"
             }
-            Write-Host "smoke: the webview finished loading at $loaded (page loads: $($urls -join ', '))"
+            Write-Host "smoke: the webview finished loading the app at $loaded (origin $appOrigin; page loads: $($urls -join ', '))"
           } finally {
             # Every path dumps the logs and kills the app by its captured
             # PID, tree-wide (the try/finally is the round-1 review item:
