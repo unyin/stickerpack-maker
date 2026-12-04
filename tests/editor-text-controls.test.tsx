@@ -65,8 +65,8 @@ test("the controls keep the section's order, names and tooltips, on shadcn compo
   expect(html).toContain('<span class="editor-cap">Text colour</span>');
   expect(html).toContain('<span class="editor-cap">Outline colour</span>');
   // The two number rows keep the panel's field-row wrappers (the 4px column).
-  expect(html).toContain('<label class="editor-field editor-field-indent">Size ');
-  expect(html).toContain('<label class="editor-field editor-field-indent">Outline ');
+  expect(html).toContain('<label class="editor-field editor-field-indent editor-field-nowrap">Size ');
+  expect(html).toContain('<label class="editor-field editor-field-indent editor-field-nowrap">Outline ');
   expect(tagOf(html, 'aria-label="Text outline width"')).toContain('min="0" max="100"');
 });
 

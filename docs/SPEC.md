@@ -428,7 +428,7 @@ or Settings, a long pack Title).
   validated drop-in or via Editor, §5 replacement rules below); **Send to pack…**; **Open in
   explorer** (folder opens with the file selected; the button ends with an "opens in another
   program" icon, as every Open in explorer button does); **Delete** (confirmation dialog
-  showing preview + emoji, then permanent; Delete key shortcut). No double-click behavior in
+  showing the preview and position (no Emoji String; owner 2026-12-04), then permanent; Delete key shortcut). No double-click behavior in
   v1.
 
 ### Aggregate panel (multiple selection)

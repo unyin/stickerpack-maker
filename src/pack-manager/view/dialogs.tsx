@@ -6,6 +6,7 @@
 import { createRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { Picker } from "../../components/picker";
 import { Tip } from "../../components/Tip";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Input } from "../../components/ui/input";
@@ -33,6 +34,7 @@ import {
   REVERT_TO_DRAFT_WARNING,
   sendReportText,
   statusLabel,
+  statusVariant,
   STICKER_RULE,
   stickerCountText,
   thumbnailFormat,
@@ -48,9 +50,9 @@ import { PreviewImage, type Previews } from "./previews";
 export function StatusBadge({ status, reserve = false }: { status: Pack["status"]; reserve?: boolean }) {
   const label = statusLabel(status);
   return (
-    <span className={`pm-badge pm-badge-${status}`}>
+    <Badge variant={statusVariant(status)} className="pm-status-badge w-14 justify-center text-center">
       {reserve ? <ReservedLabel shown={label} other={statusLabel(status === "live" ? "draft" : "live")} /> : label}
-    </span>
+    </Badge>
   );
 }
 
@@ -277,8 +279,8 @@ function CreatePackBody({
 }
 
 /**
- * One sticker as a confirmation card: its preview (or the Missing art), its
- * position and its Emoji String, or "no emoji". `large` is the single-sticker
+ * One sticker as a confirmation card: its preview (or the Missing art) and its
+ * position; no Emoji String (owner revision 2026-12-04, SPM-112). `large` is the single-sticker
  * confirmation, which shows it bigger (`pm-confirm-card large`).
  */
 function StickerCard({ sticker, previews, large }: { sticker: StickerView; previews: Previews; large: boolean }) {
@@ -290,8 +292,7 @@ function StickerCard({ sticker, previews, large }: { sticker: StickerView; previ
         <PreviewImage promise={previews.sticker(sticker.id, sticker.format)} alt={`Sticker ${sticker.position}`} className="pm-confirm-img" />
       )}
       <figcaption>
-        <span className="pm-pos">{`#${sticker.position}`}</span>{" "}
-        {sticker.emojiString === "" ? <span className="muted">no emoji</span> : <span className="pm-emoji">{sticker.emojiString}</span>}
+        <span className="pm-pos">{`#${sticker.position}`}</span>
       </figcaption>
     </figure>
   );
