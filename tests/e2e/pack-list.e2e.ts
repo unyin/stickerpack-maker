@@ -100,7 +100,7 @@ e2e("[PL-03] New pack… derives the Short Name from the Title and opens the new
   expect(await titles(pm)).toEqual(["My New Pack", "Cats"]);
 });
 
-e2e("[PL-04] New pack… refuses a taken Short Name with the core's message; an edited Short Name is never derived again", async (e) => {
+e2e("[PL-04] New pack… refuses a taken Short Name with the core's message; an edited Short Name is not derived again until it is cleared", async (e) => {
   const pm = new Pm(e);
   await pm.showList();
   await pm.page.locator('section.pm-list button:has-text("New pack…")').click();
