@@ -1,10 +1,13 @@
 // The Pack Manager's dialogs (SPEC §5): create pack, sticker delete
 // confirmations with previews, Send to pack, and the hard block for files
-// that are not valid stickers.
-import { createRef, useEffect, useImperativeHandle, useRef, type Ref } from "react";
-import { el, errorMessage } from "../../ui";
-import { Combobox } from "../../combobox";
-import { defaultPackId, initialFocus, packMemory } from "../model/pack-memory";
+// that are not valid stickers. Every body here is React, rendered by the
+// shared dialog (src/react/app-dialog.tsx); each orchestrator below stays a
+// plain async function that opens the dialog and awaits its result.
+import { createRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import { Picker } from "../../components/picker";
+import { Tip } from "../../components/Tip";
+import { errorMessage } from "../../ui";
+import { defaultPackId, packMemory } from "../model/pack-memory";
 import {
   createPack,
   isSendFailure,
@@ -31,20 +34,13 @@ import {
   stickerCountText,
   thumbnailFormat,
 } from "../model/messages";
-import { openDialog, type DialogHandle } from "../../dialog";
-import { bridgeDialog, bridgedConfirm } from "../../react/bridge";
+import { confirmChoice, openDialog, type DialogHandle } from "../../react/app-dialog";
 import { PreviewImage, type Previews } from "./previews";
 
-/** `reserve`: keep the width of the other status's label too (the pack header; see reservedLabel). */
-export function statusBadge(status: Pack["status"], reserve = false): HTMLElement {
-  const label = statusLabel(status);
-  return el("span", { class: `pm-badge pm-badge-${status}` }, reserve ? reservedLabel(label, statusLabel(status === "live" ? "draft" : "live")) : label);
-}
-
 /**
- * React twin of `statusBadge`: the plain label, or — in the pack header, where
- * a neighbour holds still — the reserved variant. The Pack list's status cell
- * has no neighbour, so it takes the plain one.
+ * A pack's status badge: the plain label, or — in the pack header, where a
+ * neighbour holds still — the reserved variant. The Pack list's status cell has
+ * no neighbour, so it takes the plain one.
  */
 export function StatusBadge({ status, reserve = false }: { status: Pack["status"]; reserve?: boolean }) {
   const label = statusLabel(status);
@@ -63,11 +59,6 @@ export function StatusBadge({ status, reserve = false }: { status: Pack["status"
  * the longer of the two in whatever font the system draws, with no magic pixel
  * width to break on Windows.
  */
-export function reservedLabel(shown: string, other: string): HTMLElement {
-  return el("span", { class: "pm-reserve" }, el("span", {}, shown), el("span", { class: "pm-reserve-twin", "aria-hidden": "true" }, other));
-}
-
-/** React twin of `reservedLabel`: the same markup, for the pack header's badge and status button. */
 export function ReservedLabel({ shown, other }: { shown: string; other: string }) {
   return (
     <span className="pm-reserve">
@@ -79,65 +70,7 @@ export function ReservedLabel({ shown, other }: { shown: string; other: string }
   );
 }
 
-/**
- * Title and Short Name fields for a new pack: the Short Name previews the
- * auto-derived one until the user edits it (SPEC §5). `read()` gives the
- * Title and the Short Name to send (null = auto-derive). `problem()` is why
- * the form cannot be submitted (null = fine); `onChange` fires on every edit.
- */
-export function newPackFields(onEnter: () => void, onChange: () => void = () => {}): {
-  fields: HTMLElement;
-  title: HTMLInputElement;
-  problem(): string | null;
-  read(): { title: string; shortName: string | null };
-} {
-  const title = el("input", { class: "pm-input", type: "text", "aria-label": "Title" }) as HTMLInputElement;
-  const shortName = el("input", {
-    class: "pm-input pm-mono",
-    type: "text",
-    spellcheck: "false",
-    "aria-label": "Short Name",
-  }) as HTMLInputElement;
-  const hint = el("p", { class: "muted pm-hint" }, "Derived from the Title; you can edit it while the pack is Draft.");
-  let edited = false;
-  let request = 0;
-  const preview = () => {
-    if (edited) return;
-    const mine = ++request;
-    suggestShortName(title.value)
-      .then((name) => {
-        if (mine === request && !edited) shortName.value = name;
-      })
-      .catch(() => {});
-  };
-  title.addEventListener("input", preview);
-  title.addEventListener("input", onChange);
-  shortName.addEventListener("input", onChange);
-  shortName.addEventListener("input", () => {
-    edited = rustTrim(shortName.value) !== "";
-    hint.textContent = edited
-      ? "Your Short Name: letters, digits and single underscores, starting with a letter. Clear it to derive it from the Title again."
-      : "Derived from the Title; you can edit it while the pack is Draft.";
-    if (!edited) preview();
-  });
-  for (const input of [title, shortName]) {
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") onEnter();
-    });
-  }
-  preview();
-  const fields = el(
-    "div",
-    { class: "pm-fields" },
-    el("label", { class: "field-label" }, "Title", title),
-    el("label", { class: "field-label" }, "Short Name", shortName),
-    hint,
-  );
-  const problem = () => titleProblem(title.value) ?? shortNameProblem(shortName.value);
-  return { fields, title, problem, read: () => ({ title: title.value, shortName: edited ? rustTrim(shortName.value) : null }) };
-}
-
-/** What a React `NewPackFields` exposes its orchestrator: the el() twin's `title`, `problem()` and `read()`. */
+/** What a `NewPackFields` exposes its orchestrator: the `title`, `problem()` and `read()` it reads live. */
 export interface NewPackFieldsHandle {
   /** The Title field, which the create dialog focuses once the body has rendered. */
   readonly title: HTMLInputElement;
@@ -148,12 +81,14 @@ export interface NewPackFieldsHandle {
 }
 
 /**
- * React twin of `newPackFields` above, for the create dialog's bridged body:
- * the same fields, hint and rules. `problem()` and `read()` read the inputs'
+ * Title and Short Name fields for a new pack (SPEC §5), for the create dialog
+ * and the pack picker's inline form: the Short Name previews the auto-derived
+ * one until the user edits it. `problem()` and `read()` read the inputs'
  * current values through their refs, never React state, so the orchestrator's
  * `onChange` (which gates the Create button) never sees a value one keystroke
- * stale. The derivation's request-counter race guard and the hint flip are the
- * el() twin's, verbatim.
+ * stale. `request` is the derivation's race guard: only the latest suggestion
+ * writes the field, since every keystroke asks and answers can arrive out of
+ * order.
  */
 export function NewPackFields({
   ref,
@@ -181,11 +116,6 @@ export function NewPackFields({
       })
       .catch(() => {});
   };
-  // The derived Short Name shows before the first keystroke, as the el() twin's
-  // own `preview()` call did; one mount-time ask, so a re-render never asks again.
-  useEffect(() => {
-    preview();
-  }, []);
   useImperativeHandle(
     ref,
     () => ({
@@ -200,6 +130,12 @@ export function NewPackFields({
     }),
     [],
   );
+  // Preview the derived Short Name and report the live field values before
+  // the first keystroke, once the form handle is available.
+  useEffect(() => {
+    preview();
+    onChange();
+  }, []);
   /** A Short Name edit: the value becomes the user's (freezing derivation) or, cleared, derived again. */
   const onShortNameInput = (): void => {
     const input = shortNameRef.current!;
@@ -213,9 +149,9 @@ export function NewPackFields({
   const onKeyDown = (e: { key: string }): void => {
     if (e.key === "Enter") onEnter();
   };
-  // The hint's text is the twin's to flip, exactly as the el() version writes
-  // `hint.textContent`: React renders this node once, and this component has no
-  // state and no changing prop, so no re-render ever writes its text back.
+  // The hint's text is this component's to flip, exactly as it writes
+  // `hint.textContent`: React renders the node with the initial text only, and
+  // a re-render whose JSX text is unchanged leaves the DOM alone.
   return (
     <div className="pm-fields">
       <label className="field-label">
@@ -253,21 +189,34 @@ export function NewPackFields({
 
 /** Create a Draft pack (SPEC §5). Resolves with it, or null when cancelled. */
 export async function createPackDialog(): Promise<Pack | null> {
-  const form = createRef<NewPackFieldsHandle>();
-  const message = createRef<HTMLParagraphElement>();
+  const body = createRef<NewPackFieldsHandle>();
+  /** The message line's text: the reason a full Title cannot be submitted, or a failure. */
+  const line = { write: (_: string) => {} };
   let created: Pack | null = null;
   let handle: DialogHandle<"create" | "cancel"> | null = null;
-  const syncCreate = () => {
+  // The Create button is the dialog's, not the body's, so its disabled state and
+  // its reason (SPEC §2: a disabled control shows why) are synced through the
+  // handle, as before. The message line is the body's state.
+  const syncCreate = (): void => {
     const create = handle?.buttons.get("create");
-    if (!create || !form.current) return;
-    const why = form.current.problem();
+    if (!create || !body.current) return;
+    const why = body.current.problem();
     create.disabled = why !== null;
     create.title = why ?? "";
-    message.current!.textContent = rustTrim(form.current.title.value) === "" ? "" : (why ?? "");
+    line.write(rustTrim(body.current.title.value) === "" ? "" : (why ?? ""));
   };
   handle = openDialog<"create" | "cancel">(
     "New pack",
-    [],
+    (opened) => (
+      <CreatePackBody
+        handle={opened}
+        body={body}
+        onLine={(write) => {
+          line.write = write;
+        }}
+        onChange={syncCreate}
+      />
+    ),
     [
       {
         label: "Create",
@@ -275,11 +224,11 @@ export async function createPackDialog(): Promise<Pack | null> {
         variant: "primary",
         action: async () => {
           try {
-            const { title, shortName } = form.current!.read();
+            const { title, shortName } = body.current!.read();
             created = await createPack(title, shortName);
             return true;
           } catch (err) {
-            message.current!.textContent = errorMessage(err);
+            line.write(errorMessage(err));
             return false;
           }
         },
@@ -287,22 +236,42 @@ export async function createPackDialog(): Promise<Pack | null> {
       { label: "Cancel", value: "cancel" },
     ],
     "cancel",
-  );
-  // The body renders inside `flushSync` (bridgeDialog), so its fields and its
-  // message line exist on the next line. The message is React's node with no
-  // React children: the orchestrator writes its text, React never does, and the
-  // body keeps today's three children — no wrapper element.
-  bridgeDialog(
-    handle,
-    <>
-      <NewPackFields ref={form} onEnter={() => handle?.buttons.get("create")?.click()} onChange={syncCreate} />
-      <p className="muted">New packs start as Draft.</p>
-      <p className="message" role="alert" ref={message} />
-    </>,
+    { initialFocus: () => body.current?.title ?? null },
   );
   syncCreate();
-  form.current!.title.focus();
   return (await handle.result) === "create" ? created : null;
+}
+
+/**
+ * The New pack dialog's body: the fields, the Draft note and the message line.
+ * Its message line is this component's state; the dialog's Create button is
+ * synced by the orchestrator, which owns the handle.
+ */
+function CreatePackBody({
+  handle,
+  body,
+  onLine,
+  onChange,
+}: {
+  handle: DialogHandle<"create" | "cancel">;
+  body: Ref<NewPackFieldsHandle>;
+  /** Hand the orchestrator this body's message-line writer. */
+  onLine: (write: (text: string) => void) => void;
+  onChange: () => void;
+}) {
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    onLine(setMessage);
+  }, []);
+  return (
+    <>
+      <NewPackFields ref={body} onEnter={() => handle.buttons.get("create")?.click()} onChange={onChange} />
+      <p className="muted">New packs start as Draft.</p>
+      <p className="message" role="alert">
+        {message}
+      </p>
+    </>
+  );
 }
 
 /**
@@ -329,7 +298,7 @@ function StickerCard({ sticker, previews, large }: { sticker: StickerView; previ
 /** Confirm a permanent sticker delete, showing the affected stickers (SPEC §5). */
 export function confirmStickerDelete(stickers: readonly StickerView[], previews: Previews): Promise<boolean> {
   const single = stickers.length === 1;
-  return bridgedConfirm(
+  return confirmChoice(
     single ? `Delete sticker #${stickers[0].position}?` : `Delete ${stickers.length} stickers?`,
     <>
       <div className={single ? "pm-confirm-one" : "pm-confirm-grid"}>
@@ -349,7 +318,7 @@ export function confirmStickerDelete(stickers: readonly StickerView[], previews:
 
 /** Draft→Live confirmation: "Go Live?" with Go Live / Keep Draft (default). */
 export function confirmGoLive(): Promise<boolean> {
-  return bridgedConfirm(
+  return confirmChoice(
     "Go Live?",
     <p>{GO_LIVE_CONFIRMATION}</p>,
     { actionLabel: "Go Live", keepLabel: "Keep Draft" },
@@ -358,7 +327,7 @@ export function confirmGoLive(): Promise<boolean> {
 
 /** Live→Draft warning: "Revert to Draft?" with Make Draft / Keep Live (default). */
 export function confirmRevertToDraft(): Promise<boolean> {
-  return bridgedConfirm(
+  return confirmChoice(
     "Revert to Draft?",
     <p>{REVERT_TO_DRAFT_WARNING}</p>,
     { actionLabel: "Make Draft", keepLabel: "Keep Live" },
@@ -374,9 +343,12 @@ export type EditChoice = "edit" | "replace" | "cancel";
  * choice: focused and primary, and what Esc chooses (SPEC §2 conventions).
  */
 export function editChoiceDialog(position: number): Promise<EditChoice> {
-  const handle = openDialog<EditChoice>(
+  return openDialog<EditChoice>(
     `Edit sticker #${position}?`,
-    [],
+    <>
+      <p>Edit opens this sticker in the Editor.</p>
+      <p>Replace puts another image file in this slot, keeping its position and emoji.</p>
+    </>,
     [
       { label: "Edit", value: "edit" },
       { label: "Replace…", value: "replace" },
@@ -384,20 +356,12 @@ export function editChoiceDialog(position: number): Promise<EditChoice> {
     ],
     "cancel",
     { defaultChoice: "cancel" },
-  );
-  bridgeDialog(
-    handle,
-    <>
-      <p>Edit opens this sticker in the Editor.</p>
-      <p>Replace puts another image file in this slot, keeping its position and emoji.</p>
-    </>,
-  );
-  return handle.result;
+  ).result;
 }
 
 /** Hard block for a file that is not a valid sticker (SPEC §5 replacement rules). Resolves true to open it in the Editor. */
 export function invalidFileDialog(path: string, reason: string): Promise<boolean> {
-  return bridgedConfirm(
+  return confirmChoice(
     "Not a valid sticker",
     <>
       <p>
@@ -421,7 +385,10 @@ export type ThumbnailSource = "new" | "sticker" | "cancel";
 export function thumbnailSourceDialog(hasThumbnail: boolean, canCopySticker: boolean): Promise<ThumbnailSource> {
   const handle = openDialog<ThumbnailSource>(
     hasThumbnail ? "Replace the thumbnail?" : "Create a thumbnail?",
-    [],
+    <>
+      <p>A thumbnail is a 100×100 PNG or WEBP image, made in the Editor.</p>
+      <p>Start from a new image, or copy one of this pack's stickers and adjust it.</p>
+    </>,
     [
       { label: "From a new image…", value: "new" },
       { label: "From a copy of a sticker…", value: "sticker" },
@@ -429,13 +396,6 @@ export function thumbnailSourceDialog(hasThumbnail: boolean, canCopySticker: boo
     ],
     "cancel",
     { defaultChoice: "cancel" },
-  );
-  bridgeDialog(
-    handle,
-    <>
-      <p>A thumbnail is a 100×100 PNG or WEBP image, made in the Editor.</p>
-      <p>Start from a new image, or copy one of this pack's stickers and adjust it.</p>
-    </>,
   );
   if (!canCopySticker) {
     // The dialog's button spec has no disabled flag, so the button is
@@ -468,22 +428,23 @@ function pickerDimensions(file: FileInfo | null): string {
 function ChoiceCard({ sticker, previews, onPick }: { sticker: StickerView; previews: Previews; onPick: () => void }) {
   const missing = sticker.missing;
   return (
-    <figure
-      className={missing ? "pm-confirm-card missing" : "pm-confirm-card"}
-      aria-disabled={missing ? "true" : undefined}
-      title={missing ? "The file is not in the pack folder" : undefined}
-      onClick={missing ? undefined : onPick}
-    >
-      {missing ? (
-        <div className="pm-missing-art">Missing</div>
-      ) : (
-        <PreviewImage promise={previews.sticker(sticker.id, sticker.format)} alt={`Sticker ${sticker.position}`} className="pm-confirm-img" />
-      )}
-      <figcaption>
-        <span className="pm-pos">{`#${sticker.position}`}</span>{" "}
-        <span className="pm-card-dims">{pickerDimensions(sticker.file)}</span>
-      </figcaption>
-    </figure>
+    <Tip text={missing ? "The file is not in the pack folder" : undefined}>
+      <figure
+        className={missing ? "pm-confirm-card missing" : "pm-confirm-card"}
+        aria-disabled={missing ? "true" : undefined}
+        onClick={missing ? undefined : onPick}
+      >
+        {missing ? (
+          <div className="pm-missing-art">Missing</div>
+        ) : (
+          <PreviewImage promise={previews.sticker(sticker.id, sticker.format)} alt={`Sticker ${sticker.position}`} className="pm-confirm-img" />
+        )}
+        <figcaption>
+          <span className="pm-pos">{`#${sticker.position}`}</span>{" "}
+          <span className="pm-card-dims">{pickerDimensions(sticker.file)}</span>
+        </figcaption>
+      </figure>
+    </Tip>
   );
 }
 
@@ -531,19 +492,20 @@ export function stickerChoiceDialog(stickers: readonly StickerView[], previews: 
   let chosen: StickerView | null = null;
   const handle = openDialog<"pick" | "cancel">(
     "Copy which sticker?",
-    [],
+    (opened) => (
+      <StickerChoiceBody handle={opened} stickers={stickers} previews={previews} onPick={(sticker) => (chosen = sticker)} />
+    ),
     [{ label: "Cancel", value: "cancel", variant: "primary" }],
     "cancel",
     { defaultChoice: "cancel" },
   );
-  bridgeDialog(handle, <StickerChoiceBody handle={handle} stickers={stickers} previews={previews} onPick={(sticker) => (chosen = sticker)} />);
   return handle.result.then((value) => (value === "pick" ? chosen : null));
 }
 
 /** Confirm a permanent thumbnail delete, showing the thumbnail (SPM-12). */
 export function confirmThumbnailDelete(view: PackView, previews: Previews): Promise<boolean> {
   const name = view.pack.thumbnail;
-  return bridgedConfirm(
+  return confirmChoice(
     "Delete thumbnail?",
     <>
       <div className="pm-confirm-one">
@@ -559,108 +521,172 @@ export function confirmThumbnailDelete(view: PackView, previews: Previews): Prom
   );
 }
 
-export interface PackPicker {
-  /** The pack field with New pack… beside it, then the inline New pack form. */
-  readonly elements: HTMLElement[];
+/** What a `PackPickerField` exposes its orchestrator. */
+export interface PackPickerHandle {
   /** The chosen pack, or null. */
   selected(): PackSummary | null;
-  /** Load the packs (errors go to the message line) and choose the default. */
-  load(): Promise<void>;
+  /** Resolves once the pack list has loaded (and a remembered pack chosen). */
+  loaded(): Promise<void>;
+  /** Put focus in the pack field, which opens its list (SPEC §5's Send-to-pack rule). */
   focus(): void;
 }
 
-/** One pack in the picker's list: title, Short Name, sticker count and badge. */
-function packOption(p: PackSummary, li: HTMLLIElement): void {
-  li.classList.add("pack-combo-option");
-  li.append(
-    el("span", { class: "pm-target-title" }, p.title),
-    el("span", { class: "muted pm-mono" }, p.shortName),
-    el("span", { class: "muted" }, stickerCountText(p.stickerCount)),
-    statusBadge(p.status),
+/** One pack in the picker's list: title, Short Name, sticker count and badge, in the old option's four columns. */
+function PackOption({ pack }: { pack: PackSummary }) {
+  return (
+    <span className="pack-combo-option">
+      <span className="pm-target-title">{pack.title}</span>
+      <span className="muted pm-mono">{pack.shortName}</span>
+      <span className="muted">{stickerCountText(pack.stickerCount)}</span>
+      <StatusBadge status={pack.status} />
+    </span>
   );
 }
 
 /**
  * The target-pack picker of Send to pack and the Editor's save dialog
- * (SPEC §5-6; owner decision 2026-11-22: a combobox like the font picker).
- * Typing filters the packs by Title (or Short Name); **New pack…** beside it
- * creates a Draft pack inline (Title → auto Short Name) and chooses it. It
- * starts on the pack open in the Pack Manager, else the last pack saved into
- * this session, else none (pack-memory.ts). `excludeId` hides a pack (Send's
- * own); `onChange` fires whenever the choice changes.
+ * (SPEC §5-6): the app's one search field (src/components/picker.tsx) over the
+ * packs — Title, Short Name, sticker count and Draft/Live badge per option,
+ * typed text filtering by Title then Short Name (matchPacks). **New pack…**
+ * beside it creates a Draft pack inline (Title → auto Short Name) and chooses
+ * it. It starts on the pack open in the Pack Manager, else the last pack saved
+ * into this session, else none (pack-memory.ts). `excludeId` leaves out the
+ * pack Send to pack sends from; `onChange` fires whenever the choice changes.
  */
-export function packPicker(options: { message: HTMLElement; excludeId?: number; onChange: () => void }): PackPicker {
-  const { message, excludeId, onChange } = options;
-  let packs: PackSummary[] = [];
-  const combo = new Combobox<PackSummary>({
-    label: "Target pack",
-    className: "pack-combo",
-    emptyText: "No pack matches.",
-    placeholder: "Choose a pack…",
-    key: (p) => String(p.id),
-    text: (p) => p.title,
-    match: matchPacks,
-    renderOption: packOption,
-  });
-  combo.onChange(onChange);
-  const choose = (p: PackSummary) => {
-    // The dialog may have focused the field (opening its list) before the packs loaded.
-    combo.select(p);
+export function PackPickerField({
+  ref,
+  excludeId,
+  onChange,
+  onError,
+}: {
+  ref?: Ref<PackPickerHandle>;
+  /** A pack the field must not offer (Send to pack's own). */
+  excludeId?: number;
+  /** The choice changed, a default included. */
+  onChange: () => void;
+  /** Why the list could not load, or a new pack could not be created. */
+  onError: (text: string) => void;
+}) {
+  const [packs, setPacks] = useState<PackSummary[]>([]);
+  const [value, setValue] = useState<PackSummary | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  // The inline New pack… form: open, and why its Create button is gated.
+  const [creating, setCreating] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const form = useRef<NewPackFieldsHandle>(null);
+  const field = useRef<HTMLInputElement>(null);
+  /** The choice, read synchronously: the orchestrator's submit asks before a re-render lands. */
+  const chosen = useRef<PackSummary | null>(null);
+  const settle = useRef<() => void>(() => {});
+  const ready = useRef<Promise<void> | null>(null);
+  ready.current ??= new Promise<void>((resolve) => (settle.current = resolve));
+  const offered = packsAlphabetical(packs.filter((p) => p.id !== excludeId));
+
+  const choose = (pack: PackSummary | null): void => {
+    chosen.current = pack;
+    setValue(pack);
     onChange();
   };
-  const listed = () => packsAlphabetical(packs.filter((p) => p.id !== excludeId));
 
-  const newPackArea = el("div", { class: "pm-new-pack" });
-  const newPackButton = el("button", { class: "secondary", type: "button" }, "New pack…") as HTMLButtonElement;
-  newPackButton.addEventListener("click", () => {
-    newPackButton.disabled = true;
-    newPackButton.title = "Create the pack below first";
-    const sync = () => {
-      const why = form.problem();
-      create.disabled = why !== null;
-      create.title = why ?? "";
+  // The packs, once per dialog: the errors go to the dialog's message line.
+  useEffect(() => {
+    let live = true;
+    listPacks().then(
+      (listed) => {
+        if (!live) return;
+        setPacks(listed);
+        setLoaded(true);
+      },
+      (err) => {
+        if (!live) return;
+        onError(errorMessage(err));
+        setLoaded(true);
+      },
+    );
+    return () => {
+      live = false;
     };
-    const form = newPackFields(() => void createInline(), sync);
-    const create = el("button", { class: "primary", type: "button" }, "Create and select") as HTMLButtonElement;
-    const createInline = async () => {
-      if (form.problem()) return;
-      try {
-        const { title, shortName } = form.read();
-        const pack: PackSummary = { ...(await createPack(title, shortName)), stickerCount: 0 };
-        packs = [...packs, pack];
-        combo.setItems(listed());
-        newPackArea.replaceChildren();
-        newPackButton.disabled = false;
-        newPackButton.title = "";
-        choose(pack);
-      } catch (err) {
-        message.textContent = errorMessage(err);
-      }
-    };
-    create.addEventListener("click", () => void createInline());
-    newPackArea.replaceChildren(form.fields, el("div", { class: "actions" }, create));
-    sync();
-    form.title.focus();
-  });
+  }, []);
+  useEffect(() => {
+    if (loaded) settle.current();
+  }, [loaded]);
+  // The remembered pack, once the list is there. `choose` reports it like a pick.
+  useEffect(() => {
+    if (!loaded || chosen.current !== null) return;
+    const id = defaultPackId(offered.map((p) => p.id), packMemory);
+    const preselected = offered.find((p) => p.id === id);
+    if (preselected) choose(preselected);
+  }, [loaded]);
+  // The inline form takes the focus when it opens, as New pack… did.
+  useEffect(() => {
+    if (creating) form.current?.title.focus();
+  }, [creating]);
 
-  return {
-    elements: [el("div", { class: "pack-combo-row" }, combo.element, newPackButton), newPackArea],
-    selected: () => combo.value,
-    async load() {
-      try {
-        packs = await listPacks();
-      } catch (err) {
-        message.textContent = errorMessage(err);
-      }
-      const offered = listed();
-      combo.setItems(offered);
-      if (offered.length === 0) combo.placeholder = excludeId === undefined ? "No packs yet: create one." : "No other packs yet: create one.";
-      const id = defaultPackId(offered.map((p) => p.id), packMemory);
-      const preselected = offered.find((p) => p.id === id);
-      if (preselected && combo.value === null) choose(preselected);
-    },
-    focus: () => combo.focus(),
+  useImperativeHandle(
+    ref,
+    () => ({
+      selected: () => chosen.current,
+      loaded: () => ready.current!,
+      focus: () => field.current?.focus(),
+    }),
+    [],
+  );
+
+  const empty = loaded && offered.length === 0;
+  /** Create the inline pack and choose it; a failure stays in the message line. */
+  const createInline = async (): Promise<void> => {
+    if (!form.current || form.current.problem()) return;
+    try {
+      const { title, shortName } = form.current.read();
+      const pack: PackSummary = { ...(await createPack(title, shortName)), stickerCount: 0 };
+      setPacks((now) => [...now, pack]);
+      setCreating(false);
+      setProblem(null);
+      choose(pack);
+    } catch (err) {
+      onError(errorMessage(err));
+    }
   };
+
+  return (
+    <>
+      <div className="pack-combo-row">
+        <Picker<PackSummary>
+          kind="pack"
+          label="Target pack"
+          placeholder={empty ? (excludeId === undefined ? "No packs yet: create one." : "No other packs yet: create one.") : "Choose a pack…"}
+          emptyText="No pack matches."
+          items={offered}
+          value={value}
+          itemKey={(pack) => String(pack.id)}
+          itemText={(pack) => pack.title}
+          match={matchPacks}
+          renderItem={(pack) => <PackOption pack={pack} />}
+          inputRef={field}
+          onPick={choose}
+        />
+        <Tip text={creating ? "Create the pack below first" : undefined}>
+          <button className="secondary" type="button" disabled={creating} onClick={() => setCreating(true)}>
+            New pack…
+          </button>
+        </Tip>
+      </div>
+      <div className="pm-new-pack">
+        {creating ? (
+          <>
+            <NewPackFields ref={form} onEnter={() => void createInline()} onChange={() => setProblem(form.current?.problem() ?? null)} />
+            <div className="actions">
+              <Tip text={problem ?? undefined}>
+                <button className="primary" type="button" disabled={problem !== null} onClick={() => void createInline()}>
+                  Create and select
+                </button>
+              </Tip>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </>
+  );
 }
 
 /**
@@ -673,88 +699,119 @@ export async function sendDialog(currentPackId: number, stickers: readonly Stick
   report: SendReport;
   text: string;
 } | null> {
-  // The body's message line and Move checkbox are React's nodes, read and
-  // written through their refs: React renders the line with no children, so the
-  // picker's and send()'s own text writes below own it.
-  const message = createRef<HTMLDivElement>();
-  const moveBox = createRef<HTMLInputElement>();
+  const picker = createRef<PackPickerHandle>();
+  /** The body's message line, which the picker's and send()'s failures write. */
+  const line = { write: (_: ReactNode) => {} };
+  /** "Delete originals after sending": read by send(), which runs on a press. */
+  const move = { on: false };
   let handle: DialogHandle<"send" | "cancel"> | null = null;
-  // Built below, once the body's message line exists; every read here happens
-  // after that assignment (a click, or picker.load's choose).
-  let picker: PackPicker;
-  // Disabled controls show their reason (SPEC §2).
+  // Disabled controls show their reason (SPEC §2). The Send button is the
+  // dialog's, so it is synced through the handle whenever the choice changes.
   function syncSend(): void {
     const send = handle?.buttons.get("send");
     if (!send) return;
-    send.disabled = picker.selected() === null;
+    send.disabled = (picker.current?.selected() ?? null) === null;
     send.title = send.disabled ? "Choose a pack to send to" : "";
   }
 
   let sent: { report: SendReport; text: string } | null = null;
   const send = async (): Promise<boolean> => {
-    const chosen = picker.selected();
+    const chosen = picker.current?.selected() ?? null;
     if (!chosen) return false;
     try {
-      const report = await sendToPack(stickers.map((s) => s.id), chosen.id, moveBox.current!.checked);
+      const report = await sendToPack(stickers.map((s) => s.id), chosen.id, move.on);
       sent = { report, text: sendReportText(report, chosen.title) };
       return true;
     } catch (err) {
-      // A send can fail after Esc closed the dialog: React nulls the ref then,
-      // and the line it named is gone with the dialog.
-      const line = message.current;
-      if (line) {
-        if (isSendFailure(err)) {
-          line.replaceChildren(
-            el("p", {}, err.message),
-            ...(err.fileErrors.length
-              ? [el("ul", {}, ...err.fileErrors.map((f) => el("li", {}, `${fileNameOf(f.path)}: ${f.reason}`)))]
-              : []),
-          );
-        } else {
-          line.textContent = errorMessage(err);
-        }
-      }
+      // A send can fail after Esc closed the dialog: the body is gone then and
+      // its state setter writes nothing.
+      if (isSendFailure(err)) {
+        line.write(
+          <>
+            <p>{err.message}</p>
+            {err.fileErrors.length > 0 ? (
+              <ul>
+                {err.fileErrors.map((file, index) => (
+                  <li key={index}>{`${fileNameOf(file.path)}: ${file.reason}`}</li>
+                ))}
+              </ul>
+            ) : null}
+          </>,
+        );
+      } else line.write(errorMessage(err));
       return false;
     }
   };
   handle = openDialog<"send" | "cancel">(
     stickers.length === 1 ? `Send sticker #${stickers[0].position} to pack` : `Send ${stickers.length} stickers to pack`,
-    [],
+    (
+      <SendBody
+        picker={picker}
+        excludeId={currentPackId}
+        move={move}
+        onLine={(write) => {
+          line.write = write;
+        }}
+        onChange={syncSend}
+      />
+    ),
     [
       { label: "Send", value: "send", variant: "primary", action: send },
       { label: "Cancel", value: "cancel" },
     ],
     "cancel",
   );
-  // The body is React's fragment of its three nodes — the Move label, the hint
-  // and the message line — rendered in the order they had. The picker's two
-  // el() elements are prepended right after, so they still lead the body:
-  // React's fragment never inserts at the container after its first commit.
-  bridgeDialog(
-    handle,
+  syncSend();
+  await picker.current!.loaded();
+  // Send to pack always starts in the pack field, even on a remembered pack, so
+  // Enter never sends before the user has looked (owner decision 2026-11-22):
+  // the field is focused and its list closed again by the default's choice, so
+  // Enter opens the list rather than pressing a button. Unconditional, because
+  // initialFocus only ever names Save's submit button, never Send's (SPEC §5).
+  picker.current!.focus();
+  return (await handle.result) === "send" ? sent : null;
+}
+
+/** The Send to pack body: the pack picker, the Move checkbox, its hint and the message line. */
+function SendBody({
+  picker,
+  excludeId,
+  move,
+  onLine,
+  onChange,
+}: {
+  picker: Ref<PackPickerHandle>;
+  excludeId: number;
+  /** Written by the checkbox, read by send(). */
+  move: { on: boolean };
+  /** Hand the orchestrator this body's message-line writer. */
+  onLine: (write: (line: ReactNode) => void) => void;
+  /** The pack choice changed: the Send button's state follows. */
+  onChange: () => void;
+}) {
+  const [error, setError] = useState<ReactNode>(null);
+  useEffect(() => {
+    onLine(setError);
+  }, []);
+  return (
     <>
+      <PackPickerField ref={picker} excludeId={excludeId} onChange={onChange} onError={setError} />
       <label className="pm-check">
-        <input ref={moveBox} type="checkbox" /> Delete originals after sending
+        <input
+          type="checkbox"
+          onChange={(event) => {
+            move.on = event.target.checked;
+          }}
+        />{" "}
+        Delete originals after sending
       </label>
       <p className="muted pm-hint">
         Off: independent copies (Duplicate). On: the originals are deleted after every copy succeeded, and this pack is
         renumbered (Move). Copies go to the end of the target pack with their emoji.
       </p>
-      <div className="message" role="alert" ref={message} />
-    </>,
+      <div className="message" role="alert">
+        {error}
+      </div>
+    </>
   );
-  picker = packPicker({ message: message.current!, excludeId: currentPackId, onChange: () => syncSend() });
-  handle.dialog.querySelector<HTMLElement>(".app-dialog-body")!.prepend(...picker.elements);
-  // The picker's field is the body's first focusable, so `showModal()` used to
-  // land on it — opening its list — when those elements were part of the el()
-  // body. The bridge renders them after the dialog is shown, so the field is
-  // focused here first: the list opens and the default pack closes it again in
-  // `load()`, exactly as before, and the initial-focus rule below finds it
-  // focused already (a second `focus()` fires no event).
-  picker.focus();
-  syncSend();
-  await picker.load();
-  if (initialFocus("send", picker.selected() !== null) === "submit") handle.buttons.get("send")?.focus();
-  else picker.focus();
-  return (await handle.result) === "send" ? sent : null;
 }

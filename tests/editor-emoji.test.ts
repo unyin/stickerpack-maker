@@ -2,9 +2,12 @@
 // stages it for the save, an origin session reads and writes the sticker's
 // own string through, and a gone or old-Library origin disables the box.
 import { expect, test } from "bun:test";
-import { EMOJI_GONE, EMOJI_OTHER_LIBRARY, SessionEmoji, stripEmojiSpaces, type EmojiStore } from "../src/editor/model/emoji";
+import { EMOJI_GONE, EMOJI_OTHER_LIBRARY, SessionEmoji, type EmojiStore } from "../src/editor/model/emoji";
+import { stripToEmoji } from "./e2e/fake/backend";
 
-/** A fake Library: one sticker's string, and every call recorded. */
+/** A fake Library: one sticker's string, and every call recorded. Its write
+ *  keeps only emoji graphemes like the Rust core (stickers::set_emoji_string
+ *  stores strip_to_emoji's result; the e2e fake's stripToEmoji mirrors it). */
 function store(initial: string): EmojiStore & { calls: string[]; value: string } {
   const fake = {
     calls: [] as string[],
@@ -15,7 +18,7 @@ function store(initial: string): EmojiStore & { calls: string[]; value: string }
     },
     async write(stickerId: number, emojiString: string) {
       fake.calls.push(`write ${stickerId} ${emojiString}`);
-      fake.value = stripEmojiSpaces(emojiString);
+      fake.value = stripToEmoji(emojiString);
       return fake.value;
     },
   };
@@ -31,8 +34,9 @@ test("a fresh session stages the typed string and writes it only at save, space-
   expect(emoji.blocked).toBeNull();
   await emoji.load(); // nothing to read
   expect(fake.calls).toEqual([]);
-  expect(await emoji.commit("😀 🎉")).toBe("😀 🎉"); // staged as typed; the count ignores spaces
-  expect(emoji.value).toBe("😀 🎉");
+  const typed = "\uFEFF😀 \t\u0085🎉\n";
+  expect(await emoji.commit(typed)).toBe(typed);
+  expect(emoji.value).toBe(typed);
   expect(fake.calls).toEqual([]);
   // The save writes the stripped string for a new sticker, and nothing for a replace.
   expect(emoji.forSave("append")).toBe("😀🎉");
@@ -109,11 +113,6 @@ test("after a save the session edits the saved sticker, so the box writes throug
   expect(emoji.forSave("append")).toBe("😀");
   expect(await emoji.commit("😀🎉")).toBe("😀🎉");
   expect(fake.calls).toEqual(["write 12 😀🎉"]);
-});
-
-test("stripEmojiSpaces removes every kind of whitespace", () => {
-  expect(stripEmojiSpaces(" 😀\t🎉\n")).toBe("😀🎉");
-  expect(stripEmojiSpaces("")).toBe("");
 });
 
 test("a Library change forbids looking the origin up again; a staged session is unaffected", async () => {

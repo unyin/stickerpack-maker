@@ -1,7 +1,8 @@
 // The Text category's section content (S11, SPM-51): the Add text / Edit text
 // buttons and the five style controls, ported line by line from the el() build
-// in src/views/editor.ts. The FontPicker and the two eyedroppers stay
-// imperative embeds (binding contract #2). The inputs are uncontrolled: the
+// in src/views/editor.ts. The FontPicker is React (src/editor/view/font-picker
+// .tsx, the shadcn Command picker); the two eyedroppers stay imperative embeds
+// (they paint on the canvas, T4's residual). The inputs are uncontrolled: the
 // layout effect below writes their values after every render under the same
 // two activeElement guards as before, and the numbers commit on the native
 // `change` event (Enter or leaving the field), as today.
@@ -11,8 +12,13 @@
 // and while a text edit is open restyle that edit live without ending it
 // (SPM-87). The edit-keeping guards for presses and blurs live in
 // ./text-overlay (bindTextEditGuards), bound here while this is mounted.
+// SPM-56: the two actions are shadcn Buttons, the two number fields Inputs and
+// the swatches the native colour input the Editor's pickers use (SPEC §2).
 import { memo, useLayoutEffect, useRef, type RefObject } from "react";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
 import { editorController as controller } from "../../editor/app/editor-controller";
+import { Tip } from "../../components/Tip";
 import { TEXT_FONT_SIZE, TEXT_OUTLINE_WIDTH } from "../../editor/model/constraints";
 import { textStyleOf } from "../../editor/model/document";
 import { DEFAULT_OUTLINE_COLOR, fontSizeProblem, isHexColor, outlineWidthProblem, type NextStyle } from "../../editor/model/text";
@@ -91,9 +97,8 @@ function afterStyleChange(control: HTMLElement): void {
   else control.blur();
 }
 
-/** The imperative embeds, built once per mount: the font picker, the two eyedroppers and the disable loop's members. */
+/** The imperative embeds, built once per mount: the two eyedroppers and the disable loop's members. */
 interface Embeds {
-  readonly fontPicker: FontPicker;
   readonly textEyedropper: HTMLButtonElement;
   readonly outlineEyedropper: HTMLButtonElement;
   /** The text controls' busy/text-reason disable loop members that are not JSX (the eyedroppers enroll themselves). */
@@ -108,17 +113,15 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   const colorInput = useRef<HTMLInputElement>(null);
   const outlineColorInput = useRef<HTMLInputElement>(null);
   const outlineWidthInput = useRef<HTMLInputElement>(null);
+  const fontPicker = useRef<HTMLDivElement>(null);
   const initial = useRef<NextStyle | null>(null);
   initial.current ??= shownTextStyle();
   const embeds = useRef<Embeds | null>(null);
   if (embeds.current === null) {
-    // Created per Editor mount: leaving the Editor drops only the combobox's open state and search text.
-    // Font names shown in their own typeface, with type-to-search (owner, 2026-11-22).
-    const fontPicker = new FontPicker(fontStem);
     // The text controls' busy/text-reason disable loop; the eyedroppers beside
     // the colour pickers enroll themselves (owner decision 2026-11-23) and
     // start canvas picks whose samples follow the pickers' own paths.
-    const enrolled: { disabled: boolean }[] = [fontPicker];
+    const enrolled: { disabled: boolean }[] = [];
     const textEyedropper = eyedropperButton(
       () =>
         controller.stage?.beginColorPick((hex) => {
@@ -137,17 +140,9 @@ export const TextControls = memo(function TextControls({ section }: { section: R
         }),
       enrolled,
     );
-    embeds.current = { fontPicker, textEyedropper, outlineEyedropper, enrolled };
+    embeds.current = { textEyedropper, outlineEyedropper, enrolled };
   }
-  const { fontPicker, textEyedropper, outlineEyedropper, enrolled } = embeds.current;
-
-  // The font picker's pick: a restyle, then focus back to the edit (the picker gives up focus itself).
-  useLayoutEffect(() => {
-    fontPicker.onChange((fontFamily) => {
-      controller.restyle({ fontFamily });
-      afterStyleChange(fontPicker.element);
-    });
-  }, []);
+  const { textEyedropper, outlineEyedropper, enrolled } = embeds.current;
 
   useNativeChange(fontSizeInput, (input) => {
     const size = enteredOf(input.value);
@@ -194,7 +189,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
         section: () => section.current,
         actions: [textButton.current!, editTextButton.current!],
         cluster: [
-          fontPicker.element,
+          fontPicker.current!,
           fontSizeInput.current!,
           colorInput.current!,
           outlineColorInput.current!,
@@ -216,15 +211,15 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   // (SPM-87), else the first selected text layer's, else the next new text's.
   const target = { edit: "the text being edited", selected: "the selected text", next: "the next text" }[shownStyleSource()];
   const disabled = busy || textReason !== null;
+  // The font field renders from this same state. With no session it stays empty,
+  // as the imperative picker's did (its sync ran only while a session existed).
+  const shown = shownTextStyle();
 
   // The old refresh()'s Text section as this component's post-render sync:
   // the same inputs in the same order, after every render, with a session.
   useLayoutEffect(() => {
     if (!controller.session) return;
     const now = shownTextStyle();
-    // The picker lists the installed fonts, plus a layer's font that is no longer installed.
-    fontPicker.setFonts(fontChoices(controller.fonts ?? [], now.fontFamily));
-    fontPicker.value = now.fontFamily;
     if (document.activeElement !== fontSizeInput.current) fontSizeInput.current!.value = String(now.fontSize);
     colorInput.current!.value = now.color;
     // The outline controls (SPM-18): width 0 stands for the style's null.
@@ -236,7 +231,6 @@ export const TextControls = memo(function TextControls({ section }: { section: R
     // it shows (SPEC §6).
     if (controller.editStyle) controller.textOverlay?.restyle(controller.editStyle);
     for (const control of enrolled) control.disabled = disabled;
-    fontPicker.title = blockedTitle(fontStem, textReason, `${fontStem} — The font of ${target}`);
     // The two eyedroppers join the text controls' disable loop, so a disabled
     // one says the same fonts blocker (SPEC §2).
     textEyedropper.title = blockedTitle(EYEDROPPER_STEM, textReason, EYEDROPPER_TITLE);
@@ -246,93 +240,110 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   return (
     <>
       <div className="editor-tool-list">
-        <button
-          ref={textButton}
-          className="secondary"
-          disabled={disabled}
-          title={blockedTitle(addTextStem, textReason, addTextTitle)}
-          onClick={() => editText(null)}
-        >
-          Add text
-        </button>
-        <button
-          ref={editTextButton}
-          className="secondary"
-          disabled={busy || editReason !== null}
-          title={blockedTitle(editTextStem, editReason, editTextTitle)}
-          onClick={() => {
-            const id = controller.session?.selection[0];
-            if (id) editText(id);
-          }}
-        >
-          Edit text
-        </button>
+        <Tip text={blockedTitle(addTextStem, textReason, addTextTitle)}>
+          <Button ref={textButton} variant="outline" size="sm" disabled={disabled} onClick={() => editText(null)}>
+            Add text
+          </Button>
+        </Tip>
+        <Tip text={blockedTitle(editTextStem, editReason, editTextTitle)}>
+          <Button
+            ref={editTextButton}
+            variant="outline"
+            size="sm"
+            disabled={busy || editReason !== null}
+            onClick={() => {
+              const id = controller.session?.selection[0];
+              if (id) editText(id);
+            }}
+          >
+            Edit text
+          </Button>
+        </Tip>
       </div>
-      <ImperativeNode node={fontPicker.element} />
+      <FontPicker
+        ref={fontPicker}
+        fonts={fontChoices(fonts ?? [], session === null ? "" : shown.fontFamily)}
+        family={session === null ? "" : shown.fontFamily}
+        disabled={disabled}
+        tooltip={blockedTitle(fontStem, textReason, `${fontStem} — The font of ${target}`)}
+        onPick={(fontFamily) => {
+          // A restyle, then back to the open edit; the picker gives up the focus itself.
+          controller.restyle({ fontFamily });
+          afterStyleChange(fontPicker.current!);
+        }}
+      />
       <label className="editor-field editor-field-indent" onClick={keepEditOnLabelClick(fontSizeInput)}>
         {"Size "}
-        <input
-          ref={fontSizeInput}
-          className="editor-side-input"
-          type="number"
-          min={String(TEXT_FONT_SIZE.min)}
-          max={String(TEXT_FONT_SIZE.max)}
-          step="1"
-          defaultValue={String(initial.current.fontSize)}
-          aria-label={fontSizeStem}
-          title={blockedTitle(
+        <Tip
+          text={blockedTitle(
             fontSizeStem,
             textReason,
             `${fontSizeStem} — The size of ${target} in px (${TEXT_FONT_SIZE.min}–${TEXT_FONT_SIZE.max})`,
           )}
-          disabled={disabled}
-        />
+        >
+          <Input
+            ref={fontSizeInput}
+            className="editor-side-input"
+            type="number"
+            min={String(TEXT_FONT_SIZE.min)}
+            max={String(TEXT_FONT_SIZE.max)}
+            step="1"
+            defaultValue={String(initial.current.fontSize)}
+            aria-label={fontSizeStem}
+            disabled={disabled}
+          />
+        </Tip>
         {" px"}
       </label>
       <div className="editor-field editor-field-indent">
         <span className="editor-cap">Text colour</span>
-        <input
-          ref={colorInput}
-          className="editor-color-input"
-          type="color"
-          defaultValue={initial.current.color}
-          aria-label={textColourStem}
-          title={blockedTitle(textColourStem, textReason, `${textColourStem} — The colour of ${target}`)}
-          disabled={disabled}
-        />
+        <Tip text={blockedTitle(textColourStem, textReason, `${textColourStem} — The colour of ${target}`)}>
+          <input
+            ref={colorInput}
+            className="editor-color-input"
+            type="color"
+            defaultValue={initial.current.color}
+            aria-label={textColourStem}
+            disabled={disabled}
+          />
+        </Tip>
         <ImperativeNode node={textEyedropper} />
       </div>
       <div className="editor-field editor-field-indent">
         <span className="editor-cap">Outline colour</span>
-        <input
-          ref={outlineColorInput}
-          className="editor-color-input"
-          type="color"
-          defaultValue={initial.current.outline?.color ?? DEFAULT_OUTLINE_COLOR}
-          aria-label={textOutlineColourStem}
-          title={blockedTitle(textOutlineColourStem, textReason, `${textOutlineColourStem} — The outline colour of ${target}`)}
-          disabled={disabled}
-        />
+        <Tip text={blockedTitle(textOutlineColourStem, textReason, `${textOutlineColourStem} — The outline colour of ${target}`)}>
+          <input
+            ref={outlineColorInput}
+            className="editor-color-input"
+            type="color"
+            defaultValue={initial.current.outline?.color ?? DEFAULT_OUTLINE_COLOR}
+            aria-label={textOutlineColourStem}
+            disabled={disabled}
+          />
+        </Tip>
         <ImperativeNode node={outlineEyedropper} />
       </div>
       <label className="editor-field editor-field-indent" onClick={keepEditOnLabelClick(outlineWidthInput)}>
         {"Outline "}
-        <input
-          ref={outlineWidthInput}
-          className="editor-side-input"
-          type="number"
-          min={String(TEXT_OUTLINE_WIDTH.min)}
-          max={String(TEXT_OUTLINE_WIDTH.max)}
-          step="1"
-          defaultValue={String(initial.current.outline?.width ?? 0)}
-          aria-label={textOutlineWidthStem}
-          title={blockedTitle(
+        <Tip
+          text={blockedTitle(
             textOutlineWidthStem,
             textReason,
             `${textOutlineWidthStem} — The outline width of ${target} in px (0 for no outline)`,
           )}
-          disabled={disabled}
-        />
+        >
+          <Input
+            ref={outlineWidthInput}
+            className="editor-side-input"
+            type="number"
+            min={String(TEXT_OUTLINE_WIDTH.min)}
+            max={String(TEXT_OUTLINE_WIDTH.max)}
+            step="1"
+            defaultValue={String(initial.current.outline?.width ?? 0)}
+            aria-label={textOutlineWidthStem}
+            disabled={disabled}
+          />
+        </Tip>
         {" px"}
       </label>
     </>

@@ -4,8 +4,8 @@ import { createElement, useLayoutEffect, useRef } from "react";
  * The ref-embed helper (strangler pattern, S08): renders one host element and
  * appends an already-built DOM node into it on mount, removing it on unmount.
  * React never re-diffs the node's children, so an imperative island
- * (EffectControls blocks, font picker, eyedroppers) stays on screen inside the
- * React tree and keeps being driven imperatively.
+ * (the font picker, the eyedroppers) stays on screen inside the React tree and
+ * keeps being driven imperatively.
  *
  * The host is `display: contents`: no box of its own, so the flex rows around
  * it lay out as they do with the node placed directly. It is the one wrapper

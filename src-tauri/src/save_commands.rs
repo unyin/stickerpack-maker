@@ -11,7 +11,7 @@ use std::{env, fs, process};
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Runtime, State};
 
 use crate::editor::encode::{EncodeOutcome, Encoded, SaveFormat};
 use crate::editor::save::{render_for_save, ConstraintSet, SaveDoc};
@@ -76,9 +76,9 @@ pub const SAVE_HEADER: &str = "x-save-image";
 /// `SaveMeta`. A canvas that misses the constraint set is refused (Err);
 /// an image over the size cap is `TooLarge` and nothing is written.
 #[tauri::command(async)]
-pub fn editor_save_image(
+pub fn editor_save_image<R: Runtime>(
     request: tauri::ipc::Request<'_>,
-    app: tauri::AppHandle,
+    app: tauri::AppHandle<R>,
     config_state: State<'_, SharedConfig>,
     lock: State<'_, LibraryLock>,
 ) -> Result<SaveOutcome, String> {
@@ -225,12 +225,20 @@ impl Drop for TempFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{AppConfig, EmojiStyle};
     use crate::editor::encode::{encode_within, tests::noise};
     use crate::editor::Rgba;
     use crate::library;
+    use crate::library::desync::FileInfo;
     use crate::library::packs::create_pack;
     use crate::library::schema::{load_pack, load_stickers, Format};
     use crate::limits::{STICKER_MAX_KB, STICKER_SIDE, THUMBNAIL_MAX_KB, THUMBNAIL_SIDE};
+    use crate::pack_commands;
+    use serde_json::{json, Value};
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{get_ipc_response, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
+    use tauri::webview::InvokeRequest;
+    use tauri::{Manager, WebviewWindowBuilder};
 
     struct Lib {
         dir: tempfile::TempDir,
@@ -259,6 +267,109 @@ mod tests {
 
     fn sticker_image(height: u32) -> Rgba {
         noise(STICKER_SIDE, height)
+    }
+
+    fn editor_app(lib: &Lib) -> tauri::App<MockRuntime> {
+        crate::commands::mock_app_builder(AppConfig {
+            library_path: Some(lib.dir.path().to_path_buf()),
+            emoji_style: EmojiStyle::Windows,
+            custom_emoji_font_path: None,
+        })
+        .invoke_handler(tauri::generate_handler![editor_save_image])
+        .build(mock_context(noop_assets()))
+        .unwrap()
+    }
+
+    fn save_png(app: &tauri::App<MockRuntime>, target: Value, width: u32, height: u32) -> Value {
+        let window = WebviewWindowBuilder::new(app, "main", Default::default()).build().unwrap();
+        let meta = json!({
+            "width": width,
+            "height": height,
+            "layers": [{
+                "width": width,
+                "height": height,
+                "transform": { "x": 0, "y": 0, "scaleX": 1, "scaleY": 1, "rotation": 0 }
+            }],
+            "format": "png",
+            "target": target,
+        });
+        let mut headers = tauri::http::HeaderMap::new();
+        headers.insert(SAVE_HEADER, meta.to_string().parse().unwrap());
+        let url = if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" };
+        get_ipc_response(
+            &window,
+            InvokeRequest {
+                cmd: "editor_save_image".into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: url.parse().unwrap(),
+                body: InvokeBody::Raw([30, 60, 90, 255].repeat((width * height) as usize)),
+                headers,
+                invoke_key: INVOKE_KEY.into(),
+            },
+        )
+        .unwrap()
+        .deserialize()
+        .unwrap()
+    }
+
+    #[test]
+    fn editor_sticker_replace_refreshes_pack_view_file_facts() {
+        let mut lib = Lib::new();
+        let pack = create_pack(&mut lib.conn, lib.dir.path(), "Cats", None).unwrap();
+        let original = encoded(&sticker_image(4), SaveFormat::Png);
+        let sticker = write_sticker(
+            &mut lib.conn, lib.dir.path(), SaveTarget::Append { pack_id: pack.id }, &original, "",
+        )
+        .unwrap();
+        let app = editor_app(&lib);
+        let before = pack_commands::open_pack(pack.id, app.state(), app.state()).unwrap();
+        let old_facts = before.stickers[0].file.as_ref().unwrap();
+        assert_eq!(old_facts.height, Some(4));
+
+        let saved = save_png(&app, json!({ "kind": "replace", "stickerId": sticker.id }), STICKER_SIDE, 6);
+        assert_eq!(saved["kind"], "saved");
+        assert_eq!(saved["sticker"]["id"], sticker.id);
+        let file = lib.dir.path().join("cats/001.png");
+        assert_eq!(image::image_dimensions(&file).unwrap(), (STICKER_SIDE, 6));
+        let bytes = fs::metadata(file).unwrap().len();
+        assert_ne!(bytes, old_facts.bytes);
+
+        let after = pack_commands::load_pack_view(pack.id, app.state(), app.state()).unwrap();
+        assert_eq!(
+            after.stickers[0].file,
+            Some(FileInfo { bytes, width: Some(STICKER_SIDE), height: Some(6) }),
+            "the Pack Manager should show the replacement without an explicit rescan"
+        );
+    }
+
+    #[test]
+    fn editor_thumbnail_replace_refreshes_pack_view_file_facts() {
+        let mut lib = Lib::new();
+        let pack = create_pack(&mut lib.conn, lib.dir.path(), "Cats", None).unwrap();
+        let original = encoded(&noise(THUMBNAIL_SIDE, THUMBNAIL_SIDE), SaveFormat::Png);
+        write_thumbnail(&mut lib.conn, lib.dir.path(), pack.id, &original).unwrap();
+        let app = editor_app(&lib);
+        let before = pack_commands::open_pack(pack.id, app.state(), app.state()).unwrap();
+        let old_facts = before.thumbnail_file.as_ref().unwrap();
+
+        // Keep the extension: changing the name alone would miss the memo.
+        let saved = save_png(
+            &app, json!({ "kind": "thumbnail", "packId": pack.id }), THUMBNAIL_SIDE, THUMBNAIL_SIDE,
+        );
+        assert_eq!(saved["kind"], "savedThumbnail");
+        assert_eq!(saved["pack"]["thumbnail"], "thumbnail.png");
+        let file = lib.dir.path().join("cats/thumbnail.png");
+        assert_eq!(image::open(&file).unwrap().into_rgba8().get_pixel(0, 0).0, [30, 60, 90, 255]);
+        let bytes = fs::metadata(file).unwrap().len();
+        assert_ne!(bytes, old_facts.bytes);
+
+        let after = pack_commands::load_pack_view(pack.id, app.state(), app.state()).unwrap();
+        assert_eq!(
+            after.thumbnail_file,
+            Some(FileInfo { bytes, width: Some(THUMBNAIL_SIDE), height: Some(THUMBNAIL_SIDE) }),
+            "the Pack Manager should show the replacement without an explicit rescan"
+        );
     }
 
     #[test]

@@ -4,6 +4,7 @@
 // zoom/pan (mouse positions) and pixel read-back.
 import type { Locator, Page } from "playwright-core";
 import type { App } from "./index";
+import { ACTIVE_TAB } from "./index";
 
 export const FIX = {
   photo: "C:\\fixtures\\photo.png", // 300x200
@@ -15,6 +16,13 @@ export const FIX = {
   huge: "C:\\fixtures\\huge.png", // 2100x300 (over the 2000 import cap)
   wide: "C:\\fixtures\\wide.png", // 512x300
 };
+
+/** A byte count as the app words it (src/pack-manager/model/messages.ts, formatBytes): bytes, then KB or MB to one decimal. */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 export type Tab = "Editor" | "Pack Manager" | "Settings";
 
@@ -33,6 +41,10 @@ export class Ed {
   backend<T>(fn: (b: any) => T): Promise<Awaited<T>> {
     return this.page.evaluate(`(${fn.toString()})(window.__e2e.backend)`) as Promise<Awaited<T>>;
   }
+  /** Force the encoded sizes the next saves report (bytes per format). */
+  setSizes(sizes: { png?: number[]; webp?: number[] }): Promise<void> {
+    return this.page.evaluate((s) => void ((window as any).__e2e.backend.forcedSizes = s), sizes);
+  }
   async calls(): Promise<string[]> {
     return this.backend((b) => b.calls.map((c: any) => c.cmd));
   }
@@ -44,14 +56,101 @@ export class Ed {
     );
   }
 
+  /**
+   * Make this page's next `times` calls of `cmd` fail as a refusing core does: Tauri rejects the invoke promise with
+   * Rust's `Err(String)`, which `errorMessage` passes through as it stands. The layer wraps
+   * `window.__TAURI_INTERNALS__.invoke` (the seam `fake/install.ts` sets up, and what `@tauri-apps/api/core` reaches
+   * for every command), so the shared fake stays untouched, the fault dies with the page, and a refused call never
+   * reaches the fake: its call log and disk show that nothing was done. See tests/e2e/README.md, "Invoke faults".
+   */
+  async fault(cmd: string, message: string, times = 1): Promise<void> {
+    await this.page.evaluate(
+      ([name, reason, count]) => {
+        const w = window as any;
+        if (!w.__faults) {
+          const faults: { cmd: string; message: string; left: number }[] = [];
+          const refused: Record<string, number> = {};
+          w.__faults = { faults, refused };
+          const below = w.__TAURI_INTERNALS__.invoke;
+          w.__TAURI_INTERNALS__.invoke = (c: string, a: unknown, o: unknown) => {
+            const one = faults.find((f) => f.cmd === c && f.left > 0);
+            if (!one) return below(c, a, o);
+            one.left -= 1;
+            refused[c] = (refused[c] ?? 0) + 1;
+            return Promise.reject(one.message);
+          };
+        }
+        w.__faults.faults.push({ cmd: name, message: reason, left: count });
+      },
+      [cmd, message, times] as const,
+    );
+  }
+  /** How many calls of `cmd` this page's faults refused (proof that a failure came from the fault). */
+  refused(cmd: string): Promise<number> {
+    return this.page.evaluate((c) => (window as any).__faults?.refused[c] ?? 0, cmd);
+  }
+  /** The fake Library's row for a pack, by Title (null when there is none, e.g. once it is deleted). */
+  packRow(title: string): Promise<{ id: number; title: string; shortName: string; status: string; thumbnail: string | null } | null> {
+    return this.page.evaluate((t) => {
+      const p = (window as any).__e2e.backend.packs.find((q: { title: string }) => q.title === t);
+      return p ? { id: p.id, title: p.title, shortName: p.shortName, status: p.status, thumbnail: p.thumbnail } : null;
+    }, title);
+  }
+  /** The fake Library's row for the last sticker in its table (the one the last save appended). */
+  lastSticker(): Promise<{ id: number; packId: number; position: number; fileName: string; format: string; emojiString: string } | null> {
+    return this.backend((b) => {
+      const s = b.stickers[b.stickers.length - 1];
+      return s ? { id: s.id, packId: s.packId, position: s.position, fileName: s.fileName, format: s.format, emojiString: s.emojiString } : null;
+    });
+  }
+  /**
+   * What the fake disk holds at `path`: the size the core reports for it, the image format the bytes' own header
+   * proves (PNG's 8-byte signature, or WebP's RIFF…WEBP form; never the extension or the request), and the pixel
+   * size a reader sees. null when there is no file.
+   */
+  storedAt(path: string): Promise<{ size: number; mime: string; png: boolean; webp: boolean; signature: string; riff: string; form: string; width: number; height: number } | null> {
+    return this.page.evaluate((p) => {
+      const file = (window as any).__e2e.backend.files.get(p);
+      if (!file) return null;
+      const bytes: Uint8Array = file.bytes;
+      const hex = (from: number, to: number) =>
+        Array.from(bytes.slice(from, to))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join(" ");
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const png = bytes.length > 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+      const webp = bytes.length > 12 && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
+      return {
+        size: file.size ?? bytes.length,
+        mime: file.mime,
+        png,
+        webp,
+        signature: hex(0, 8),
+        riff: hex(0, 4),
+        form: hex(8, 12),
+        width: png ? view.getUint32(16) : file.width,
+        height: png ? view.getUint32(20) : file.height,
+      };
+    }, path);
+  }
+  /** The focused element, as the owner sees it (SPEC §6 Save says which control takes the focus). */
+  focused(): Promise<{ tag: string; label: string; expanded: string; text: string } | null> {
+    return this.page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      return el
+        ? { tag: el.tagName, label: el.getAttribute("aria-label") ?? "", expanded: el.getAttribute("aria-expanded") ?? "", text: (el.textContent ?? "").trim() }
+        : null;
+    });
+  }
+
   // ---- shell ----
   async tab(name: Tab): Promise<void> {
     await this.page.click(`button.nav-btn:has-text("${name}")`);
-    await this.page.waitForSelector(`button.nav-btn.active:has-text("${name}")`);
+    await this.page.waitForSelector(`${ACTIVE_TAB}:has-text("${name}")`);
     await this.settle();
   }
   async activeTab(): Promise<string> {
-    return (await this.page.locator("button.nav-btn.active").first().innerText()).trim();
+    return (await this.page.locator(ACTIVE_TAB).first().innerText()).trim();
   }
   /**
    * Waits until nothing is in flight: the fake backend's IPC call log has stopped growing for several polls and two
@@ -72,6 +171,20 @@ export class Ed {
       }
     });
   }
+  /**
+   * Polls `read` until `done` holds or `timeout` ms pass, and returns the last value read. The caller asserts on
+   * that value, so a positive check waits for the real state instead of a fixed sleep, and a failure still prints
+   * what the page actually showed.
+   */
+  async until<T>(read: () => Promise<T>, done: (v: T) => boolean, timeout = 3000): Promise<T> {
+    const end = Date.now() + timeout;
+    let v = await read();
+    while (!done(v) && Date.now() < end) {
+      await this.page.waitForTimeout(25);
+      v = await read();
+    }
+    return v;
+  }
   async settle(ms = 120): Promise<void> {
     await this.page.waitForTimeout(ms);
   }
@@ -79,10 +192,10 @@ export class Ed {
   // ---- locators ----
   /** A button by the start of its title (the tooltip text before the dash). */
   btn(titleStart: string): Locator {
-    return this.page.locator(`button[title^="${titleStart}"]`).first();
+    return this.page.locator(`button[data-tooltip^="${titleStart}"]`).first();
   }
   tool(name: string): Locator {
-    return this.page.locator(`.editor-tool-list button[title^="${name} ("], .editor-tool-list button[title^="${name} —"]`).first();
+    return this.page.locator(`.editor-tool-list button[data-tooltip^="${name} ("], .editor-tool-list button[data-tooltip^="${name} —"]`).first();
   }
   get message(): Locator {
     return this.page.locator("p.editor-message");
@@ -111,9 +224,28 @@ export class Ed {
     await this.page.waitForSelector(".editor-workspace:not([hidden])");
     await this.settle(250);
   }
-  /** Title (tooltip) of a toolbar/panel button, full text. */
+  /**
+   * The tooltip text of a control, in full. Enabled controls carry it as `data-tooltip` (Tip, SPEC §2) and show it in
+   * the styled Tooltip; disabled controls and the imperative Editor islands keep the native `title`.
+   */
   async title(loc: Locator): Promise<string> {
-    return (await loc.getAttribute("title")) ?? "";
+    return (await loc.getAttribute("data-tooltip")) ?? (await loc.getAttribute("title")) ?? "";
+  }
+  /** Hover a control and return the text of the styled Tooltip that opens (SPEC §2; the 500 ms delay is waited out). */
+  async hoverTip(loc: Locator): Promise<string> {
+    await this.page.mouse.move(0, 0);
+    await loc.hover();
+    const tip = this.page.locator("[data-slot=tooltip-content]");
+    await tip.first().waitFor({ state: "visible", timeout: 5000 });
+    return ((await tip.last().innerText()) ?? "").trim();
+  }
+  /** The font picker: its input and its option list (shadcn Command in a `data-picker=font` root). */
+  get fontPicker(): { input: Locator; popup: Locator; options: Locator } {
+    return {
+      input: this.page.locator("[data-picker=font] input"),
+      popup: this.page.locator("[data-picker-popup=font]"),
+      options: this.page.locator("[data-picker-popup=font] [cmdk-item]"),
+    };
   }
 
   // ---- layers / actions ----
@@ -233,7 +365,7 @@ export class Ed {
   async addText(text: string): Promise<void> {
     await this.toolTab("Text");
     const before = (await this.layers()).length;
-    await this.page.locator('button[title^="Add text"]').click();
+    await this.page.locator('button[data-tooltip^="Add text"]').click();
     await this.page.waitForSelector("textarea.editor-text-edit");
     await this.page.keyboard.type(text);
     await this.page.keyboard.press("Enter");
@@ -265,8 +397,8 @@ export class Ed {
   /** Pack Manager: select a sticker tile and press Edit (opens it in the Editor with its origin). */
   async editSticker(stickerId: number): Promise<void> {
     await this.page.locator(`.pm-tile[data-id='${stickerId}']`).click();
-    await this.page.locator('.pm-panel-actions button[title^="Open this sticker"]').click();
-    await this.page.locator("dialog[open] button:has-text('Edit')").click(); // "Edit sticker #N?" asks Edit / Replace… / Cancel
+    await this.page.locator('.pm-panel-actions button[data-tooltip^="Open this sticker"]').click();
+    await this.page.locator("[data-slot=dialog-content] button:has-text('Edit')").click(); // "Edit sticker #N?" asks Edit / Replace… / Cancel
     await this.page.waitForSelector(".editor-workspace:not([hidden]) .editor-layers-list li", { state: "attached" });
     await this.page.waitForSelector(".editor-workspace:not([hidden])");
     await this.settle(300);
@@ -274,8 +406,8 @@ export class Ed {
   /** Pack Manager: start a Thumbnail session for the open pack from a new image file. */
   async openThumbnailSession(path = FIX.photo): Promise<void> {
     await this.page.locator(".pm-thumb-slot").click();
-    await this.page.locator('.pm-panel-actions button[title^="Make this pack"], .pm-panel-actions button:has-text("Create…"), .pm-panel-actions button:has-text("Replace…")').first().click();
-    const dialog = this.page.locator("dialog[open]");
+    await this.page.locator('.pm-panel-actions button[data-tooltip^="Make this pack"], .pm-panel-actions button:has-text("Create…"), .pm-panel-actions button:has-text("Replace…")').first().click();
+    const dialog = this.page.locator("[data-slot=dialog-content]");
     await dialog.waitFor();
     await this.answerDialog(path);
     await dialog.locator("button:has-text('From a new image')").click();
@@ -285,17 +417,37 @@ export class Ed {
   }
   // ---- saving ----
   get saveDialog(): Locator {
-    return this.page.locator("dialog[open]");
+    return this.page.locator("[data-slot=dialog-content]");
+  }
+  /** The save dialog's Save button (shadcn Button, no app class: found by its accessible name). */
+  get saveButton(): Locator {
+    return this.saveDialog.getByRole("button", { name: "Save", exact: true });
   }
   /** Open the Save dialog with Ctrl+S and wait for it (the pack list loaded). */
   async openSave(title = "Save sticker"): Promise<void> {
     await this.page.keyboard.press("Control+s");
-    await this.page.waitForSelector(`dialog[open] h2:has-text('${title}')`);
+    await this.page.waitForSelector(`[data-slot=dialog-content] h2:has-text('${title}')`);
     await this.settle(350);
   }
+  /** The save dialogs' pack field: the shared Picker's input. */
+  get packField(): Locator {
+    return this.saveDialog.locator("[data-picker=pack] input");
+  }
+  /** The pack picker's open list (its popup). */
+  get packPopup(): Locator {
+    return this.saveDialog.locator("[data-picker-popup=pack]");
+  }
+  /** The pack picker's rows. */
+  get packItems(): Locator {
+    return this.saveDialog.locator("[data-picker-popup=pack] [cmdk-item]");
+  }
+  /** The pack picker's rows, by Title. */
+  async packTitles(): Promise<string[]> {
+    return (await this.packItems.locator(".pm-target-title").allInnerTexts()).map((t) => t.trim());
+  }
   async pickPack(title = "Cats"): Promise<void> {
-    const opt = this.saveDialog.locator("li.pack-combo-option", { hasText: title });
-    if (!(await opt.isVisible())) await this.saveDialog.locator("input.pack-combo-input").click();
+    const opt = this.packItems.filter({ hasText: title });
+    if (!(await opt.isVisible())) await this.packField.click();
     await opt.click();
     await this.settle(100);
   }

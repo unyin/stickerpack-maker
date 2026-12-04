@@ -3,12 +3,18 @@
 // same ids, classes and aria wiring, so editor.css applies unchanged. The shown
 // tab is `controller.rightTab` (controller state, so it survives a remount); a
 // tab click is the controller's `surfaceRightTab`. The whole aside is hidden
-// with no session (today's `layersPanel.hidden = current === null`).
+// with no session (today's `layersPanel.hidden = current === null`). SPM-56:
+// the three leaves are the Button `leaf` variant, the same component the tools
+// panel's tabs use; the 240px column and the leaves' shape stay in editor.css.
 import type { ReactElement } from "react";
+import { Button } from "../../components/ui/button";
 import { editorController as controller, type RightTab } from "../../editor/app/editor-controller";
+import { Tip } from "../../components/Tip";
 import { ActionsPanel } from "./ActionsPanel";
 import { EmojiPanel } from "./EmojiPanel";
 import { LayersPanel } from "./LayersPanel";
+import { TabLabel } from "./TabLabel";
+import { useToolsBodyScroll } from "./use-tools-body-scroll";
 
 const TABS: readonly { name: RightTab; label: string; title: string }[] = [
   {
@@ -32,6 +38,7 @@ const BODIES: Record<RightTab, (rightTab: RightTab) => ReactElement> = {
 
 export function RightPanel() {
   const rightTab = controller.rightTab;
+  const bodyScroll = useToolsBodyScroll(rightTab);
   // The Emoji leaf hides in Thumbnail mode (owner decision 2026-11-25); the
   // controller recomputes it before every notify (the pre-notify step).
   const emojiHidden = controller.emojiLeafHidden === true;
@@ -39,23 +46,25 @@ export function RightPanel() {
     <aside className="editor-layers" aria-label="Layers, actions and emoji" hidden={controller.session === null}>
       <div className="editor-tabrow" role="tablist" aria-label="Layers, actions and emoji">
         {TABS.map(({ name, label, title }) => (
-          <button
-            key={name}
-            className="editor-tool-tab"
-            type="button"
-            role="tab"
-            id={`editor-layer-tab-${name}`}
-            aria-selected={rightTab === name}
-            aria-controls={`editor-layer-panel-${name}`}
-            title={title}
-            hidden={name === "emoji" && emojiHidden}
-            onClick={() => controller.surfaceRightTab(name)}
-          >
-            {label}
-          </button>
+          <Tip key={name} text={title}>
+            <Button
+              variant="leaf"
+              size="xs"
+              className="editor-tool-tab"
+              type="button"
+              role="tab"
+              id={`editor-layer-tab-${name}`}
+              aria-selected={rightTab === name}
+              aria-controls={`editor-layer-panel-${name}`}
+              hidden={name === "emoji" && emojiHidden}
+              onClick={() => controller.surfaceRightTab(name)}
+            >
+              <TabLabel text={label} />
+            </Button>
+          </Tip>
         ))}
       </div>
-      <div className="editor-tools-body">
+      <div className="editor-tools-body" ref={bodyScroll}>
         {TABS.map(({ name }) => (
           <section
             key={name}

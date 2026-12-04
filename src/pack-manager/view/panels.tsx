@@ -2,7 +2,10 @@
 // stickers, Missing stickers, and the thumbnail. Single selection shows the
 // detail panel, several the aggregate panel, the thumbnail slot its own.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Button } from "../../components/ui/button";
+import { Textarea } from "../../components/ui/textarea";
 import { Icon } from "../../react/Icon";
+import { Tip } from "../../components/Tip";
 import { useMounted } from "../../react/use-mounted";
 import type { PackView, StickerView } from "../api";
 import { emojiCount, emojiWarning, EMOJI_MAX } from "../model/emoji";
@@ -42,6 +45,8 @@ export interface PanelActions {
 /**
  * One panel action: a disabled control shows its reason as its tooltip
  * (§2), so `reason` decides both; otherwise the tooltip is the description.
+ * The three app classes map onto shadcn's variants (secondary -> outline,
+ * primary -> default, danger -> destructive, which is the shared danger tone).
  */
 function PanelAction({
   label,
@@ -56,10 +61,13 @@ function PanelAction({
   title: string;
   variant?: "secondary" | "primary" | "danger";
 }) {
+  const buttonVariant = variant === "primary" ? "default" : variant === "danger" ? "destructive" : "outline";
   return (
-    <button className={variant} type="button" disabled={reason !== null} title={reason ?? title} onClick={onClick}>
-      {label}
-    </button>
+    <Tip text={reason ?? title}>
+      <Button variant={buttonVariant} type="button" disabled={reason !== null} onClick={onClick}>
+        {label}
+      </Button>
+    </Tip>
   );
 }
 
@@ -148,7 +156,7 @@ export function DetailPanel({ sticker, previews, actions }: { sticker: StickerVi
   return (
     <div className="pm-detail">
       {missing && (
-        <div className="pm-banner pm-banner-warn" role="alert">
+        <div className="pm-banner pm-banner-warn tone-warning tone-surface" role="alert">
           <p>{MISSING_BANNER}</p>
           <div className="actions">
             <PanelAction
@@ -170,7 +178,7 @@ export function DetailPanel({ sticker, previews, actions }: { sticker: StickerVi
       )}
       <div className="pm-detail-preview">
         {missing ? (
-          <div className="pm-missing-art large">File Missing</div>
+          <div className="pm-missing-art large tone-warning tone-surface">File Missing</div>
         ) : (
           <PreviewImage promise={previews.sticker(sticker.id, sticker.format)} alt={`Sticker ${sticker.position}`} className="pm-detail-img" />
         )}
@@ -191,10 +199,10 @@ export function DetailPanel({ sticker, previews, actions }: { sticker: StickerVi
           emojiBoxWidth sizes the box for five per row. No line breaks: Enter
           finishes, and the core strips every whitespace. */}
       <div className="pm-emoji-row">
-        <textarea
+        <Textarea
           ref={boxRef}
           id="pm-emoji-input"
-          className={warning === null ? "pm-input pm-emoji-input" : "pm-input pm-emoji-input warn"}
+          className={warning === null ? "pm-emoji-input" : "pm-emoji-input tone-warning tone-outline"}
           rows={4}
           spellCheck={false}
           placeholder="Type emoji, or Win+. for the emoji panel"
@@ -209,7 +217,7 @@ export function DetailPanel({ sticker, previews, actions }: { sticker: StickerVi
           <span className="pm-emoji-count" aria-live="polite">{`${emojiCount(emoji)} / ${EMOJI_MAX}`}</span>
         </div>
       </div>
-      <p className="pm-warning-text" aria-live="polite" hidden={warning === null}>
+      <p className="pm-warning-text tone-warning tone-text" aria-live="polite" hidden={warning === null}>
         {warning}
       </p>
       <div className="actions pm-panel-actions">
@@ -272,7 +280,7 @@ export function ThumbnailPanel({ view, previews, actions }: { view: PackView; pr
     <div className="pm-thumb-panel">
       <h2>Thumbnail</h2>
       {view.thumbnailMissing && (
-        <div className="pm-banner pm-banner-warn" role="alert">
+        <div className="pm-banner pm-banner-warn tone-warning tone-surface" role="alert">
           <p>{`Missing: ${name} is not in the pack folder.`}</p>
         </div>
       )}

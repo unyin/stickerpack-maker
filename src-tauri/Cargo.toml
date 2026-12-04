@@ -77,9 +77,14 @@ drag = "2.1.1"
 
 [dev-dependencies]
 tempfile = "3"
-# Only the Documents-folder tests (commands.rs) use it: the crate Tauri's path
-# resolver uses for document_dir, already in the tree via Tauri.
-dirs = "7"
+tauri = { version = "2", features = ["test"] }
+
+# Test seams for the real-app e2e suite (tests/real-app, SPM-110): answer the
+# native pickers from a file and kill the process at a rename-engine fault
+# point. OFF in every normal and release build; only the real-app-e2e CI job
+# sets it, and that job proves it is absent from the plain release binary.
+[features]
+e2e-seams = []
 
 [profile.release]
 strip = true

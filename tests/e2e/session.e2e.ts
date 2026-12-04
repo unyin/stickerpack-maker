@@ -12,7 +12,7 @@ e2e("[#42] open image, add text, type, pick a font, change colour with the eyedr
 
   // add text and type it in the overlay
   await e.toolTab("Text");
-  await e.page.locator('button[title^="Add text"]').click();
+  await e.page.locator('button[data-tooltip^="Add text"]').click();
   await e.page.waitForSelector("textarea.editor-text-edit");
   await e.page.keyboard.type("Hello");
   await e.page.keyboard.press("Shift+Enter");
@@ -28,10 +28,10 @@ e2e("[#42] open image, add text, type, pick a font, change colour with the eyedr
   const startFont = t.fontFamily;
   const startColor = t.color;
 
-  // pick a font in the combobox (the new text is selected: the picker restyles it)
+  // pick a font in the Picker (the new text is selected: the picker restyles it)
   expect((await e.layers()).find((l) => l.kind === "Text")!.selected).toBe(true);
-  await e.page.locator("input.font-picker-input").click();
-  await e.page.locator("ul.font-picker-list li", { hasText: "Georgia" }).first().click();
+  await e.fontPicker.input.click();
+  await e.fontPicker.options.filter({ hasText: "Georgia" }).first().click();
   await e.settle(300);
   t = (await text(e))!;
   expect(t.fontFamily).toBe("Georgia");
@@ -97,7 +97,7 @@ e2e("[#42] open image, add text, type, pick a font, change colour with the eyedr
   await e.openSave();
   await e.pickPack("Cats");
   await e.pressSave();
-  expect(await e.note()).toMatch(/^Saved as 04\.png, sticker #4 of “Cats”/);
+  expect(await e.note()).toMatch(/^Saved as 004\.png, sticker #4 of “Cats”/);
   const saved = await e.backend((b) => b.lastSave);
   expect(saved.layers).toHaveLength(2);
   expect(saved.layers[1]).toMatchObject({ text: "Hello\nWorld", textColor: "#43a047", fontFamily: "Georgia" });

@@ -4,7 +4,7 @@
 // list keeps its state while its host section is moved out of `.pm` and back,
 // and a later session lifts nothing when the list's root goes.
 import { createElement, Fragment } from "react";
-import { bridgedConfirm } from "../../react/bridge";
+import { confirmChoice } from "../../react/app-dialog";
 import { errorMessage } from "../../ui";
 import { deletePack, listPackFacts, reorderPack, type PackListEntry } from "../api";
 import { packDeleteMessage } from "../model/messages";
@@ -87,13 +87,13 @@ export class PackListStore {
     const live = pack.status === "live";
     // The body is two paragraphs (a fragment, so the dialog body has no wrapper):
     // what goes, and — for a Live pack — that Telegram keeps its copy.
-    const ok = await bridgedConfirm(
+    const ok = await confirmChoice(
       live ? "Delete this Live pack locally?" : "Delete this pack?",
       createElement(
         Fragment,
         null,
         createElement("p", null, packDeleteMessage(pack.title, pack.status, pack.stickerCount)),
-        ...(live ? [createElement("p", { className: "pm-warning-text" }, "This does not delete the pack on Telegram.")] : []),
+        ...(live ? [createElement("p", { className: "pm-warning-text tone-warning tone-text" }, "This does not delete the pack on Telegram.")] : []),
       ),
       { actionLabel: live ? "Delete locally" : "Delete pack", keepLabel: "Cancel", danger: true },
     );

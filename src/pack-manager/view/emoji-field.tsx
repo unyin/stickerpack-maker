@@ -2,7 +2,9 @@
 // (SPEC §5): measuring an emoji glyph, the save-on-change / Enter-ends-the-edit
 // wiring, and the copy button with its feedback.
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../../components/ui/button";
 import { Icon } from "../../react/Icon";
+import { Tip } from "../../components/Tip";
 import { useMounted } from "../../react/use-mounted";
 
 const COPY_TITLE = "Copy to clipboard";
@@ -93,20 +95,22 @@ export function CopyButton({ getText, label }: { getText: () => string; label: s
   };
   return (
     <>
-      <button
-        className={flash === null ? "secondary pm-copy" : `secondary pm-copy ${flash.ok ? "tone-success" : "tone-danger"}`}
-        type="button"
-        title={flash === null ? COPY_TITLE : flash.text}
-        aria-label={label}
-        onClick={() => {
-          void navigator.clipboard.writeText(getText()).then(
-            () => show("Copied", true),
-            () => show("Copy failed", false),
-          );
-        }}
-      >
-        <Icon name={flash !== null && flash.ok ? "check" : "copy"} />
-      </button>
+      <Tip text={flash === null ? COPY_TITLE : flash.text}>
+        <Button
+          variant={flash === null ? "outline" : flash.ok ? "success" : "destructive"}
+          className="pm-copy"
+          type="button"
+          aria-label={label}
+          onClick={() => {
+            void navigator.clipboard.writeText(getText()).then(
+              () => show("Copied", true),
+              () => show("Copy failed", false),
+            );
+          }}
+        >
+          <Icon name={flash !== null && flash.ok ? "check" : "copy"} />
+        </Button>
+      </Tip>
       <span className="sr-only" role="status">
         {flash === null ? null : flash.text}
       </span>

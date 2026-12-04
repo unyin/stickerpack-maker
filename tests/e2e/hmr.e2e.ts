@@ -8,8 +8,8 @@ import { FIX, type Ed } from "./harness/editor";
 import { applyTemporaryEdit, REPO, restorePendingEdit } from "./harness";
 
 const FILE = join(REPO, "src/views/editor/LayersPanel.tsx");
-const OLD = "Add image as layer…\n        </button>";
-const NEW = "Add image as layer… (hot)\n        </button>";
+const OLD = "Add image as layer…\n          </Button>";
+const NEW = "Add image as layer… (hot)\n          </Button>";
 
 e2e("[#43] editing a label in src/views/editor/*.tsx hot-swaps it without a reload and keeps the session and its undo state", async (e: Ed) => {
   const original = readFileSync(FILE, "utf8");
