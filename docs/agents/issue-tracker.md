@@ -4,19 +4,9 @@ Issues for this repo are tracked with **Trekker**, an agent-oriented issue track
 
 GitHub Issues (`unyin/stickerpack-maker`, `gh` CLI) were superseded by Trekker on 2026-11-18 by owner decision. Do not file issues to GitHub.
 
-## Invocation (WSL global install)
+## Invocation (global install)
 
-The project lives in the `Ubuntu` WSL distro at `~/Projects/Stickerpack maker`. Trekker is installed globally via Bun (`~/.bun/bin/trekker`, package `@obsfx/trekker`); its launcher runs on Node.js, installed system-wide. `~/.bun/bin` is on PATH via `~/.profile` and `~/.bashrc`.
-
-Agent shells may run on the Windows side, so wrap commands in WSL and `cd` to the repo root first — the DB lives at `.trekker/trekker.db` relative to the working directory:
-
-```bash
-wsl -d Ubuntu -- bash -lc "cd '/home/xuser/Projects/Stickerpack maker' && trekker --toon <command>"
-```
-
-From a WSL shell at the repo root, plain `trekker --toon <command>` works.
-
-On macOS there is no WSL step: install Trekker as described in [mac-setup.md](mac-setup.md) (step 5) and run `trekker --toon <command>` at the repo root.
+Trekker is installed globally with Bun (`bun add -g @obsfx/trekker`, which puts `trekker` in `~/.bun/bin`); its launcher runs on Node.js. Run it at the repo root, because the DB lives at `.trekker/trekker.db` relative to the working directory: `trekker --toon <command>`. The setup on a new machine is in [mac-setup.md](mac-setup.md).
 
 ## Conventions
 
