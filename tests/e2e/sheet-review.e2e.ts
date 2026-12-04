@@ -436,8 +436,16 @@ e2e("[S-09] the first-run screen, in both themes: the welcome copy, the default 
     expect(await textContrast(e.page, ".first-run > p"), `${theme}: the welcome copy`).toBeGreaterThanOrEqual(4.5);
     expect(await textContrast(e.page, ".first-run code.path"), `${theme}: the default path`).toBeGreaterThanOrEqual(4.5);
     expect(await textContrast(e.page, ".first-run p.muted:last-of-type"), `${theme}: the muted note`).toBeGreaterThanOrEqual(4.5);
+    // Each button on its own, measured against the window: the container
+    // fitting says nothing about a button pushed out of it.
     const view = await viewportBox(e);
-    expect(inside(await box(e.page.locator(".first-run .actions")), view)).toBe(true);
+    const actionButtons = e.page.locator(".first-run .actions button");
+    const outside: string[] = [];
+    for (let i = 0; i < (await actionButtons.count()); i++) {
+      const b = actionButtons.nth(i);
+      if (!inside(await box(b), view)) outside.push((await b.innerText()).trim());
+    }
+    expect(outside, `${theme}: every first-run button sits inside the window`).toEqual([]);
   }
 });
 

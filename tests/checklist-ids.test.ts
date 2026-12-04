@@ -15,7 +15,8 @@
 // mentioned in a comment or a fixture name cannot sneak in.
 //
 // Both the prose and the table write ranges: `[#8a]–[#8d]`, `` `[#8a]`–`[#8d]` ``
-// (backticked endpoints are the same range) and the table's `` `PL-01`–`PL-11` ``.
+// (backticked endpoints are the same range), prefixed ones too (`[PL-06]–[PL-08]`),
+// and the table's `` `PL-01`–`PL-11` ``.
 // One expansion helper serves both, keeps the written zero padding (`PL-01`,
 // not `PL-1`), walks letters only within one number (`#8a`–`#8d`), and expands
 // letterless endpoints numerically (`#27`–`#30`) — never through char codes.
@@ -91,7 +92,7 @@ function idsOf(text: string): Set<string> {
     const id = bracketId(m[1]!);
     if (idShape(id)) ids.add(id);
   }
-  for (const m of text.matchAll(/`?\[([#\w-]+)\]`?\s*–\s*`?\[([#\w]+)\]`?/g)) {
+  for (const m of text.matchAll(/`?\[([#\w-]+)\]`?\s*–\s*`?\[([#\w-]+)\]`?/g)) {
     addRange(ids, m[1]!, m[2]!);
   }
   return ids;
@@ -190,6 +191,10 @@ test("the range expander: zero padding kept, letters within one number, letterle
   // The prose accepts both range spellings, backticked or not.
   expect([...idsOf("`[#8a]`–`[#8d]`")].sort()).toEqual(["#8a", "#8b", "#8c", "#8d"]);
   expect([...idsOf("[#8a]–[#8d]")].sort()).toEqual(["#8a", "#8b", "#8c", "#8d"]);
+  // A prefixed range expands through its middle ids too, not just its two
+  // endpoints (both spellings).
+  expect([...idsOf("[PL-06]–[PL-08]")].sort()).toEqual(["PL-06", "PL-07", "PL-08"]);
+  expect([...idsOf("`[PL-06]`–`[PL-08]`")].sort()).toEqual(["PL-06", "PL-07", "PL-08"]);
 });
 
 test("every id a test runs is claimed by the id table", () => {
