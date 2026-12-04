@@ -393,14 +393,3 @@ button:not([data-slot]):has(> .icon) {
   border: 0;
 }
 
-/* A button that reads as a link, inside running text: the Pack Manager's
-   in-message links. */
-button.pm-link {
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--accent-ink);
-  text-decoration: underline;
-  cursor: pointer;
-  font-size: inherit;
-}

@@ -935,14 +935,15 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
           {store.notice !== "" && (
             <div className="pm-banner pm-banner-info">
               <Tip text="Dismiss">
-                <button
+                <Button
+                  variant="ghost"
                   className="pm-banner-close"
                   type="button"
                   aria-label="Dismiss this message"
                   onClick={() => store.dismissNotice()}
                 >
                   <Icon name="close" />
-                </button>
+                </Button>
               </Tip>
               <div className="pm-banner-main">
                 <Tip text={store.notice}>
@@ -952,15 +953,15 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
                 </Tip>
                 {store.rejected.length > 0 && (
                   <Tip text="Show… — List the files that were not added, with the reasons">
-                    <button className="pm-link" type="button" onClick={() => store.showRejected()}>
-                      Show…
-                    </button>
+                    <Button variant="link" className="pm-link h-auto p-0 text-[length:inherit]" type="button" onClick={() => store.showRejected()}>
+Show…
+</Button>
                   </Tip>
                 )}
               </div>
-              <button className="pm-link" type="button" onClick={() => store.dismissNotice()}>
-                Dismiss
-              </button>
+              <Button variant="link" className="pm-link h-auto p-0 text-[length:inherit]" type="button" onClick={() => store.dismissNotice()}>
+Dismiss
+</Button>
             </div>
           )}
         </div>
@@ -1110,9 +1111,9 @@ function RejectedList({ files, onOpenInEditor }: { files: readonly FileError[]; 
           <span className="pm-mono">{fileNameOf(rejected.path)}</span>
           {` ${rejected.reason}. `}
           {editorCanImport(rejected.path) && (
-            <button className="pm-link" type="button" onClick={() => onOpenInEditor(rejected.path)}>
-              Open in editor
-            </button>
+            <Button variant="link" className="pm-link h-auto p-0 text-[length:inherit]" type="button" onClick={() => onOpenInEditor(rejected.path)}>
+Open in editor
+</Button>
           )}
         </li>
       ))}

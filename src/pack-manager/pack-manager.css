@@ -601,15 +601,8 @@ body.pm-row-dragging * {
   box-sizing: border-box;
   width: var(--notice-line);
   height: var(--notice-line);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
   padding: 0;
   color: inherit;
-  cursor: pointer;
-  border-radius: 4px;
 }
 
 .pm-banner-close .icon {
@@ -623,11 +616,6 @@ body.pm-row-dragging * {
   box-sizing: border-box;
   height: var(--notice-line);
   line-height: var(--notice-line);
-}
-
-.pm-banner-close:focus-visible {
-  outline: 2px solid var(--accent-ink);
-  outline-offset: 1px;
 }
 
 .pm-banner-info {

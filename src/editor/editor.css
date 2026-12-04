@@ -766,11 +766,9 @@
   gap: 4px;
 }
 
-/* The icon-only eyedropper button: compact, beside a swatch or a colour
-   field. It is still the imperative button of eyedropper.ts. */
-.editor-eyedropper {
-  padding: 4px 6px;
-}
+/* The icon-only eyedropper button is the shadcn outline icon button's class
+   list, built by hand in eyedropper.ts (an imperative island); `editor-eyedropper`
+   is the hook the tests find it by. */
 
 /* The save dialog's PNG / WEBP choice (SPEC §6 Save, owner 2026-11-25): ONE
    rectangle split into two halves by a 1px gap that shows the border colour

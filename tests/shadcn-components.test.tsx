@@ -6,6 +6,8 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Tip } from "../src/components/Tip";
+import { Button } from "../src/components/ui/button";
+import { Slider } from "../src/components/ui/slider";
 import { Picker } from "../src/components/picker";
 import { dialogButtonVariant, dialogOpen } from "../src/react/app-dialog";
 import { confirmButtons } from "../src/shared/dialog-model";
@@ -64,6 +66,27 @@ test("a disabled tip keeps the blocker reason as the native title, because a dis
   // The tooltip trigger stays on the control (inert: the root is disabled), so the
   // tree is identical to the enabled one and a busy toggle never remounts it.
   expect(html).toContain('data-base-ui-tooltip-trigger=""');
+});
+
+test("a disabled shadcn Button keeps its styled tooltip: aria-disabled, no native disabled attribute, no title (SPM-93)", () => {
+  const html = renderToStaticMarkup(
+    <Tip text="The pack has no stickers yet">
+      <Button disabled>Upload…</Button>
+    </Tip>,
+  );
+  expect(html).toContain('data-tooltip="The pack has no stickers yet"');
+  expect(html).toContain('aria-disabled="true"');
+  expect(html).toContain('data-disabled=""');
+  expect(html).not.toContain("title=");
+  expect(html).not.toMatch(/\sdisabled=""/);
+});
+
+test("the Slider is one shadcn slider whose thumb input is the named range input", () => {
+  const html = renderToStaticMarkup(<Slider min={1} max={100} step={1} value={8} aria-label="Width" onValueChange={() => {}} />);
+  expect(html).toContain('data-slot="slider"');
+  expect(html).toMatch(/<input[^>]*type="range"[^>]*aria-label="Width"|<input[^>]*aria-label="Width"[^>]*type="range"/);
+  expect(html).toContain('min="1"');
+  expect(html).toContain('max="100"');
 });
 
 test("a tip with no text leaves its control exactly as it was", () => {
