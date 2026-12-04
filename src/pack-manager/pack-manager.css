@@ -6,27 +6,6 @@
   max-width: 1200px;
 }
 
-.pm-input {
-  font: inherit;
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px 10px;
-  min-width: 0;
-}
-
-.pm-input:focus-visible,
-.pm-pack-open:focus-visible {
-  outline: 2px solid var(--accent-ink);
-  outline-offset: 2px;
-}
-
-.pm-input:disabled {
-  color: var(--muted);
-  background: var(--bg);
-}
-
 .pm-mono {
   font-family: Consolas, monospace;
   font-size: 13px;
@@ -954,7 +933,7 @@ body.pm-row-dragging * {
 .pm-emoji-input {
   box-sizing: content-box;
   width: 165px; /* matches EMOJI_BOX_FALLBACK_WIDTH in panels.ts; CSS cannot import it */
-  /* .pm-input allows shrinking (min-width: 0); this box must keep its
+  /* A shadcn Input allows shrinking (min-width: 0); this box must keep its
      measured width or a row drops to four emoji. */
   flex-shrink: 0;
   font-family: var(--font-emoji);

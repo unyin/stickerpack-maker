@@ -438,7 +438,7 @@ e2e("[PV-10] Send to pack… copies to another pack: picker and gate; fake contr
   await pm.settle(200);
   expect(await pm.dialogButton("Send").isEnabled()).toBe(true);
   // Duplicate is the default.
-  expect(await pm.dialog.locator("input[type=checkbox]").isChecked()).toBe(false);
+  expect(await pm.dialog.locator("[data-slot=checkbox]").isChecked()).toBe(false);
   await pm.clickDialog("Send");
   await pm.settle(400);
 
@@ -476,9 +476,9 @@ e2e("[PV-11] Send to pack… with Delete originals (Move): the target gains them
   await pm.dialog.locator("[data-picker=pack] input").click();
   await pm.settle(150);
   await pm.dialog.locator("[data-picker-popup=pack] [cmdk-item]", { hasText: "Dogs" }).click();
-  await pm.dialog.locator("label.pm-check input[type=checkbox]").click();
+  await pm.dialog.locator("label.pm-check [data-slot=checkbox]").click();
   await pm.settle(150);
-  expect(await pm.dialog.locator("label.pm-check input[type=checkbox]").isChecked()).toBe(true);
+  expect(await pm.dialog.locator("label.pm-check [data-slot=checkbox]").isChecked()).toBe(true);
   await pm.clickDialog("Send");
   await pm.settle(500);
 
@@ -504,7 +504,7 @@ async function sendToDogs(pm: Pm, move = false): Promise<void> {
   await pm.dialog.locator("[data-picker=pack] input").click();
   await pm.settle(150);
   await pm.dialog.locator("[data-picker-popup=pack] [cmdk-item]", { hasText: "Dogs" }).click();
-  if (move) await pm.dialog.locator("label.pm-check input[type=checkbox]").click();
+  if (move) await pm.dialog.locator("label.pm-check [data-slot=checkbox]").click();
   await pm.settle(150);
   await pm.clickDialog("Send");
   await pm.settle(500);

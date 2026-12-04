@@ -6,6 +6,9 @@
 import { createRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { Picker } from "../../components/picker";
 import { Tip } from "../../components/Tip";
+import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Input } from "../../components/ui/input";
 import { errorMessage } from "../../ui";
 import { defaultPackId, packMemory } from "../model/pack-memory";
 import {
@@ -156,9 +159,8 @@ export function NewPackFields({
     <div className="pm-fields">
       <label className="field-label">
         Title
-        <input
+        <Input
           ref={titleRef}
-          className="pm-input"
           type="text"
           aria-label="Title"
           onInput={() => {
@@ -170,9 +172,9 @@ export function NewPackFields({
       </label>
       <label className="field-label">
         Short Name
-        <input
+        <Input
           ref={shortNameRef}
-          className="pm-input pm-mono"
+          className="pm-mono"
           type="text"
           spellCheck={false}
           aria-label="Short Name"
@@ -666,9 +668,9 @@ export function PackPickerField({
           onPick={choose}
         />
         <Tip text={creating ? "Create the pack below first" : undefined}>
-          <button className="secondary" type="button" disabled={creating} onClick={() => setCreating(true)}>
+          <Button variant="outline" type="button" disabled={creating} onClick={() => setCreating(true)}>
             New pack…
-          </button>
+          </Button>
         </Tip>
       </div>
       <div className="pm-new-pack">
@@ -677,9 +679,9 @@ export function PackPickerField({
             <NewPackFields ref={form} onEnter={() => void createInline()} onChange={() => setProblem(form.current?.problem() ?? null)} />
             <div className="actions">
               <Tip text={problem ?? undefined}>
-                <button className="primary" type="button" disabled={problem !== null} onClick={() => void createInline()}>
+                <Button type="button" disabled={problem !== null} onClick={() => void createInline()}>
                   Create and select
-                </button>
+                </Button>
               </Tip>
             </div>
           </>
@@ -797,10 +799,9 @@ function SendBody({
     <>
       <PackPickerField ref={picker} excludeId={excludeId} onChange={onChange} onError={setError} />
       <label className="pm-check">
-        <input
-          type="checkbox"
-          onChange={(event) => {
-            move.on = event.target.checked;
+        <Checkbox
+          onCheckedChange={(checked) => {
+            move.on = checked;
           }}
         />{" "}
         Delete originals after sending
