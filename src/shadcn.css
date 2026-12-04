@@ -24,12 +24,15 @@
 @source "./lib";
 @source "./react";
 @source "./shell.tsx";
+@source "./views/first-run.tsx";
 @source "./views/settings.tsx";
 @source "./pack-manager/view/pack-list.tsx";
+@source "./pack-manager/view/dialogs.tsx";
 @source "./pack-manager/view/pack-view.tsx";
 @source "./pack-manager/view/panels.tsx";
 @source "./pack-manager/view/upload-list.tsx";
 @source "./pack-manager/view/emoji-field.tsx";
+@source "./views/editor/EditorApp.tsx";
 @source "./views/editor/Toolbar.tsx";
 @source "./views/editor/ToolsPanel.tsx";
 @source "./views/editor/EffectControls.tsx";
@@ -180,7 +183,7 @@ button.danger {
 /* A toned button keeps its fill on hover (a hover utility would otherwise swap
    in --bg and wipe the tint) and darkens its boundary to the text colour
    instead, which stays above 3:1. */
-button.tone-surface:enabled:hover {
+button.tone-surface:not([data-disabled]):hover {
   border-color: var(--tone-ink);
 }
 

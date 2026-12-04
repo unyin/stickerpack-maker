@@ -121,7 +121,7 @@ e2e("[#10] disabled controls' titles start with their own name; the fresh sessio
   await e.backend((b) => b.hold("editor_import_image"));
   await e.answerDialog(FIX.small);
   await e.page.locator("button.editor-cell-add").click();
-  await e.page.waitForFunction(() => (document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement)?.disabled);
+  await e.page.waitForFunction(() => { const b = document.querySelector('button[data-tooltip^="Save"]'); return !!b && ((b as HTMLButtonElement).disabled || b.getAttribute("aria-disabled") === "true"); });
   disabled = await e.disabledButtons();
   // Busy is not a reason of its own (SPEC §2): an otherwise idle control keeps its idle copy while it waits.
   expect(disabled.find((d) => d.text === "Save…")!.title).toBe("Save… (Ctrl+S) — Save the canvas as a sticker in a pack");
@@ -138,7 +138,7 @@ e2e("[#10] disabled controls' titles start with their own name; the fresh sessio
     expect(d.title.startsWith(d.text), `busy: "${d.text}" names itself first: "${d.title}"`).toBe(true);
   }
   await e.backend((b) => b.release("editor_import_image"));
-  await e.page.waitForFunction(() => !(document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement).disabled);
+  await e.page.waitForFunction(() => { const b = document.querySelector('button[data-tooltip^="Save"]')!; return !((b as HTMLButtonElement).disabled || b.getAttribute("aria-disabled") === "true"); });
   expect(await addCell.isEnabled(), "and ready again once the work is done").toBe(true);
 });
 
@@ -256,7 +256,10 @@ e2e("[#12] the side-length field: Resize follows the typed value and the typed t
 /** Read a slider row of the visible settings block: slider value and its text field. */
 async function sliderRow(e: Ed, group: string, label: string) {
   const root = e.page.locator(`[role=group][aria-label="${group}"]`);
-  return { range: root.locator(`input[type=range][aria-label="${label}"]`), field: root.locator(`input[aria-label="${label} value"]`), root };
+  const range = root.locator(`input[type=range][aria-label="${label}"]`);
+  // The visible shadcn Slider that owns the (visually hidden) range input: what the mouse hovers and drags.
+  const control = root.locator(`[data-slot="slider"]:has(input[type=range][aria-label="${label}"])`);
+  return { range, control, field: root.locator(`input[aria-label="${label} value"]`), root };
 }
 
 e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on Enter/blur, Esc reverts and blurs; Brush and Tolerance commit on Enter/blur", async (e) => {
@@ -264,7 +267,7 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   await e.page.locator(".editor-layers-list li").first().click();
   await e.toolTab("Effects");
   await e.tool("Outline").click();
-  const { range, field } = await sliderRow(e, "Outline settings", "Width");
+  const { range, control, field } = await sliderRow(e, "Outline settings", "Width");
   expect(await range.inputValue()).toBe("8");
   expect(await field.inputValue()).toBe("8");
   const lastWidth = async () => ((await e.metas("editor_apply_effect")).at(-1) as any)?.effect?.width;
@@ -299,10 +302,10 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   expect(await field.inputValue()).toBe("100");
   expect(await e.page.evaluate(() => (document.activeElement as HTMLElement)?.getAttribute("aria-label"))).not.toBe("Width value");
   // wheel over the row steps by one
-  await range.hover();
+  await control.hover();
   await e.page.mouse.wheel(0, -100);
   await e.settle(150);
-  await range.hover();
+  await control.hover();
   await e.page.mouse.wheel(0, 100);
   await e.settle(150);
   await e.page.mouse.wheel(0, 100);
@@ -311,7 +314,7 @@ e2e("[#13] effect sliders commit by drag, wheel and typing; invalid reverts on E
   expect(await field.inputValue()).toBe("98");
   expect(await lastWidth(), "the preview follows the wheel").toBe(98);
   // drag the slider thumb to its middle
-  const box = (await range.boundingBox())!;
+  const box = (await control.boundingBox())!;
   await e.page.mouse.move(box.x + box.width * 0.99, box.y + box.height / 2);
   await e.page.mouse.down();
   await e.page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 5 });
@@ -644,9 +647,9 @@ e2e("[#18] the zoom label follows wheel zoom and pan; Reset view fits again and 
   await e.backend((b) => b.hold("editor_import_image"));
   await e.answerDialog(FIX.small);
   await e.page.locator("button.editor-cell-add").click();
-  await e.page.waitForFunction(() => (document.querySelector('button[data-tooltip^="Reset view"]') as HTMLButtonElement).disabled);
+  await e.page.waitForFunction(() => document.querySelector('button[data-tooltip^="Reset view"]')?.getAttribute("aria-disabled") === "true");
   await e.backend((b) => b.release("editor_import_image"));
-  await e.page.waitForFunction(() => !(document.querySelector('button[data-tooltip^="Reset view"]') as HTMLButtonElement).disabled);
+  await e.page.waitForFunction(() => document.querySelector('button[data-tooltip^="Reset view"]')?.getAttribute("aria-disabled") !== "true");
 });
 
 e2e("[#10d] the Cut button lifts the drawn selection's pixels into a Cutout layer, leaves a hole in the source as one undo step, and then says why it cannot cut again", async (e) => {
@@ -928,4 +931,67 @@ e2e("[#10j] a second model download sent while one copies waits for it, then fin
   expect(await e.until(async () => (await e.actions()).at(-1), (a) => a === "Remove background"), "the app's own removal still lands").toBe(
     "Remove background",
   );
+});
+
+e2e("[SPM-93] effect sliders show their value fill and thumb as soon as their panel opens, and the thumb stays inside the slider box at min and max", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.page.locator(".editor-layers-list li").first().click();
+  await e.toolTab("Effects");
+  await e.tool("Glow").click();
+  const labels = ["Radius", "Softness", "Opacity"];
+  // Visible on first show, before any interaction: Base UI's edge alignment kept both hidden until it had
+  // measured the track, which never happened for a slider mounted in a hidden tab panel (owner, 2026-12-04).
+  const shown = async () => {
+    for (const label of labels) {
+      const { control } = await sliderRow(e, "Glow settings", label);
+      for (const part of ["[data-slot=slider-thumb]", "[data-slot=slider-range]"])
+        expect(await control.locator(part).evaluate((el) => getComputedStyle(el).visibility), `${label} ${part}`).toBe("visible");
+    }
+  };
+  await shown();
+  for (const label of labels) {
+    const { control, field } = await sliderRow(e, "Glow settings", label);
+    const input = control.locator("input[type=range]");
+    for (const value of [(await input.getAttribute("min"))!, (await input.getAttribute("max"))!]) {
+      await field.click();
+      await field.fill(value);
+      await field.press("Enter");
+      const geo = await control.evaluate((el) => {
+        const r = (s: string) => el.querySelector(s)!.getBoundingClientRect();
+        const t = r("[data-slot=slider-thumb]"), f = r("[data-slot=slider-range]"), root = el.getBoundingClientRect();
+        return { thumbL: t.left, thumbR: t.right, thumbC: t.left + t.width / 2, fillR: f.right, rootL: root.left, rootR: root.right };
+      });
+      // the fill ends under the thumb's centre; the thumb stays inside the slider's own box, clear of the value field
+      expect(Math.abs(geo.fillR - geo.thumbC)).toBeLessThanOrEqual(1);
+      expect(geo.thumbL).toBeGreaterThanOrEqual(geo.rootL - 0.5);
+      expect(geo.thumbR).toBeLessThanOrEqual(geo.rootR + 0.5);
+      expect(geo.thumbR).toBeLessThan((await field.boundingBox())!.x);
+    }
+  }
+  // switching tabs away and back keeps them shown
+  await e.toolTab("Select");
+  await e.toolTab("Effects");
+  await e.tool("Glow").click();
+  await shown();
+});
+
+e2e("[SPM-112] a number field's unit (Tolerance %, Brush px) sits on the field's own line, right of the input", async (e) => {
+  await e.openImage(FIX.photo);
+  const cases: [string, string, string][] = [["Select", "Wand", "Tolerance"], ["Paint", "Erase", "Brush"]];
+  for (const [tab, tool, label] of cases) {
+    await e.toolTab(tab as "Select" | "Paint");
+    await e.tool(tool).click();
+    const geo = await e.page.evaluate((name) => {
+      const lab = [...document.querySelectorAll(".editor-tools label.editor-field")].find((l) => (l.textContent ?? "").trim().startsWith(name))!;
+      const input = lab.querySelector("input")!.getBoundingClientRect();
+      const node = [...lab.childNodes].reverse().find((n) => n.nodeType === 3 && (n.textContent ?? "").trim())!;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const t = range.getBoundingClientRect();
+      return { iTop: input.top, iBottom: input.bottom, iRight: input.right, tTop: t.top, tBottom: t.bottom, tLeft: t.left };
+    }, label);
+    expect(geo.tTop, `${label}: unit top within the input's rows`).toBeLessThan(geo.iBottom);
+    expect(geo.tBottom, `${label}: unit bottom within the input's rows`).toBeGreaterThan(geo.iTop);
+    expect(geo.tLeft, `${label}: unit right of the input`).toBeGreaterThanOrEqual(geo.iRight - 0.5);
+  }
 });

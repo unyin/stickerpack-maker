@@ -276,6 +276,18 @@
   padding-left: 4px;
 }
 
+/* A number field with a unit after it (Tolerance %, Brush px, the text Size and
+   Outline fields): the unit stays on
+   the field's line (SPM-112); the field gives up width before the unit wraps. */
+.editor-field-nowrap {
+  flex-wrap: nowrap;
+}
+.editor-field-nowrap .editor-side-input,
+.view.editor .editor-tools .editor-field-nowrap .editor-side-input {
+  flex: 0 1 72px;
+  min-width: 40px;
+}
+
 /* A visible caption for a swatch that would otherwise be ambiguous. */
 .editor-cap {
   font-size: 12px;
@@ -311,7 +323,7 @@
   flex: 1 0 100%;
 }
 
-.editor-slider input[type="range"] {
+.editor-slider [data-slot="slider"] {
   flex: 1 1 60px;
   width: auto;
   min-width: 0;
@@ -707,19 +719,6 @@
   min-width: 1ch;
 }
 
-/* The native colour swatch keeps the app's own shape across the 36px raise
-   (SPM-95): 36x32 with its 6px radius, as the owner's picked sheet rendered
-   it — SPEC §2's colour-swatch exception; only shadcn's own size variants
-   were scaled. */
-.editor-color-input {
-  width: 36px;
-  height: 32px;
-  padding: 2px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
 /* The effect tools' settings (SPM-8, mounted in the tools panel since
    SPM-15 D2): one block per tool, under Outline/Glow in Effects and Warp in
    Paint. The horizontal bar is retired — a change here never moves the
@@ -773,12 +772,6 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-
-/* The icon-only eyedropper button: compact, beside a swatch or a colour
-   field. It is still the imperative button of eyedropper.ts. */
-.editor-eyedropper {
-  padding: 4px 6px;
 }
 
 /* The save dialog's PNG / WEBP choice (SPEC §6 Save, owner 2026-11-25): ONE

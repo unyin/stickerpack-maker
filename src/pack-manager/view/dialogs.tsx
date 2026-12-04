@@ -6,6 +6,10 @@
 import { createRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { Picker } from "../../components/picker";
 import { Tip } from "../../components/Tip";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Input } from "../../components/ui/input";
 import { errorMessage } from "../../ui";
 import { defaultPackId, packMemory } from "../model/pack-memory";
 import {
@@ -30,6 +34,7 @@ import {
   REVERT_TO_DRAFT_WARNING,
   sendReportText,
   statusLabel,
+  statusVariant,
   STICKER_RULE,
   stickerCountText,
   thumbnailFormat,
@@ -45,9 +50,9 @@ import { PreviewImage, type Previews } from "./previews";
 export function StatusBadge({ status, reserve = false }: { status: Pack["status"]; reserve?: boolean }) {
   const label = statusLabel(status);
   return (
-    <span className={`pm-badge pm-badge-${status}`}>
+    <Badge variant={statusVariant(status)} className="pm-status-badge w-14 justify-center text-center">
       {reserve ? <ReservedLabel shown={label} other={statusLabel(status === "live" ? "draft" : "live")} /> : label}
-    </span>
+    </Badge>
   );
 }
 
@@ -156,9 +161,8 @@ export function NewPackFields({
     <div className="pm-fields">
       <label className="field-label">
         Title
-        <input
+        <Input
           ref={titleRef}
-          className="pm-input"
           type="text"
           aria-label="Title"
           onInput={() => {
@@ -170,9 +174,9 @@ export function NewPackFields({
       </label>
       <label className="field-label">
         Short Name
-        <input
+        <Input
           ref={shortNameRef}
-          className="pm-input pm-mono"
+          className="pm-mono"
           type="text"
           spellCheck={false}
           aria-label="Short Name"
@@ -275,8 +279,8 @@ function CreatePackBody({
 }
 
 /**
- * One sticker as a confirmation card: its preview (or the Missing art), its
- * position and its Emoji String, or "no emoji". `large` is the single-sticker
+ * One sticker as a confirmation card: its preview (or the Missing art) and its
+ * position; no Emoji String (owner revision 2026-12-04, SPM-112). `large` is the single-sticker
  * confirmation, which shows it bigger (`pm-confirm-card large`).
  */
 function StickerCard({ sticker, previews, large }: { sticker: StickerView; previews: Previews; large: boolean }) {
@@ -288,8 +292,7 @@ function StickerCard({ sticker, previews, large }: { sticker: StickerView; previ
         <PreviewImage promise={previews.sticker(sticker.id, sticker.format)} alt={`Sticker ${sticker.position}`} className="pm-confirm-img" />
       )}
       <figcaption>
-        <span className="pm-pos">{`#${sticker.position}`}</span>{" "}
-        {sticker.emojiString === "" ? <span className="muted">no emoji</span> : <span className="pm-emoji">{sticker.emojiString}</span>}
+        <span className="pm-pos">{`#${sticker.position}`}</span>
       </figcaption>
     </figure>
   );
@@ -666,9 +669,9 @@ export function PackPickerField({
           onPick={choose}
         />
         <Tip text={creating ? "Create the pack below first" : undefined}>
-          <button className="secondary" type="button" disabled={creating} onClick={() => setCreating(true)}>
+          <Button variant="outline" type="button" disabled={creating} onClick={() => setCreating(true)}>
             New pack…
-          </button>
+          </Button>
         </Tip>
       </div>
       <div className="pm-new-pack">
@@ -677,9 +680,9 @@ export function PackPickerField({
             <NewPackFields ref={form} onEnter={() => void createInline()} onChange={() => setProblem(form.current?.problem() ?? null)} />
             <div className="actions">
               <Tip text={problem ?? undefined}>
-                <button className="primary" type="button" disabled={problem !== null} onClick={() => void createInline()}>
+                <Button type="button" disabled={problem !== null} onClick={() => void createInline()}>
                   Create and select
-                </button>
+                </Button>
               </Tip>
             </div>
           </>
@@ -797,10 +800,9 @@ function SendBody({
     <>
       <PackPickerField ref={picker} excludeId={excludeId} onChange={onChange} onError={setError} />
       <label className="pm-check">
-        <input
-          type="checkbox"
-          onChange={(event) => {
-            move.on = event.target.checked;
+        <Checkbox
+          onCheckedChange={(checked) => {
+            move.on = checked;
           }}
         />{" "}
         Delete originals after sending

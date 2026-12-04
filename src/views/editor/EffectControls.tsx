@@ -4,12 +4,14 @@
 // values live in the EffectControls island (src/editor/view/effect-controls.ts),
 // whose handlers this panel calls; one instance per app run keeps them across a
 // tab switch. Every control here is a shadcn component or a kept native one
-// (the range input and the colour swatch — SPEC §2); the eyedropper stays the
+// (the colour swatch — SPEC §2); the eyedropper stays the
 // imperative button of eyedropper.ts, mounted through the ImperativeNode
 // bridge, as TextControls does.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button } from "../../components/ui/button";
+import { ColorSwatch } from "../../components/ui/color-swatch";
 import { Input } from "../../components/ui/input";
+import { Slider } from "../../components/ui/slider";
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { Tip } from "../../components/Tip";
 import {
@@ -101,6 +103,10 @@ function SliderRow({
 }) {
   const row = useRef<HTMLLabelElement>(null);
   const slider = useRef<HTMLInputElement>(null);
+  const disabledRef = useRef(disabled);
+  useLayoutEffect(() => {
+    disabledRef.current = disabled;
+  }, [disabled]);
   const field = useRef<HTMLInputElement>(null);
   // The setting's value as this row last read or wrote it: a wheel burst and
   // the blur an Enter already committed step from it, never from a stale render.
@@ -139,7 +145,7 @@ function SliderRow({
   useLayoutEffect(() => {
     const element = row.current!;
     const wheel = (event: WheelEvent): void => {
-      if (slider.current?.disabled) return;
+      if (disabledRef.current) return;
       event.preventDefault();
       const next = Math.max(range.min, Math.min(range.max, latest.current + (event.deltaY < 0 ? 1 : -1)));
       if (next !== latest.current) setValue(next);
@@ -148,29 +154,22 @@ function SliderRow({
     return () => element.removeEventListener("wheel", wheel);
   }, [range.min, range.max]);
 
-  // The slider gives up focus once its drag ends, so the Editor's shortcuts
-  // work at once (as the text controls do).
-  useLayoutEffect(() => {
-    const element = slider.current!;
-    const blur = (): void => element.blur();
-    element.addEventListener("change", blur);
-    return () => element.removeEventListener("change", blur);
-  }, []);
-
   return (
     <label className="editor-slider" ref={row}>
       <span className="editor-slider-name">{label}</span>
       <Tip text={`${label} — ${description}`}>
-        <input
-          ref={slider}
-          type="range"
-          min={String(range.min)}
-          max={String(range.max)}
-          step="1"
+        <Slider
+          thumbRef={slider}
+          min={range.min}
+          max={range.max}
+          step={1}
           aria-label={label}
           value={value}
           disabled={disabled}
-          onChange={(e) => setValue(Number(e.currentTarget.value))}
+          onValueChange={(next) => setValue(next)}
+          // The slider gives up focus once its drag or key press ends, so
+          // the Editor's shortcuts work at once (as the text controls do).
+          onValueCommitted={() => slider.current?.blur()}
         />
       </Tip>
       <Tip text={`${label} value — Type a whole number, or drag the slider`}>
@@ -250,10 +249,9 @@ function ColorRow({
   return (
     <span className="editor-effect-color">
       <Tip text={`${label} — ${description}`}>
-        <input
+        <ColorSwatch
           ref={input}
           className="editor-color-input"
-          type="color"
           aria-label={label}
           value={value}
           disabled={disabled}

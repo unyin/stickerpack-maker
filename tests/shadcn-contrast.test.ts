@@ -103,6 +103,7 @@ const PAIRS: ReadonlyArray<readonly [string, string, string, boolean]> = [
   ["warning (text) / card", "--warning", "--card", true],
   ["input (boundary, exempt) / background", "--input", "--background", false],
   ["input (boundary, exempt) / card", "--input", "--card", false],
+  ["slider fill (exempt) / track", "--primary", "--muted-sx", false],
   ["primary border (accent-ink) / background", "--accent-ink", "--background", true],
   ["primary border (accent-ink) / card", "--accent-ink", "--card", true],
   ["destructive border / background", "--danger-border", "--background", true],

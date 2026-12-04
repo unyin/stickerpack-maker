@@ -215,7 +215,7 @@ function PackRow({
           )
         )}
       </span>
-      <Badge variant={statusVariant(pack.status)}>{statusLabel(pack.status)}</Badge>
+      <Badge variant={statusVariant(pack.status)} className="w-14 justify-center text-center">{statusLabel(pack.status)}</Badge>
       <Tip text={folderLabel}>
         <Button
           variant="outline"

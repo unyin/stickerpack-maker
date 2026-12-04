@@ -58,13 +58,15 @@ test("the controls keep the section's order, names and tooltips, on shadcn compo
   expect(size).toContain('min="1" max="1000"');
   expect(cls(size)).toContain("editor-side-input");
   const colour = tagOf(html, 'aria-label="Text colour"');
-  expect(colour).toStartWith('<input class="editor-color-input"');
+  expect(colour).toStartWith("<input");
+  expect(colour).toContain('data-slot="input"');
+  expect(cls(colour)).toContain("editor-color-input");
   expect(colour).toContain('type="color"');
   expect(html).toContain('<span class="editor-cap">Text colour</span>');
   expect(html).toContain('<span class="editor-cap">Outline colour</span>');
   // The two number rows keep the panel's field-row wrappers (the 4px column).
-  expect(html).toContain('<label class="editor-field editor-field-indent">Size ');
-  expect(html).toContain('<label class="editor-field editor-field-indent">Outline ');
+  expect(html).toContain('<label class="editor-field editor-field-indent editor-field-nowrap">Size ');
+  expect(html).toContain('<label class="editor-field editor-field-indent editor-field-nowrap">Outline ');
   expect(tagOf(html, 'aria-label="Text outline width"')).toContain('min="0" max="100"');
 });
 
@@ -73,7 +75,7 @@ test("while the fonts are loading or missing every control says why, name stem k
   // The inert trigger's id/marker ride the disabled controls too (stable tree); the contract is the rest.
   const html = stripTooltipIds(markup());
   // Disabled: the reason is the native title, the styled tooltip's fallback (SPEC §2).
-  const addAction = tagOf(html, 'title="Add text — Looking for the installed fonts…"');
+  const addAction = tagOf(html, 'data-tooltip="Add text — Looking for the installed fonts…"');
   expect(addAction).toContain('disabled=""');
   expect(addAction).toContain('data-tooltip="Add text — Looking for the installed fonts…"');
   const size = tagOf(html, 'title="Font size — Looking for the installed fonts…"');
@@ -91,7 +93,7 @@ test("busy disables the controls but not the Edit text rule's own reason", () =>
   controller.busy = true;
   const html = markup();
   // Disabled: the reason rides the native title fallback with the data-tooltip marker (SPEC §2).
-  expect(tagOf(html, 'title="Add text —')).toContain('disabled=""');
+  expect(tagOf(html, 'data-tooltip="Add text —')).toContain('disabled=""');
   expect(tagOf(html, 'title="Text colour — The colour of the next text"')).toContain('disabled=""');
 });
 

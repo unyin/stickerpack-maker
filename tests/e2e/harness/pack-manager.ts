@@ -395,7 +395,7 @@ export class Pm {
           position: li.querySelector(".pm-pos")?.textContent?.trim() ?? "",
           missing: li.classList.contains("missing"),
           openLabel: open?.getAttribute("aria-label") ?? "",
-          openDisabled: open?.disabled ?? false,
+          openDisabled: (open?.disabled || open?.getAttribute("aria-disabled") === "true") ?? false,
           note: li.querySelector(".ul-thumb-note")?.textContent?.trim() ?? "",
           emoji: box ? box.value : null,
         };

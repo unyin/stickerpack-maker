@@ -393,7 +393,7 @@ e2e("[#34] Tab out of a style control commits; a middle-button pan while typing 
   expect(await overlayOpen(e), "Tab within the cluster keeps the edit").toBe(true);
   await e.page.keyboard.press("Shift+Tab"); // the Add text button: outside the cluster
   await e.settle(250);
-  expect(await e.page.evaluate(() => (document.activeElement as HTMLElement)?.textContent?.trim())).toBe("Add text");
+  expect(await e.page.evaluate(() => (document.activeElement as HTMLElement)?.textContent?.trim())).toMatch(/^(Add|Edit) text$/); // a disabled button stays in the Tab order (it shows its tooltip)
   expect(await overlayOpen(e), "Tab to a button outside the cluster commits").toBe(false);
   expect((await textLayers(e))[0]).toMatchObject({ text: "tabbed" });
 });
@@ -569,7 +569,7 @@ e2e("[#13d] while the Editor is busy both effect colour rows (swatch and eyedrop
   await e.backend((b) => b.hold("editor_import_image"));
   await e.answerDialog(FIX.small);
   await e.page.locator("button.editor-cell-add").click();
-  await e.page.waitForFunction(() => (document.querySelector("button.editor-cell-add") as HTMLButtonElement | null)?.disabled === true);
+  await e.page.waitForFunction(() => document.querySelector("button.editor-cell-add")?.getAttribute("aria-disabled") === "true");
   expect(await e.until(states, (s) => s.every(Boolean)), "busy: every swatch and eyedropper is disabled").toEqual([true, true, true, true]);
   await e.backend((b) => b.release("editor_import_image"));
   await e.page.waitForFunction(() => document.querySelectorAll(".editor-layers-list li").length === 2);

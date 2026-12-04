@@ -82,13 +82,13 @@ test("the toolbar keeps today's groups, classes and order", () => {
 test("blocked controls keep their name and say the SPEC §2 reason", () => {
   open();
   const html = renderToStaticMarkup(<Toolbar />);
-  // Disabled controls carry the reason as the native title (SPEC §2), beside
+  // Disabled buttons carry the reason as the styled tooltip (SPEC §2); other disabled controls keep the native title, beside
   // data-tooltip so one assertion covers both tooltip cases.
-  expect(html).toContain('title="Undo (Ctrl+Z) — Nothing to step back to yet"');
-  expect(html).toContain('title="Redo (Ctrl+Y) — Nothing to step forward to yet"');
-  expect(html).toContain('title="Fit in 512 — There is nothing to resize."');
+  expect(html).toContain('data-tooltip="Undo (Ctrl+Z) — Nothing to step back to yet"');
+  expect(html).toContain('data-tooltip="Redo (Ctrl+Y) — Nothing to step forward to yet"');
+  expect(html).toContain('data-tooltip="Fit in 512 — There is nothing to resize."');
   // Resize follows the (empty) field and the side kind.
-  expect(html).toContain('title="Resize — The longest side must be a whole number of pixels from 1 to 2000."');
+  expect(html).toContain('data-tooltip="Resize — The longest side must be a whole number of pixels from 1 to 2000."');
   expect(html).toContain('data-tooltip="Fit in 512 — There is nothing to resize."');
   editorController.freeSide = "shortest";
   expect(renderToStaticMarkup(<Toolbar />)).toContain('aria-label="Short side"');
@@ -99,18 +99,18 @@ test("busy disables the toolbar, the tool buttons and Reset view; a download not
   editorController.busy = true;
   editorController.downloadNote = "Downloading the model: 40%";
   const bar = renderToStaticMarkup(<Toolbar />);
-  const save = tagOf(bar, 'title="Save… (Ctrl+S) — Downloading the model: 40%"');
+  const save = tagOf(bar, 'data-tooltip="Save… (Ctrl+S) — Downloading the model: 40%"');
   expect(save).toContain('disabled=""');
   expect(cls(save)).toContain("bg-primary");
-  expect(tagOf(bar, 'title="Close —')).toContain('disabled=""');
+  expect(tagOf(bar, 'data-tooltip="Close —')).toContain('disabled=""');
   const kind = tagOf(bar, 'aria-label="Long side"');
   expect(kind).toStartWith("<select");
   expect(kind).toContain('disabled=""');
   expect(kind).toContain('title="Long side — The entered size applies to the image&#x27;s longest side (Short side: its shortest)"');
-  const move = tagOf(panel(), 'title="Move (V)');
+  const move = tagOf(panel(), 'data-tooltip="Move (V)');
   expect(move).toContain('aria-pressed="true"');
   expect(move).toContain('disabled=""');
-  const reset = tagOf(renderToStaticMarkup(<StatusStrip />), 'title="Reset view');
+  const reset = tagOf(renderToStaticMarkup(<StatusStrip />), 'data-tooltip="Reset view');
   expect(reset).toContain('disabled=""');
   expect(cls(reset)).toContain("border-input");
 });

@@ -68,7 +68,7 @@ e2e("[O-08] every native picker asks the dialog plugin for the right filters, mu
   const pm = new Pm(e);
   // The Editor's Open image (single, image formats).
   await e.answerDialog(FIX.photo);
-  await e.page.locator(".editor-empty:not([hidden]) button.primary").click();
+  await e.page.locator(".editor-empty:not([hidden]) button").click();
   await e.page.waitForSelector(".editor-workspace:not([hidden])");
   await e.btn("Close").click();
   await e.page.waitForSelector(".editor-empty:not([hidden])");

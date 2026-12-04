@@ -6,27 +6,6 @@
   max-width: 1200px;
 }
 
-.pm-input {
-  font: inherit;
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px 10px;
-  min-width: 0;
-}
-
-.pm-input:focus-visible,
-.pm-pack-open:focus-visible {
-  outline: 2px solid var(--accent-ink);
-  outline-offset: 2px;
-}
-
-.pm-input:disabled {
-  color: var(--muted);
-  background: var(--bg);
-}
-
 .pm-mono {
   font-family: Consolas, monospace;
   font-size: 13px;
@@ -44,31 +23,6 @@
 }
 
 /* ---- Badges and flags ---- */
-
-.pm-badge {
-  display: inline-block;
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  border: 1px solid var(--border);
-  white-space: nowrap;
-}
-
-/* Still used by the React dialog bodies' pack picker (view/dialogs.tsx,
-   StatusBadge in the option rows), which keeps the app's own styling until
-   SPM-93 (T5) converts it; the Pack list and the pack header use shadcn
-   Badge now. */
-.pm-badge-draft {
-  color: var(--muted);
-  background: var(--bg);
-}
-
-.pm-badge-live {
-  color: var(--accent-text);
-  background: var(--live-bg);
-  border-color: var(--live-bg);
-}
 
 /* A tile's one warning flag. Layout only: the shared warning tone
    (tone-warning tone-surface) paints it (SPM-55). */
@@ -261,6 +215,11 @@ body.pm-row-dragging * {
 
 .pm-pack-row.drop-after::after {
   bottom: -7px;
+}
+
+.pm-pack-open:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
 }
 
 .pm-pack-open {
@@ -622,15 +581,8 @@ body.pm-row-dragging * {
   box-sizing: border-box;
   width: var(--notice-line);
   height: var(--notice-line);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
   padding: 0;
   color: inherit;
-  cursor: pointer;
-  border-radius: 4px;
 }
 
 .pm-banner-close .icon {
@@ -638,17 +590,14 @@ body.pm-row-dragging * {
   max-height: 100%;
 }
 
-/* The Dismiss link: a box exactly one line tall, whatever the font. */
+/* The Dismiss link: a box exactly one line tall, whatever the font. This rule
+   outranks the `inline` size variant's `h-auto` on purpose: inside a notice the
+   link's height is the notice's line, everywhere else the variant's auto holds. */
 .pm-banner > button.pm-link,
 .pm-banner-main > button.pm-link {
   box-sizing: border-box;
   height: var(--notice-line);
   line-height: var(--notice-line);
-}
-
-.pm-banner-close:focus-visible {
-  outline: 2px solid var(--accent-ink);
-  outline-offset: 1px;
 }
 
 .pm-banner-info {
@@ -948,13 +897,13 @@ body.pm-row-dragging * {
   margin: 0;
 }
 
-/* Four rows of five (owner, 2026-11-21). panels.ts sets the content width
+/* Four rows of five (owner, 2026-11-21). panels.tsx sets the content width
    from the measured emoji width (emojiBoxWidth) and grows the height instead
    of showing a scrollbar; this width is only the first-paint fallback. */
 .pm-emoji-input {
   box-sizing: content-box;
-  width: 165px; /* matches EMOJI_BOX_FALLBACK_WIDTH in panels.ts; CSS cannot import it */
-  /* .pm-input allows shrinking (min-width: 0); this box must keep its
+  width: 165px; /* matches EMOJI_BOX_FALLBACK_WIDTH in panels.tsx; CSS cannot import it */
+  /* A shadcn Input allows shrinking (min-width: 0); this box must keep its
      measured width or a row drops to four emoji. */
   flex-shrink: 0;
   font-family: var(--font-emoji);
@@ -1065,11 +1014,6 @@ body.pm-row-dragging * {
   color: var(--muted);
 }
 
-.pm-emoji {
-  font-family: var(--font-emoji);
-  font-size: 16px;
-}
-
 /* The pack picker (Save and Send to pack): the app's Command picker
    (src/components/picker.tsx, PackPickerField) with New pack… beside it; each
    option shows Title, Short Name, count and badge. */
@@ -1092,11 +1036,16 @@ body.pm-row-dragging * {
    hand-kept @source list in src/shadcn.css. */
 .pack-combo-option {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto 6rem 3.5rem;
   gap: 10px;
   align-items: center;
   width: 100%;
   min-width: 0;
+}
+
+.pack-combo-option > :nth-child(3) {
+  text-align: right;
+  white-space: nowrap;
 }
 
 .pack-combo-option .pm-target-title {

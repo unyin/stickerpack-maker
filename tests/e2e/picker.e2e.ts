@@ -303,3 +303,32 @@ e2e("[SPM-102] the font picker (the same Picker) has the same flush, square rows
   await e.settle();
   expectFlush(await rowEnds(e.fontPicker.popup), "font picker");
 });
+
+/** A badge's text-centre minus its pill-centre, measured with a Range over the text node. */
+const BADGE_OFFSET = (el: Element) => {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let node: Node | null;
+  let text: Node | null = null;
+  while ((node = walker.nextNode())) if ((node.textContent ?? "").trim()) { text = node; break; }
+  const range = document.createRange();
+  range.selectNodeContents(text!);
+  const t = range.getBoundingClientRect();
+  const p = el.getBoundingClientRect();
+  return { off: t.left + t.width / 2 - (p.left + p.width / 2), left: p.left, width: p.width };
+};
+
+e2e("[SPM-112] the picker's rows: Draft and Live badge text is centred in the pill, the badges and the right-aligned counts line up for both statuses", async (e) => {
+  await openPackList(e);
+  const rows = await e.packItems.evaluateAll((els, fn) => {
+    const measure = new Function("el", `return (${fn})(el)`) as (el: Element) => { off: number; left: number; width: number };
+    return els.map((el) => {
+      const spans = Array.from(el.querySelectorAll(":scope > .pack-combo-option > span")) as HTMLElement[];
+      return { badgeText: (spans[3]!.textContent ?? "").trim(), badge: measure(spans[3]!), countRight: spans[2]!.getBoundingClientRect().right };
+    });
+  }, BADGE_OFFSET.toString());
+  expect(new Set(rows.map((r) => r.badgeText))).toEqual(new Set(["Draft", "Live"]));
+  for (const r of rows) expect(Math.abs(r.badge.off), `${r.badgeText}: text centred in its pill`).toBeLessThanOrEqual(0.5);
+  const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+  expect(spread(rows.map((r) => r.countRight)), "count right edges equal").toBeLessThanOrEqual(0.5);
+  expect(spread(rows.map((r) => r.badge.left)), "badge left edges equal").toBeLessThanOrEqual(0.5);
+});

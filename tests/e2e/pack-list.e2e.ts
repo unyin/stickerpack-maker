@@ -443,3 +443,24 @@ e2e("[PL-11] a pack whose check fails says so, and opening it reports the reason
   await pm.settle(300);
   expect(await pm.listMessage()).toBe(`Cannot open the pack: ${reason}`);
 });
+
+e2e("[SPM-112] the Pack list's Draft and Live badge text is centred in its pill, both pills one width", async (e) => {
+  const pm = new Pm(e);
+  await seed(pm, ["Dogs", "dogs"]);
+  await pm.run((b) => void (b.packs.find((p: any) => p.title === "Dogs").status = "live"), null);
+  await pm.showList();
+  const found = await pm.page.evaluate(() =>
+    [...document.querySelectorAll("[data-slot=badge]")]
+      .filter((el) => ["Draft", "Live"].includes((el.textContent ?? "").trim()))
+      .map((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el.firstChild!);
+        const t = range.getBoundingClientRect();
+        const p = el.getBoundingClientRect();
+        return { text: (el.textContent ?? "").trim(), off: t.left + t.width / 2 - (p.left + p.width / 2), width: p.width };
+      }),
+  );
+  expect(new Set(found.map((f) => f.text))).toEqual(new Set(["Draft", "Live"]));
+  for (const f of found) expect(Math.abs(f.off), `${f.text}: text centred`).toBeLessThanOrEqual(0.5);
+  expect(Math.max(...found.map((f) => f.width)) - Math.min(...found.map((f) => f.width)), "equal pill widths").toBeLessThanOrEqual(0.5);
+});

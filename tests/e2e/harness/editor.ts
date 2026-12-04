@@ -218,7 +218,7 @@ export class Ed {
   // ---- sessions ----
   async openImage(path: string, opts: { dialogs?: boolean } = {}): Promise<void> {
     await this.answerDialog(path);
-    await this.page.locator(".editor-empty:not([hidden]) button.primary, .editor-toolbar button:has-text('Open image')").first().click();
+    await this.page.locator(".editor-empty:not([hidden]) button, .editor-toolbar button:has-text('Open image')").first().click();
     if (opts.dialogs) return;
     await this.page.waitForSelector(".editor-workspace:not([hidden]) .editor-layers-list li", { state: "attached" });
     await this.page.waitForSelector(".editor-workspace:not([hidden])");
@@ -374,10 +374,10 @@ export class Ed {
   }
   /** The visible, disabled buttons of the Editor view with their titles. */
   async disabledButtons(): Promise<{ text: string; title: string }[]> {
-    return this.page.$$eval("section.editor button:disabled", (bs) =>
+    return this.page.$$eval("section.editor button:disabled, section.editor button[aria-disabled=true]", (bs) =>
       bs
         .filter((b) => (b as HTMLElement).offsetParent !== null)
-        .map((b) => ({ text: (b.textContent ?? "").trim(), title: b.getAttribute("title") ?? "" })),
+        .map((b) => ({ text: (b.textContent ?? "").trim(), title: b.getAttribute("title") ?? b.getAttribute("data-tooltip") ?? "" })),
     );
   }
   async pressKey(key: string): Promise<void> {
