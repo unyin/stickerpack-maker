@@ -123,19 +123,25 @@ e2e("[O-08] every native picker asks the dialog plugin for the right filters, mu
   const [openImage, addImages, replace, thumb, font, repoint, create] = opens;
   expect(openImage).toMatchObject({ directory: false, multiple: false, title: "Choose an image to edit" });
   expect(openImage.filters).toEqual([{ name: "Images", extensions: ["jpg", "jpeg", "jfif", "png", "webp"] }]);
+  expect(openImage.defaultPath, "the Editor's Open image passes no start path by design (editor/api.ts pickImageFile)").toBeUndefined();
   expect(addImages).toMatchObject({ directory: false, multiple: true, title: "Add stickers to this pack" });
   expect(addImages.filters).toEqual([{ name: "Stickers (PNG, WEBP)", extensions: ["png", "webp"] }]);
+  expect(addImages.defaultPath, "Add images… passes no start path by design (pack-manager/api.ts pickStickerFiles)").toBeUndefined();
   expect(replace).toMatchObject({ directory: false, multiple: false, title: "Replace sticker #1" });
   expect(replace.filters).toEqual([{ name: "Stickers (PNG, WEBP)", extensions: ["png", "webp"] }]);
+  expect(replace.defaultPath, "Replace… passes no start path by design (pack-manager/api.ts pickStickerFiles)").toBeUndefined();
   expect(thumb).toMatchObject({ directory: false, multiple: false, title: "Choose an image for the thumbnail" });
   expect(thumb.filters).toEqual([{ name: "Images", extensions: ["jpg", "jpeg", "jfif", "png", "webp"] }]);
+  expect(thumb.defaultPath, "the thumbnail's From a new image… passes no start path by design (pack-view.tsx pickImageFile)").toBeUndefined();
   expect(font).toMatchObject({ directory: false, multiple: false, title: "Choose an emoji font file" });
   expect(font.filters).toEqual([{ name: "Font file", extensions: ["ttf", "otf", "woff2"] }]);
+  expect(font.defaultPath, "the emoji font picker passes no start path by design (api.ts pickEmojiFont)").toBeUndefined();
   // The re-point picker targets library.db and starts at the current Library;
   // a folder picker is never used for re-pointing (O-08).
   expect(repoint).toMatchObject({ directory: false, multiple: false, defaultPath: "C:\\Library" });
   expect(repoint.filters).toEqual([{ name: "Stickerpack Library (library.db)", extensions: ["db"] }]);
   expect(create).toMatchObject({ directory: true, multiple: false });
+  expect(create.defaultPath, "Create fresh Library's folder picker passes no start path by design (settings.tsx createFresh calls pickFolder() bare)").toBeUndefined();
 });
 
 e2e("[O-09] a clipboard that refuses the copy turns the copy button red, says so, and resets", async (e) => {
@@ -420,6 +426,9 @@ e2e("[O-15] the UI wiring of the Library rules: Replace… fills a Missing slot 
   await e.page.waitForFunction((id) => document.querySelector(`.pm-tile[data-id="${id}"]`)?.classList.contains("missing") === true, ids[1]);
   // The slot the way the owner sees it: Missing art, dashed boundary.
   expect(await pm.tile(ids[1]).evaluate((n) => n.classList.contains("missing"))).toBe(true);
+  // The position the Replace must keep, read before it happens.
+  const posBefore = (await pm.tiles()).find((t) => t.id === ids[1])?.position;
+  expect(posBefore, "the slot sits at #2 before the Replace").toBe("2");
   const metaValue = (rows: string[], key: string) => rows[rows.indexOf(key) + 1];
   await pm.tile(ids[1]).click();
   await pm.settle(250);
@@ -438,6 +447,10 @@ e2e("[O-15] the UI wiring of the Library rules: Replace… fills a Missing slot 
   expect(await pm.notice()).toBe("Sticker #2 replaced.");
   expect(await pm.tile(ids[1]).evaluate((n) => n.classList.contains("missing"))).toBe(false);
   expect(await pm.stickerCount()).toBe("3 stickers");
+  // Position kept: the replaced sticker still sits at #2 of the three tiles.
+  const tilesAfter = await pm.tiles();
+  expect(tilesAfter.map((t) => t.position)).toEqual(["1", "2", "3"]);
+  expect(tilesAfter.find((t) => t.id === ids[1])?.position, "Replace keeps the slot's position").toBe("2");
   await pm.tile(ids[1]).click();
   await pm.settle(250);
   expect(await pm.emojiBox.inputValue()).toBe("🎈🎈🎈");

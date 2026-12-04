@@ -8,8 +8,14 @@ side replaced by an in-memory fake that lives in the page. Nothing under `src/` 
 [`CHECKLIST.md`](./CHECKLIST.md) is the map: every test name starts with its item id, e.g.
 `[#32] Enter ends the edit ...` for the Editor's items 1–45 (`[#N]`), and
 `[PL-xx]` (pack list), `[PV-xx]` (pack view), `[UL-xx]` (Upload list dialog) and `[ST-xx]` (Settings and
-first run) for the Pack Manager and Settings. Regression tests outside the checklist start with the
-Trekker task id instead, e.g. `[SPM-98] ...`. The results of the last full run are in
+first run) for the Pack Manager and Settings. The Sheet-reviewed items' measured halves are `[S-xx]`
+(`sheet-review.e2e.ts`), the Owner-only items' page halves are `[O-xx]` (`owner-only.e2e.ts`), and
+regression tests outside the checklist start with the Trekker task id instead, e.g. `[SPM-98] ...`.
+`tests/checklist-ids.test.ts` cross-checks every id against `CHECKLIST.md`: every id a test runs must be
+claimed by the id table (a sub-letter test like `#8b` is claimed by its number's range), every id claimed as
+automated must have a test (a claimed number is backed by its sub-letter tests; the only ids allowed to go
+untested are the ones a manual section owns and nothing claims), and every id-bearing file must be listed in
+the table, under a name that is a real file. The results of the last full run are in
 `e2e-results.md`, beside the worktree directory (`spm-worktrees/e2e-results.md`).
 
 ## Run
@@ -112,7 +118,12 @@ made them necessary.
   Settings cards, and `run(fn, arg)` to steer the fake from a test.
 - `sheet.ts` is the screenshot sheet (`bun run e2e:sheet`, not a test): it tours every screen and every
   in-app dialog in light and dark, writes PNGs to `tests/e2e/sheet-output/{light,dark}/` and an
-  `index.html` contact sheet beside them. The owner judges it by eye (CHECKLIST "Sheet-reviewed").
+  `index.html` contact sheet beside them. It checks itself: the schedule is declared up front, the
+  manifest (`manifest.json`) lists the EXPECTED shots independently of what the tour captured, and the
+  run exits non-zero on any page error, console error, failed step or missing shot.
+  `sheet-review.e2e.ts` (`[S-01]`–`[S-11]`) asserts the Sheet-reviewed items' measurable halves with
+  numbers (WCAG contrast, bounds, columns, copy); the owner judges the looks by eye
+  (CHECKLIST "Sheet-reviewed").
 - `fake/imaging.ts` stands in for `src-tauri/src/editor/` with the same wire formats and structural
   behaviour (placement, merge, crop, cut/erase, wand flood fill, selection composition, effects, text
   rendering). It is not pixel-identical to Rust (no tiny-skia anti-aliasing, a simplified glow).
@@ -131,7 +142,8 @@ made them necessary.
   library database, file moves. Those are the Rust tests' and the owner's.
 - Real WebView2 behaviour: focus on right-click, the Windows Alt/system-menu rules (item 5), AltGr,
   real clipboard (Ctrl+V uses a synthetic paste event), Explorer drag-and-drop, native dialogs.
-- Looks: contrast, spacing, icons, "feels like before". Layout is only checked where a test says so
-  (scroll reveal compares bounding boxes).
+- Looks: text and boundary contrast is measured where it matters (`sheet-review.e2e.ts`, `UL-12`) and
+  layout where a test says so (scroll reveal compares bounding boxes); what no headless run can judge —
+  taste, composition, icons, "feels like before" — is the owner's, and the screenshot sheet exists for it.
 - A tab switch mid-gesture is simulated with `element.click()` on the nav button while Playwright's
   mouse button stays down; that is the closest the harness gets to a real hop.
