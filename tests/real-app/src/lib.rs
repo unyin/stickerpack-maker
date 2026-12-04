@@ -410,14 +410,29 @@ async fn end_session(client: Client, driver: &mut Child) {
 
 // ---- driving the webview ----
 
-/// An XPath string literal, whatever quotes the text needs.
+/// An XPath string literal that evaluates to exactly `text`, whatever quotes
+/// it needs. XPath 1.0 has no quote escape: a literal is `'…'` (may hold `"`)
+/// or `"…"` (may hold `'`), so a text with an apostrophe is a `concat` of
+/// its apostrophe-free parts, each followed by a `"'"` literal — the quote
+/// goes BETWEEN the parts it splits, never after them all.
 fn xpath_text(text: &str) -> String {
     if !text.contains('\'') {
-        format!("'{text}'")
-    } else {
-        let parts: Vec<String> = text.split('\'').map(|p| format!("'{p}'")).collect();
-        format!("concat({}, \"'\")", parts.join(","))
+        return format!("'{text}'");
     }
+    let mut literal = String::from("concat(");
+    for (index, part) in text.split('\'').enumerate() {
+        if index > 0 {
+            literal.push_str("\"'\",");
+        }
+        literal.push('\'');
+        literal.push_str(part);
+        literal.push('\'');
+        literal.push(',');
+    }
+    // The last part's trailing comma closes the argument list instead.
+    literal.pop();
+    literal.push(')');
+    literal
 }
 
 /// An element with this exact visible text: `//tag[normalize-space()='text']`.
@@ -656,6 +671,32 @@ pub async fn click_unique(client: &Client, locator: Locator<'_>, secs: u64) -> R
     .await
 }
 
+/// Wait until exactly one element matching `locator` exists and its boolean
+/// property `name` reads `wanted` (a radio's `checked`, a button's `disabled`):
+/// the state a click depends on is asserted, never assumed. WebDriver hands
+/// a boolean property back as the string "true"/"false" (fantoccini `prop`).
+pub async fn wait_prop(
+    client: &Client,
+    locator: Locator<'_>,
+    name: &str,
+    wanted: bool,
+    secs: u64,
+) -> R {
+    let wanted = wanted.to_string();
+    poll_until(
+        secs,
+        &format!("waiting for {name}={wanted} of {}", locator_text(locator)),
+        || async {
+            let element = client.find(locator).await.ok()?;
+            match element.prop(name).await {
+                Ok(Some(found)) if found == wanted => Some(Ok(())),
+                _ => None,
+            }
+        },
+    )
+    .await
+}
+
 /// Wait until some element matching `locator` exists with text containing
 /// `needle` (message lines fill in asynchronously).
 pub async fn wait_text_contains(
@@ -802,10 +843,11 @@ pub async fn create_pack(app: &App, title: &str, short_name: &str) -> R {
         30,
     )
     .await?;
-    // Select all (the WebDriver raw Control key) and type over, whatever
-    // the prefilled suggestion holds by now.
+    // Select all and type over, whatever the prefilled suggestion holds
+    // by now — through the one key sequence that types the text
+    // (`select_all_then_type`).
     short
-        .send_keys(&format!("\u{e009}a{short_name}"))
+        .send_keys(&select_all_then_type(short_name))
         .await
         .map_err(err)?;
     wait_input_value(
@@ -831,6 +873,17 @@ pub async fn create_pack(app: &App, title: &str, short_name: &str) -> R {
     )
     .await?;
     Ok(())
+}
+
+/// The WebDriver key sequence that replaces an input's whole content with
+/// `text`: the raw Control key (\u{E009}), `a`, then the NULL key (\u{E000}),
+/// then the text. The NULL key RELEASES Control before the text: WebDriver
+/// keeps a modifier held until the NULL key or the end of the whole call, so
+/// without it every letter of `text` arrives as a Control shortcut and the
+/// field keeps its old value (CI round 7: o05 and o16 timed out waiting for
+/// the Short Name field to read the typed Short Name).
+pub fn select_all_then_type(text: &str) -> String {
+    format!("\u{e009}a\u{e000}{text}")
 }
 
 /// The list row's open button for the pack titled `title`
@@ -884,7 +937,86 @@ pub fn note(text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_dev_server_url, is_timeout, poll_until, source_head};
+    use super::{
+        is_dev_server_url, is_timeout, poll_until, select_all_then_type, source_head, xpath_text,
+    };
+
+    /// `xpath_text` builds a literal that evaluates to EXACTLY the text. The
+    /// oracle is XPath 1.0's own rule, read straight off the output: `concat`
+    /// of plain `'…'` and `"…"` literals (no escapes exist, so each literal
+    /// ends at its first matching quote), everything else a literal on its
+    /// own. Any placement of the quote other than between the parts it
+    /// splits — the round-2 defect put it after the LAST part — reads back
+    /// as a different text.
+    fn xpath_literal_value(literal: &str) -> String {
+        let body = literal
+            .strip_prefix("concat(")
+            .and_then(|inner| inner.strip_suffix(')'))
+            .unwrap_or(literal);
+        let mut value = String::new();
+        let mut rest = body;
+        while !rest.is_empty() {
+            let quote = rest.chars().next().expect("a literal starts with a quote");
+            let end = rest[1..]
+                .find(quote)
+                .unwrap_or_else(|| panic!("unterminated literal in {literal:?}"));
+            value.push_str(&rest[1..1 + end]);
+            rest = &rest[end + 2..];
+            if rest.starts_with(',') {
+                rest = &rest[1..];
+            } else {
+                assert!(rest.is_empty(), "unexpected tail {rest:?} in {literal:?}");
+            }
+        }
+        value
+    }
+
+    #[test]
+    fn xpath_text_reads_back_as_the_text_with_an_apostrophe() {
+        // The exact shape for the simple case: the quote sits between the
+        // two parts it splits.
+        assert_eq!(xpath_text("it's"), "concat('it',\"'\",'s')");
+        assert_eq!(xpath_text("plain"), "'plain'");
+        // And the shape is right because it reads back as the text.
+        for text in [
+            "it's",
+            "'",
+            "''",
+            "'leading",
+            "trailing'",
+            "a'b'c",
+            "both \"quotes\" and 'apostrophes'",
+            "Sticker #1 of “Cats” isn't there",
+        ] {
+            assert_eq!(
+                xpath_literal_value(&xpath_text(text)),
+                text,
+                "literal for {text:?}"
+            );
+        }
+    }
+
+    /// The select-all sequence releases Control (the NULL key) BEFORE the
+    /// typed text, and the text itself carries no WebDriver key code.
+    #[test]
+    fn select_all_then_type_releases_control_before_the_text() {
+        assert_eq!(
+            select_all_then_type("savepack"),
+            "\u{e009}a\u{e000}savepack"
+        );
+        let typed = select_all_then_type("savepack");
+        assert!(
+            typed.starts_with("\u{e009}a\u{e000}"),
+            "Control+a, then NULL: {typed:?}"
+        );
+        assert!(
+            typed
+                .chars()
+                .skip(3)
+                .all(|c| !('\u{e000}'..='\u{f8ff}').contains(&c)),
+            "the text arrives as itself: {typed:?}"
+        );
+    }
 
     /// The dev-server detector matches the origin with and without the
     /// trailing slash tauri normalises onto it, and nothing else — the
