@@ -4,8 +4,11 @@
 //! (`plugin:window|theme`), follows Light and Dark, and Follow system hands
 //! the window back to the OS's theme — each POLLED to under a deadline, not
 //! read once right after the click: the set_theme call is async and a
-//! single read races it. The page's own `data-theme` is asserted alongside:
-//! what the owner sees follows the same choice.
+//! single read races it. The page's own `data-theme` is polled the same way
+//! alongside: what the owner sees follows the same choice, and theme.ts can
+//! write it again after a colour-scheme change event (`apply` runs both on
+//! the choice and from the `prefers-color-scheme` listener), so it too is
+//! waited for rather than sampled once.
 
 use spm_real_app_e2e as h;
 
@@ -60,31 +63,41 @@ async fn body(env: &h::TestEnv) -> h::R {
         // Dark: the window theme the app reports must become dark.
         pick_appearance(&app, "Dark").await?;
         wait_window_theme(&app, "dark").await?;
-        assert_eq!(
-            h::page_theme(&app.client).await?,
-            "dark",
-            "the page follows the Dark choice"
-        );
+        wait_page_theme(&app, "dark").await?;
 
         // Light: same, through the real set_theme call.
         pick_appearance(&app, "Light").await?;
         wait_window_theme(&app, "light").await?;
-        assert_eq!(
-            h::page_theme(&app.client).await?,
-            "light",
-            "the page follows the Light choice"
-        );
+        wait_page_theme(&app, "light").await?;
 
-        // Follow system: the window hands the theme back to the OS.
+        // Follow system: the window hands the theme back to the OS. The page
+        // is polled here most of all: theme.ts resolves it from the
+        // colour-scheme query again, on the choice and once more on the
+        // change event the hand-back can raise.
         pick_appearance(&app, "Follow system").await?;
         wait_window_theme(&app, &system).await?;
-        assert_eq!(
-            h::page_theme(&app.client).await?,
-            system,
-            "the page resolves the system theme again"
-        );
+        wait_page_theme(&app, &system).await?;
         Ok(())
     })
+    .await
+}
+
+/// Wait until the page's resolved theme (`data-theme` on <html>) reads
+/// `expected`, polled under a deadline like the window theme: theme.ts
+/// `apply` writes it when a choice is made and again from the
+/// colour-scheme listener while the preference is Follow system.
+async fn wait_page_theme(app: &h::App, expected: &str) -> h::R {
+    h::poll_until(
+        30,
+        &format!("waiting for the page theme to become {expected}"),
+        || async {
+            h::page_theme(&app.client)
+                .await
+                .ok()
+                .filter(|theme| theme == expected)
+                .map(|_| Ok::<(), String>(()))
+        },
+    )
     .await
 }
 

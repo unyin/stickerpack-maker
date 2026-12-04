@@ -4,9 +4,14 @@
 //! both files land on disk at their order-encoded names as real images
 //! within SPEC §7's sticker limits, DECODING to exactly the pixels the
 //! source image places on the 512×512 canvas, then show up in the Pack
-//! Manager afterwards. (The checklist line's remaining parts — the 128 KB /
-//! 100 px thumbnail rules, the too-large give-up flow and the remembered
-//! next-format — stay manual; the line says exactly that.)
+//! Manager afterwards. The second save goes through "Save as a new sticker":
+//! the first save makes the session edit the sticker it just saved
+//! (editor/app/commands.ts `saveSession`: `this.origin = originAfterSave(...)`),
+//! so the next dialog opens on Replace (save-dialog.tsx `StickerSaveBody`),
+//! and saving there again would overwrite sticker #1 instead of adding #2.
+//! (The checklist line's remaining parts — the 128 KB / 100 px thumbnail
+//! rules, the too-large give-up flow and the remembered next-format — stay
+//! manual; the line says exactly that.)
 
 use spm_real_app_e2e as h;
 use spm_real_app_e2e::fixtures::{
@@ -76,15 +81,19 @@ async fn body(env: &h::TestEnv) -> h::R {
         .await?;
         h::wait_for(&app.client, h::by_text("button", "Save…"), 60).await?;
 
-        // First save: PNG, into the pack the save dialog remembers.
-        save_to_pack(&app, "png").await?;
+        // First save: PNG, into the pack the save dialog remembers. The
+        // session comes from an image file, so the dialog offers no Replace.
+        save_to_pack(&app, "png", false).await?;
         let pack_dir = library.join(FOLDER);
         h::wait_disk(&pack_dir, 30, |dir| dir.join("001.png").is_file()).await?;
         assert_sticker(&pack_dir.join("001.png"), is_png, STICKER_SIDE).await;
         assert_canvas_is(&pack_dir.join("001.png"), &expected, 0);
 
-        // Second save: WEBP, the format switched here.
-        save_to_pack(&app, "webp").await?;
+        // Second save: WEBP, the format switched here, as a NEW sticker —
+        // the dialog opens on Replace since the first save (see the file
+        // header), so `save_to_pack` leaves Replace for "Save as a new
+        // sticker" and asserts the choice before saving.
+        save_to_pack(&app, "webp", true).await?;
         h::wait_disk(&pack_dir, 30, |dir| dir.join("002.webp").is_file()).await?;
         assert_sticker(&pack_dir.join("002.webp"), is_webp, STICKER_SIDE).await;
         assert_canvas_is(&pack_dir.join("002.webp"), &expected, WEBP_TOLERANCE);
@@ -170,14 +179,31 @@ fn assert_canvas_is(path: &Path, expected: &image::RgbaImage, tolerance: u8) {
 }
 
 /// Open the save dialog and save into the pack `TITLE` as `format`
-/// ("png"/"webp"). The pack field DETERMINISTICALLY carries the pack — the
-/// create flow left it open (`packMemory.openPackId`,
-/// pack-manager/model/pack-memory.ts) and the first save sets
-/// `lastSavedPackId` too (editor/app/commands.ts) — so its value is
+/// ("png"/"webp").
+///
+/// `again` is the dialog after an earlier save in the same session. The pack
+/// field DETERMINISTICALLY carries the pack — the create flow left it open
+/// (`packMemory.openPackId`, pack-manager/model/pack-memory.ts) and the first
+/// save sets `lastSavedPackId` too (editor/app/commands.ts) — so its value is
 /// asserted, never probed-and-optionally-picked: a picker that failed to
-/// remember the pack is a failure, not a skip. The dialog closing is the
-/// save's success signal: a refusal keeps it open with its message line.
-async fn save_to_pack(app: &h::App, format: &str) -> h::R {
+/// remember the pack is a failure, not a skip.
+///
+/// What else the first save leaves behind, and what this asserts about it:
+/// the session now edits the saved sticker (`this.origin = originAfterSave(...)`,
+/// commands.ts `saveSession`), so the second dialog shows the "Save as"
+/// choice and opens on Replace (save-dialog.tsx `StickerSaveBody`: the start
+/// state is "replace" whenever the session has an origin sticker), with the
+/// pack section hidden (`hidden={replacing}`). Both are asserted: the
+/// Replace radio is checked when that dialog opens, "Save as a new sticker"
+/// is then chosen and its radio is asserted checked, and the pack field is
+/// asserted again now that it shows. A dialog with no earlier save shows no
+/// "Save as" choice at all (no origin sticker): asserted too. The saved
+/// note, the Emoji tab's value and the remembered format the save also sets
+/// are not read by anything here.
+///
+/// The dialog closing is the save's success signal: a refusal keeps it open
+/// with its message line.
+async fn save_to_pack(app: &h::App, format: &str, again: bool) -> h::R {
     h::click_unique(&app.client, h::by_text("button", "Save…"), 30).await?;
     h::wait_for(
         &app.client,
@@ -185,6 +211,21 @@ async fn save_to_pack(app: &h::App, format: &str) -> h::R {
         30,
     )
     .await?;
+    // The "Save as" radios (save-dialog.tsx: name="save-target").
+    let replace = h::Locator::Css("input[name='save-target'][value='replace']");
+    let new = h::Locator::Css("input[name='save-target'][value='new']");
+    if again {
+        // Opens on Replace: saving now would overwrite the first sticker.
+        h::wait_prop(&app.client, replace, "checked", true, 30).await?;
+        // "Save as a new sticker" (the label wrapping the `new` radio).
+        h::click_unique(&app.client, new, 30).await?;
+        h::wait_prop(&app.client, new, "checked", true, 30).await?;
+    } else {
+        assert!(
+            app.client.find(replace).await.is_err(),
+            "a session from an image file offers no Replace: the dialog shows no Save as choice"
+        );
+    }
     // The pack picker field shows the remembered pack's Title once the pack
     // list loads (components/picker.tsx: the field's value is the committed
     // choice's text).
@@ -201,6 +242,17 @@ async fn save_to_pack(app: &h::App, format: &str) -> h::R {
         h::Locator::Css(&format!(
             "label.editor-format-half:has(input[name='save-format'][value='{format}'])"
         )),
+        30,
+    )
+    .await?;
+    // Save is enabled only with a pack chosen (save-dialog.tsx: disabled
+    // while `pack === null` on a new sticker, or while the origin is being
+    // checked on a replace).
+    h::wait_prop(
+        &app.client,
+        h::by_text("button", "Save"),
+        "disabled",
+        false,
         30,
     )
     .await?;

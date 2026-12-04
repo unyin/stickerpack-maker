@@ -1,10 +1,16 @@
 //! O-16 (CHECKLIST "Owner-only on the real platform"): restart and recovery.
 //! The app is killed in the middle of a sticker delete (the e2e-seams crash
 //! hook at the rename engine's AfterCommit point), relaunched, and the files
-//! on disk must match the committed order — the journal rolls forward on the
-//! pack's first open check (ADR-0004), NOT at startup: right after the
-//! relaunch the plan is still pending on disk, and only opening the pack
-//! applies it.
+//! on disk must match the committed order. WHEN the journal rolls forward
+//! (ADR-0004) is asserted in two steps: not at startup — right after the
+//! relaunch the shell is up on its start screen (the Editor, shell-model.ts
+//! `startingScreen`) and the plan is still pending on disk — and then on the
+//! Pack Manager LIST's load, before any pack is opened: showing the list
+//! runs `list_pack_facts` (src/pack-manager/view/pack-list-store.ts `reload`
+//! → src-tauri/src/library/desync.rs `list_pack_facts` → `build_view` →
+//! packs.rs `open_pack_files` → files.rs `recover`), so once the pack's row
+//! is on screen the disk already reads the committed order. Opening the pack
+//! then only shows it.
 //!
 //! The Windows part adds the held-open file: a sticker file locked by this
 //! test process (share mode 0) makes the roll-forward's rename REFUSED, so
@@ -59,7 +65,7 @@ async fn body(env: &h::TestEnv) -> h::R {
     ]);
     let app = h::App::launch(env, true).await?;
     app.run_checked("o16-first-session", async {
-        first_session(&app, env, &library, &sources).await
+        first_session(&app, env, &library).await
     })
     .await?;
     // The app died inside the delete; drop the driver tree before relaunching.
@@ -69,7 +75,7 @@ async fn body(env: &h::TestEnv) -> h::R {
     env.set_answers(&[]);
     let app = h::App::launch(env, false).await?;
     app.run_checked("o16-relaunch", async {
-        relaunch_recovered(&app, &library, &sources).await
+        relaunch_recovered(&app, &library).await
     })
     .await?;
     drop(app);
@@ -78,7 +84,7 @@ async fn body(env: &h::TestEnv) -> h::R {
     #[cfg(windows)]
     {
         let held_path = library.join(FOLDER).join("002.png");
-        held_file_session(env, &library, &sources, &held_path).await?;
+        held_file_session(env, &library, &held_path).await?;
     }
     #[cfg(not(windows))]
     h::note("held-file leg skipped: POSIX does not refuse renames of open files");
@@ -92,12 +98,7 @@ async fn body(env: &h::TestEnv) -> h::R {
 /// Session one: create the Library and the pack, add three stickers, then
 /// delete sticker #1 with the crash hook armed. The app exits right after
 /// the journal commits, before any file moves.
-async fn first_session(
-    app: &h::App,
-    env: &h::TestEnv,
-    library: &Path,
-    _sources: &[PathBuf],
-) -> h::R {
+async fn first_session(app: &h::App, env: &h::TestEnv, library: &Path) -> h::R {
     h::create_library(app, &library.to_string_lossy()).await?;
     h::show_tab(app, "pack-manager").await?;
     // Ends INSIDE the new pack: the app opens it (PL-03), so no list row
@@ -181,14 +182,23 @@ async fn confirm_delete_and_crash(app: &h::App, env: &h::TestEnv) -> h::R {
     }
 }
 
-/// The relaunch: recovery happens on the pack's OPEN, not at startup. Right
-/// after the launch — the shell is up, but no pack has been touched — the
+/// The relaunch: recovery does NOT run at startup, and runs on the Pack
+/// Manager LIST's load, before the pack is opened.
+///
+/// Right after the launch — the shell is up on its start screen, the Editor
+/// (shell-model.ts `startingScreen`), and no pack has been touched — the
 /// committed plan is still PENDING on disk (the files in their pre-move
-/// places); the pack's open check (packs.rs `open_pack_files`, shared by
-/// the list's and the pack's build) then rolls the journal forward, and the
-/// disk ends at the committed order: the survivors keep their files,
-/// renumbered into place.
-async fn relaunch_recovered(app: &h::App, library: &Path, sources: &[PathBuf]) -> h::R {
+/// places).
+///
+/// Showing the Pack Manager then runs the open check for EVERY pack:
+/// `packManagerShown` → the list store's `reload` → `list_pack_facts`
+/// (src-tauri/src/library/desync.rs) → `build_view` → packs.rs
+/// `open_pack_files` → files.rs `recover`. The list paints its rows only
+/// after that call answers, so once the pack's row is on screen the disk
+/// already reads the committed order — asserted here BEFORE the pack is
+/// opened. The open (the same `open_pack_files`, nothing left to roll
+/// forward) then shows the survivors, renumbered into place.
+async fn relaunch_recovered(app: &h::App, library: &Path) -> h::R {
     let pack_dir = library.join(FOLDER);
     // The plan is still pending: nothing ran at startup.
     assert_eq!(
@@ -208,9 +218,11 @@ async fn relaunch_recovered(app: &h::App, library: &Path, sources: &[PathBuf]) -
     );
 
     h::show_tab(app, "pack-manager").await?;
-    // The list show already ran the pack's open check (list_pack_facts, the
-    // same build_view recovery as the pack open); the pack row is there.
+    // The list paints a row only after list_pack_facts answered, and that
+    // call rolled the journal forward: the disk reads the committed order
+    // already, with no pack opened.
     h::wait_for(&app.client, h::by_contains_text("li", TITLE), 60).await?;
+    assert_committed_order(&pack_dir, "recovery ran on the Pack Manager list's load");
     h::open_pack(app, TITLE).await?;
     h::wait_text_contains(
         &app.client,
@@ -220,40 +232,41 @@ async fn relaunch_recovered(app: &h::App, library: &Path, sources: &[PathBuf]) -
     )
     .await?;
 
-    // Committed order: sticker #1 deleted, #2 and #3 moved up.
-    assert_eq!(
-        sticker_names(&pack_dir),
-        ["001.png", "002.png"],
-        "recovery placed the committed order"
-    );
-    assert_eq!(
-        tag_of(&std::fs::read(pack_dir.join("001.png")).unwrap()),
-        "second",
-        "old #2 at 001"
-    );
-    assert_eq!(
-        tag_of(&std::fs::read(pack_dir.join("002.png")).unwrap()),
-        "third",
-        "old #3 at 002"
-    );
+    // Still the committed order after the open: nothing left to roll forward.
+    assert_committed_order(&pack_dir, "the committed order after the open");
     // The journal is gone with its temps: nothing pending remains.
     assert!(
         names(&pack_dir).iter().all(|n| !n.starts_with(".spm-tmp-")),
         "no leftover temps after recovery"
     );
-    let _ = sources;
     Ok(())
+}
+
+/// The disk after this pack's delete of sticker #1 was rolled forward:
+/// sticker #1 gone, #2 and #3 moved up, each file still the original bytes
+/// (told apart by its after-IEND tag).
+fn assert_committed_order(pack_dir: &Path, what: &str) {
+    assert_eq!(
+        sticker_names(pack_dir),
+        ["001.png", "002.png"],
+        "{what}: the file names"
+    );
+    assert_eq!(
+        tag_of(&std::fs::read(pack_dir.join("001.png")).unwrap()),
+        "second",
+        "{what}: old #2 at 001"
+    );
+    assert_eq!(
+        tag_of(&std::fs::read(pack_dir.join("002.png")).unwrap()),
+        "third",
+        "{what}: old #3 at 002"
+    );
 }
 
 /// Windows only: a second kill, then a file held open so the roll-forward's
 /// rename is refused and the plan stays pending; releasing completes it.
 #[cfg(windows)]
-async fn held_file_session(
-    env: &h::TestEnv,
-    library: &Path,
-    sources: &[PathBuf],
-    held: &Path,
-) -> h::R {
+async fn held_file_session(env: &h::TestEnv, library: &Path, held: &Path) -> h::R {
     use std::fs::OpenOptions;
     use std::os::windows::fs::OpenOptionsExt;
 
@@ -280,8 +293,9 @@ async fn held_file_session(
         .open(held)
         .expect("open the sticker to hold it");
 
-    // Relaunch: the recovery starts (001.png vacated into its temp) and the
-    // held file's rename is REFUSED, so the plan stays pending.
+    // Relaunch, then the Pack Manager list: its load starts the recovery
+    // (001.png is vacated into its temp) and the held file's rename is
+    // REFUSED, so the plan stays pending.
     let app = h::App::launch(env, false).await?;
     let pack_dir = library.join(FOLDER);
     app.run_checked("o16-held-open", async {
@@ -347,7 +361,6 @@ async fn held_file_session(
     })
     .await?;
     drop(app);
-    let _ = sources;
     Ok(())
 }
 
