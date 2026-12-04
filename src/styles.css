@@ -18,7 +18,8 @@
   /* 7.7:1 on --danger-bg: the text rule holds. */
   --danger-text: #8a2c26;
   /* Success tone (owner, 2026-11-25), the green counterpart of the --danger
-     trio: a soft fill, a boundary and text, used through .tone-success below.
+     trio: a soft fill, a boundary and text, painted through the shared
+     .tone-success variant in src/shadcn.css (as are --danger-* and --warn-*).
      Text on --success-bg 4.7:1 (on --panel 5.4:1, --bg 5.0:1); boundary 3.5:1
      on --panel and 3.3:1 on --bg. */
   --success-bg: #e6f5ec;
@@ -33,10 +34,6 @@
   --warn-bg: #fff6e0;
   --warn-border: #a87b0e;
   --warn-text: #6b4a00;
-  /* Pack Manager Reorder mode tiles (owner, 2026-11-21): a green tint that
-     still reads as this theme; --text 14:1, --muted 5.2:1 on it. */
-  --reorder-bg: #e4f4e9;
-  --reorder-border: #6fb487;
   /* Behind modal dialogs. */
   --backdrop: rgb(0 0 0 / 45%);
   /* The app's text font, one definition for the body and for text shown
@@ -94,9 +91,6 @@
   --warn-bg: #33290f;
   --warn-border: #9c7a22;
   --warn-text: #f3d58a;
-  /* --text 11.9:1, --muted 6.2:1 on it. */
-  --reorder-bg: #17302a;
-  --reorder-border: #3f8a5e;
   --backdrop: rgb(0 0 0 / 60%);
 }
 
@@ -152,14 +146,14 @@ body {
   gap: 8px;
 }
 
+/* A tab's own layout only (SPM-55): the fill, boundary and label colour are
+   the shadcn Button variant's (primary when active, ghost + text-muted-foreground
+   when not), so one variant edit moves every tab. */
 .nav-btn {
-  border: 1px solid transparent;
-  background: transparent;
   padding: 6px 14px;
   border-radius: 8px;
   font-size: 14px;
   cursor: pointer;
-  color: var(--muted);
 }
 
 /* Every tab: icon, 6px gap, label (SPM-26). */
@@ -190,21 +184,11 @@ body {
   vertical-align: bottom;
 }
 
-.nav-btn:hover {
-  background: var(--bg);
-}
-
-.nav-btn.active {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
 .banner {
   margin: 12px 20px 0;
   padding: 10px 14px;
-  border: 1px solid var(--danger-border);
-  background: var(--danger-bg);
-  color: var(--danger-text);
+  border-width: 1px;
+  border-style: solid;
   border-radius: 8px;
   font-size: 14px;
 }
@@ -263,7 +247,11 @@ h1 {
   word-break: break-all;
 }
 
-button {
+/* The app's element selectors stop at the app's own elements (SPEC §2):
+   shadcn components carry data-slot and must take their own component
+   classes, which every unlayered rule here would otherwise overrule.
+   T2 scoped the three button rules; T3 kept them for its adopted surfaces. */
+button:not([data-slot]) {
   font: inherit;
 }
 
@@ -294,56 +282,32 @@ button.secondary:hover {
   background: var(--bg);
 }
 
-/* Used by the shared dialog and the Pack Manager, so it lives here. The
-   boundary passes 3:1 on --bg and --panel in both themes (SPM-15). */
+/* The imperative dialog's and the Editor toolbar's danger buttons. Layout
+   only: the fill, boundary and text come from the ONE danger palette in
+   src/shadcn.css, which paints button.danger as a legacy participant. */
 button.danger {
-  background: var(--danger-bg);
-  color: var(--danger-text);
-  border: 1px solid var(--danger-border);
+  border-width: 1px;
+  border-style: solid;
   padding: 8px 18px;
   border-radius: 8px;
   cursor: pointer;
 }
 
-/* Tones (owner decisions 2026-11-25): ONE style per tint, so a colour edit
-   propagates to every consumer. Add the class to a button; the fill,
-   boundary and text come from the tokens. The selector ties with
-   button.secondary and comes after it, so the tone wins. Hover keeps the fill
-   (button.secondary:hover would swap in --bg and wipe the tint, and a flash or
-   the ready Upload… must stay readable) and darkens the boundary to the text
-   colour instead, which keeps >= 3:1. Only the copy button and Upload… use
-   these so far; the other tinted controls are v2 (SPEC §9, Unified tone
-   styles). */
-button.tone-success {
-  background: var(--success-bg);
-  border-color: var(--success-border);
-  color: var(--success-text);
-}
+/* Tones (owner decisions 2026-11-25; SPM-55): the shared tone variants live
+   in src/shadcn.css (.tone-success/.tone-danger/.tone-warning, painted by
+   .tone-surface/.tone-outline/.tone-text) and every tinted control in the app
+   uses them, so one edit to the success, danger or warn tokens above reaches
+   all of them. */
 
-button.tone-danger {
-  background: var(--danger-bg);
-  border-color: var(--danger-border);
-  color: var(--danger-text);
-}
-
-button.tone-success:hover {
-  background: var(--success-bg);
-  border-color: var(--success-text);
-}
-
-button.tone-danger:hover {
-  background: var(--danger-bg);
-  border-color: var(--danger-text);
-}
-
-/* Disabled look for every button. It comes after the button.primary,
-   button.secondary and button.danger rules on purpose: same specificity,
-   so the later rule's cursor wins. The :hover override stops a disabled button reacting.
-   Order matters: button.secondary:disabled:hover (0,3,1) would beat a tone's
-   fill, so a toned button must never be disabled while toned. The view
-   guarantees that by clearing the tone class when it disables the button
-   (pack-view.ts, the Upload… ready toggle). Keep this rule order. */
-button:disabled {
+/* Disabled look for the app's own buttons; shadcn components carry data-slot
+   and take their own disabled utility. It comes after the button.primary,
+   button.secondary and button.danger rules on purpose: same specificity, so
+   the later rule's cursor wins. The :hover override stops a disabled button
+   reacting. Order matters: button.secondary:disabled:hover (0,3,1) would beat
+   a tone's fill, so a toned button must never be disabled while toned. A view
+   guarantees that by not giving the tone while it disables the button
+   (pack-view.tsx, the Upload… ready toggle). Keep this rule order. */
+button:not([data-slot]):disabled {
   opacity: 0.6;
   cursor: default;
 }
@@ -376,25 +340,11 @@ button.secondary:disabled:hover {
 
 /* A gap between an icon and its label, on either side. (:only-child cannot
    do this: it ignores the text node.) */
-button:has(> .icon) {
+button:not([data-slot]):has(> .icon) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-}
-
-/* The Settings dropdowns (Appearance theme, Emoji font). The emoji select
-   reuses the exact look the owner approved for the theme one (owner, from
-   the SPM-17 test, 2026-11-24: "the same design as the Appearance
-   dropdown"). */
-.theme-select,
-.emoji-style-select {
-  font: inherit;
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 12px;
 }
 
 .actions {
@@ -404,10 +354,18 @@ button:has(> .icon) {
   flex-wrap: wrap;
 }
 
+/* The red message line (SPEC §2): its text colour is the shared danger tone
+   (.message in src/shadcn.css), so an edit to --danger-text reaches it. */
 .message {
-  color: var(--danger-text);
-  min-height: 1em;
+  /* One full line, reserved while empty: a message appearing never pushes what
+     follows down (1em was 2px short of the line box). */
+  min-height: 1lh;
   font-size: 14px;
+}
+
+.message.emoji-font-problem {
+  /* The persisted Custom font's fallback message can wrap to two lines. */
+  min-height: 2lh;
 }
 
 .first-run {

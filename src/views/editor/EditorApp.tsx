@@ -4,16 +4,18 @@
 // panel) and the status strip. The canvas half is React's (CanvasPanel), and
 // since S09 and S10 so are the toolbar, the tools panel, the right panel and
 // the status strip; S11 ported the Text section (TextControls inside ToolsPanel)
-// and the saved-note links, so no interim driver and no message-row embed is
-// left. The only Editor-level island still embedded is EffectControls (TextControls
-// embeds the font picker and the eyedroppers itself).
+// and the saved-note links, and SPM-56 the effect settings, so no interim
+// driver and no message-row embed is left. The only islands still embedded are
+// the ones SPEC §2 names: the font picker and the eyedroppers (TextControls and
+// the effect panel each mount theirs), plus the imperative dialog bodies.
 //
 // The document-level keyboard ladder and the drag-drop registration live here
 // as mount effects: they exist exactly while the Editor is mounted, so the old
 // `view.isConnected` checks are gone and nothing else about the ladder changed.
 import { useLayoutEffect, useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { dialogOpen } from "../../dialog";
+import { dialogOpen } from "../../react/app-dialog";
+import { Tip } from "../../components/Tip";
 import { IMPORT_MAX_SIDE } from "../../editor/api";
 import { editorController as controller, type SavedLink } from "../../editor/app/editor-controller";
 import { dropPlan } from "../../editor/model/drop";
@@ -49,16 +51,18 @@ function isTextTarget(target: EventTarget | null): boolean {
 function SavedNoteLink({ link }: { link: SavedLink }) {
   const { text, label } = link.kind === "sticker" ? showStickerLink(link.sticker, link.packTitle) : showThumbnailLink(link.packTitle);
   return (
-    <button type="button" className="editor-link" aria-label={label} title={label} onClick={() => void controller.followSavedLink(link)}>
-      {text}
-    </button>
+    <Tip text={label}>
+      <button type="button" className="editor-link" aria-label={label} onClick={() => void controller.followSavedLink(link)}>
+        {text}
+      </button>
+    </Tip>
   );
 }
 
 export function EditorApp() {
-  // The lazy build of the one imperative piece: EffectControls, built once
-  // and cached for the page's life (it also registers the effects port and loads
-  // the fonts). Pure of mounting, so rendering it here is stable.
+  // The lazy build of the Editor-level island: the effect settings store, built
+  // once and cached for the page's life (it also registers the effects port and
+  // loads the fonts). Pure of mounting, so rendering it here is stable.
   const parts = renderEditor();
   // Mutable-snapshot pattern (contract #4): the version is the snapshot, the
   // controller's fields are read below when this renders.
@@ -226,8 +230,10 @@ export function EditorApp() {
   return (
     <section className="view editor">
       <Toolbar />
-      {/* The reserved message row sits directly under the top row (SPEC §6). */}
-      <p className={said.tone === "note" ? "message editor-message is-note" : "message editor-message"} role="alert">
+      {/* The reserved message row sits directly under the top row (SPEC §6). Its
+          red is the shared danger tone (SPEC §2), a neutral note takes the text
+          colour instead. */}
+      <p className={said.tone === "note" ? "editor-message is-note" : "editor-message tone-danger tone-text"} role="alert">
         {said.text}
         {said.links.map((link, i) => (typeof link === "string" ? link : <SavedNoteLink key={i} link={link} />))}
       </p>

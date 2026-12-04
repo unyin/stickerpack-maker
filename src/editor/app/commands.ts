@@ -9,14 +9,15 @@
 // split from editor-controller.ts (state + store + lifecycle) is the phase
 // file's ~600-LOC rule, not a design choice: the method bodies are the same
 // ones the el() view kept in buildEditor()'s closure.
-import { openDialog } from "../../dialog";
+import { createElement, Fragment } from "react";
+import { openDialog } from "../../react/app-dialog";
 import { loadPackView, type Sticker } from "../../pack-manager/api";
 import { markStickerFileChanged, markThumbnailChanged } from "../../pack-manager/model/changed-files";
 import { packMemory } from "../../pack-manager/model/pack-memory";
 import { baseName } from "../../shared/path";
 import type { StickerOrigin } from "../../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../../shared/thumbnail-origin";
-import { el, errorMessage } from "../../ui";
+import { errorMessage } from "../../ui";
 import {
   backgroundModelStatus,
   composeSelection,
@@ -1846,7 +1847,12 @@ export abstract class EditorCommands {
         const { path, name, more, thumbnail } = plan;
         return this.run(async () => {
           const lines = dropDialogBody(name, thumbnail, this.thumbnailOrigin?.packTitle ?? "");
-          const body = lines.map((l) => el("p", l.muted ? { class: "muted" } : {}, l.text));
+          // The body is React's: one muted-or-plain paragraph per line.
+          const body = createElement(
+            Fragment,
+            null,
+            ...lines.map((line) => createElement("p", line.muted ? { className: "muted" } : null, line.text)),
+          );
           const choice = await openDialog<DropChoice>(DROP_DIALOG_TITLE, body, dropDialogButtons(thumbnail), "cancel", { defaultChoice: "cancel" }).result;
           if (choice === "layer") {
             note((await this.addImageAsLayer(path)) ? "added" : "declined", name, more);

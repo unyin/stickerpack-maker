@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Stickerpack Maker",
         "width": 1350,
         "height": 1000,

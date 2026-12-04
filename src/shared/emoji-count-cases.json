@@ -1,5 +1,5 @@
 {
- "_comment": "Shared emoji-count cases: the Rust core (stickers::emoji_count, tests in stickers.rs) and the webview (pack-manager/model/emoji.ts emojiCount, tests/emoji-count.test.ts) must agree on each. text is repeated `repeat` times when given. count is the expected number of emoji a person sees (non-whitespace grapheme clusters); a case may carry rustCount / tsCount where one counter is known to disagree (the test then pins that disagreement). minEmoji/maxEmoji come from limits.json.",
+ "_comment": "Shared emoji-count cases: the Rust core (stickers::emoji_count, tests in stickers.rs) and the webview (pack-manager/model/emoji.ts emojiCount, tests/emoji-count.test.ts) must agree on each. text is repeated `repeat` times when given. count is the expected number of non-whitespace grapheme clusters. Emoji String whitespace is Unicode White_Space plus U+FEFF.",
  "cases": [
   {
    "name": "empty",
@@ -208,15 +208,13 @@
   },
   {
    "name": "next line U+0085",
-   "text": "😀🎉",
-   "count": 2,
-   "tsCount": 3
+   "text": "😀\u0085🎉",
+   "count": 2
   },
   {
    "name": "zero width no-break space U+FEFF",
-   "text": "﻿",
-   "count": 0,
-   "rustCount": 1
+   "text": "\uFEFF",
+   "count": 0
   },
   {
    "name": "zero width space U+200B",

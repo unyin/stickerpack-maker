@@ -53,6 +53,11 @@ const e2e: E2E = {
     await backend.addFile("C:\\fixtures\\wide.png", 512, 300);
     await backend.addFile("C:\\fixtures\\sticker.webp", 400, 300, "image/webp");
     await backend.addFile("C:\\fixtures\\huge.png", 2100, 300);
+    // A real 512×512 image that DECLARES more than the 512 KB sticker cap: the
+    // cheap stand-in for an over-the-cap file (Rust checks the metadata length).
+    await backend.addFile("C:\\fixtures\\heavy.png", 512, 512);
+    backend.setFileSize("C:\\fixtures\\heavy.png", 600 * 1024);
+    backend.writeJunk("C:\\fixtures\\notes.txt", 40);
   })(),
 };
 window.__e2e = e2e;

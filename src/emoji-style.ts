@@ -102,13 +102,14 @@ async function loadCustomFace(path: string | null): Promise<void> {
     // The web view's font engine (Chromium's OTS) rejects font FILES that
     // Windows' own renderer accepts: repacked or scraped "good" emoji fonts
     // commonly land here, and no webview-based app can draw them — the
-    // rejection is the engine's, not a bug we can fix. Say that plainly
-    // instead of surfacing Chromium's raw "Invalid font data in
-    // ArrayBuffer" (owner, from the test, 2026-11-24).
+    // rejection is the engine's, not a bug we can fix. The message names the
+    // file and says whose refusal it is, then keeps the engine's raw reason in
+    // brackets: the raw "Invalid font data in ArrayBuffer" alone was opaque
+    // (owner, from the test, 2026-11-24), the explanation plus the raw reason
+    // is what the owner wants (owner ruling, 2026-12-02). File NAME only.
+    const name = path.split(/[\\/]/).pop() || path;
     throw new Error(
-      `${path} looks like a font, but the app's embedded web engine refused to load it. ` +
-        `Other apps on this machine may render it, yet it cannot be used here — ` +
-        `pick a different emoji font file. (${errorMessage(err)})`,
+      `${name} looks like a font, but the app's embedded web engine refused to load it. (${errorMessage(err)})`,
     );
   }
   document.fonts.add(face);

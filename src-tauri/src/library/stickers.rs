@@ -82,12 +82,12 @@ pub struct SendFailure {
 }
 
 /// Number of emoji in an Emoji String, counted as grapheme clusters so a
-/// ZWJ family, a flag, or a skin-toned emoji counts once. Whitespace is not
-/// an emoji and is not counted.
+/// ZWJ family, a flag, or a skin-toned emoji counts once. Match the webview's
+/// Emoji String whitespace: Unicode White_Space plus U+FEFF.
 pub fn emoji_count(emoji_string: &str) -> usize {
     emoji_string
         .graphemes(true)
-        .filter(|g| !g.chars().all(char::is_whitespace))
+        .filter(|g| !g.chars().all(|c| c.is_whitespace() || c == '\u{feff}'))
         .count()
 }
 
@@ -260,7 +260,7 @@ fn apply_new_order(
     deleted: &[Sticker],
     drop_files: &[String],
 ) -> Result<(), String> {
-    apply_new_order_with_fault(conn, dir, pack_id, slots, deleted, drop_files, &|_| Ok(()))
+    apply_new_order_with_fault(conn, dir, pack_id, slots, deleted, drop_files, &files::production_fault)
 }
 
 /// `apply_new_order` with the engine's crash-simulation seam (files.rs).
@@ -491,7 +491,7 @@ pub fn replace_sticker_file(
     sticker_id: i64,
     source: &Path,
 ) -> Result<Sticker, String> {
-    replace_sticker_file_with_fault(conn, library_dir, sticker_id, source, &|_| Ok(()))
+    replace_sticker_file_with_fault(conn, library_dir, sticker_id, source, &files::production_fault)
 }
 
 /// `replace_sticker_file` with the engine's crash-simulation seam (tests).
@@ -802,13 +802,11 @@ mod tests {
     }
 
     /// The shared fixture (src/shared/emoji-count-cases.json) is also run
-    /// against the webview's counter (tests/emoji-count.test.ts). A case may
-    /// pin a known `rustCount` that differs from the expected `count`.
+    /// against the webview's counter (tests/emoji-count.test.ts).
     struct Case {
         name: String,
         text: String,
         count: usize,
-        rust_count: Option<usize>,
     }
 
     fn emoji_cases() -> Vec<Case> {
@@ -822,7 +820,7 @@ mod tests {
                 let name = c["name"].as_str().unwrap().to_string();
                 let text = c["text"].as_str().unwrap().repeat(c["repeat"].as_u64().unwrap_or(1) as usize);
                 let count = c["count"].as_u64().unwrap() as usize;
-                Case { name, text, count, rust_count: c["rustCount"].as_u64().map(|n| n as usize) }
+                Case { name, text, count }
             })
             .collect()
     }
@@ -831,17 +829,8 @@ mod tests {
     fn emoji_count_matches_the_shared_cases() {
         let cases = emoji_cases();
         assert!(cases.len() > 40);
-        for Case { name, text, count, rust_count } in cases {
-            assert_eq!(emoji_count(&text), rust_count.unwrap_or(count), "case {name:?}");
-        }
-    }
-
-    #[test]
-    fn pinned_rust_differences_still_differ_from_the_expected_count() {
-        for Case { name, count, rust_count, .. } in emoji_cases() {
-            if let Some(pinned) = rust_count {
-                assert_ne!(pinned, count, "case {name:?} no longer differs; drop its rustCount");
-            }
+        for Case { name, text, count } in cases {
+            assert_eq!(emoji_count(&text), count, "case {name:?}");
         }
     }
 
@@ -944,10 +933,13 @@ mod tests {
         let no_ext = lib.sources.path().join("noext");
         fs::write(&no_ext, png("x")).unwrap();
         assert!(validate_sticker_file(&no_ext).is_err());
-        // Extension says PNG, content is WEBP (or a JPEG): rejected.
-        let liar = lib.sources.path().join("liar.png");
-        fs::write(&liar, webp("x")).unwrap();
-        assert!(validate_sticker_file(&liar).unwrap_err().contains("PNG"));
+        // A valid sticker image cannot use the other format's extension.
+        let disguised_webp = lib.sources.path().join("disguised.png");
+        fs::write(&disguised_webp, webp("x")).unwrap();
+        assert!(validate_sticker_file(&disguised_webp).unwrap_err().contains("not a real PNG"));
+        let disguised_png = lib.sources.path().join("disguised.webp");
+        fs::write(&disguised_png, png("x")).unwrap();
+        assert!(validate_sticker_file(&disguised_png).unwrap_err().contains("not a real WEBP"));
         let jpeg = lib.sources.path().join("photo.webp");
         fs::write(&jpeg, b"\xff\xd8\xff\xe0 jpeg").unwrap();
         assert!(validate_sticker_file(&jpeg).is_err());
@@ -973,11 +965,11 @@ mod tests {
             assert!(err.contains(&format!("exactly {THUMBNAIL_SIDE}×{THUMBNAIL_SIDE} px")), "unexpected error: {err}");
             assert!(validate_thumbnail_file(&write("bad.webp", webp_sized(w, h, ""))).is_err());
         }
-        // Over the thumbnail cap.
-        let padded = {
-            let image = png_sized(THUMBNAIL_SIDE, THUMBNAIL_SIDE, "");
-            [image.clone(), vec![0u8; MAX_THUMBNAIL_BYTES as usize - image.len() + 1]].concat()
-        };
+        // Exactly the thumbnail byte cap is valid; one more byte is refused.
+        let mut padded = png_sized(THUMBNAIL_SIDE, THUMBNAIL_SIDE, "");
+        padded.resize(MAX_THUMBNAIL_BYTES as usize, 0);
+        assert_eq!(validate_thumbnail_file(&write("limit.png", padded.clone())).unwrap(), Format::Png);
+        padded.push(0);
         let err = validate_thumbnail_file(&write("big.png", padded)).unwrap_err();
         assert!(err.contains(&format!("{THUMBNAIL_MAX_KB} KB")), "unexpected error: {err}");
         // Wrong signature: the extension says PNG, the content is WEBP.
@@ -1201,11 +1193,10 @@ mod tests {
         let mut lib = Lib::new();
         let pack = lib.pack("p");
         let s = lib.seed(pack.id, &["A"]);
-        // Spaces, a tab, a newline and a no-break space go; the ZWJ family,
-        // the flag and the VS16 heart stay intact.
-        let edited = set_emoji_string(&lib.conn, s[0].id, " 👨‍👩‍👧 🇫🇷\t❤️\n\u{a0}🎉 ").unwrap();
-        assert_eq!(edited.emoji_string, "👨‍👩‍👧🇫🇷❤️🎉");
-        assert_eq!(emoji_count(&edited.emoji_string), 4);
+        // Whitespace, including U+FEFF and U+0085, never reaches the Library.
+        // The ZWJ family, flag and VS16 heart stay intact.
+        set_emoji_string(&lib.conn, s[0].id, "\u{feff}👨‍👩‍👧 🇫🇷\t❤️\n\u{a0}\u{85}🎉 ").unwrap();
+        assert_eq!(lib.emojis(pack.id), ["👨‍👩‍👧🇫🇷❤️🎉"]);
     }
 
     #[test]

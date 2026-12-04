@@ -3,11 +3,15 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // SPM-53: the app's colours mapped into shadcn's variables (src/shadcn.css)
-// are measured, light and dark. Every pair below must reach 3:1 (WCAG 1.4.11
-// for control boundaries and focus rings; the text pairs clear it too).
+// are measured, light and dark. Every asserted pair below must reach 3:1 (WCAG
+// 1.4.11 for focus rings; the text pairs clear it too).
 // --border is the exception: it draws decorative separators and frames only
 // (the backdrop separates dialogs), exactly as before shadcn; it is reported
 // in the table but not asserted.
+// Owner revision 2026-12-02 (SPM-99): control boundaries are exempt from 3:1
+// too. --input follows --border (the pre-SPM-53 frame colour) and is reported
+// but not asserted; text pairs, focus rings and the state cues (accent-ink and
+// tone boundaries) still are.
 
 type Vars = Map<string, string>;
 
@@ -73,24 +77,32 @@ function contrast(a: string, b: string): number {
 // [label, foreground token, background token, asserted]
 const PAIRS: ReadonlyArray<readonly [string, string, string, boolean]> = [
   ["foreground / background", "--foreground", "--background", true],
+  // The tooltip's own pair (T2): shadcn inverts the surface — a foreground fill
+  // with background-coloured text — so it is measured as the text pair it is.
+  ["background / foreground (tooltip)", "--background", "--foreground", true],
   ["foreground / card", "--foreground", "--card", true],
   ["card-foreground / card", "--card-foreground", "--card", true],
   ["popover-foreground / popover", "--popover-foreground", "--popover", true],
   ["primary-foreground / primary", "--primary-foreground", "--primary", true],
+  ["primary-foreground / primary hover", "--primary-foreground", "--accent-hover", true],
+  ["primary-foreground / live", "--primary-foreground", "--live-bg", true],
   ["secondary-foreground / secondary", "--secondary-foreground", "--secondary", true],
   ["muted-foreground / muted", "--muted-foreground", "--muted-sx", true],
   ["muted-foreground / background", "--muted-foreground", "--background", true],
+  ["muted-foreground / card", "--muted-foreground", "--card", true],
   ["accent-foreground / accent", "--accent-foreground", "--accent-sx", true],
   ["destructive (text) / background", "--destructive", "--background", true],
   ["destructive (text) / card", "--destructive", "--card", true],
+  ["destructive (text) / danger-bg", "--destructive", "--danger-bg", true],
   ["success (text) / success-bg", "--success", "--success-bg", true],
   ["success (text) / background", "--success", "--background", true],
   ["success (text) / card", "--success", "--card", true],
+  ["muted-foreground / success-bg", "--muted-foreground", "--success-bg", true],
   ["warning (text) / warn-bg", "--warning", "--warn-bg", true],
   ["warning (text) / background", "--warning", "--background", true],
   ["warning (text) / card", "--warning", "--card", true],
-  ["input (boundary) / background", "--input", "--background", true],
-  ["input (boundary) / card", "--input", "--card", true],
+  ["input (boundary, exempt) / background", "--input", "--background", false],
+  ["input (boundary, exempt) / card", "--input", "--card", false],
   ["primary border (accent-ink) / background", "--accent-ink", "--background", true],
   ["primary border (accent-ink) / card", "--accent-ink", "--card", true],
   ["destructive border / background", "--danger-border", "--background", true],
@@ -99,6 +111,7 @@ const PAIRS: ReadonlyArray<readonly [string, string, string, boolean]> = [
   ["success border / card", "--success-border", "--card", true],
   ["warning border / background", "--warn-border", "--background", true],
   ["warning border / card", "--warn-border", "--card", true],
+  ["warning border / success-bg", "--warn-border", "--success-bg", true],
   ["ring (focus, full opacity) / background", "--ring", "--background", true],
   ["ring (focus, full opacity) / card", "--ring", "--card", true],
   ["border (decorative, exempt) / background", "--border-sx", "--background", false],
@@ -144,22 +157,57 @@ describe("shadcn variables carry the app colours at >= 3:1", () => {
   });
 
   // Focus and invalid states are drawn at full opacity: an alpha modifier on
-  // a ring or border colour (ring-ring/50, border-destructive/40) lowers it
-  // below the 3:1 the table above measures, so no component may use one.
-  // ALPHA: ring-ring/50 and ring-[var(--ring)]/50 alike. FOCUS_BORDER: any
-  // focus-visible:border-<colour> override (it would replace the variant's
-  // rest border); border widths (border-2, border-t-2) are not colours.
-  const ALPHA = /\b(?:ring|border)-(?:[a-z][\w-]*|\[[^\]]*\])\/\d+/;
-  const FOCUS_BORDER = /focus-visible:border-(?![xytblrse]?-?\d)/;
+  // a ring, border or outline colour (ring-ring/50, border-destructive/40,
+  // outline-destructive/40) lowers it below the 3:1 the table above measures,
+  // so no component may use one.
+  const ALPHA = /\b(?:ring|border|outline)-(?:[a-z][\w-]*|\[[^\]]*\])\/\d+/;
+  // A border colour set in a focus-visible state — the control's own
+  // (`focus-visible:border-ring`) or a parent's state on its behalf
+  // (`has-[…:focus-visible]:border-ring`, `[&:focus-visible]:border-ring`:
+  // shadcn's input-group uses the first) — would replace the variant's rest
+  // border. Border widths are not colours, named (`border-2`, `border-t-2`) or
+  // arbitrary (`border-[3px]`, `border-[0.5rem]`).
+  const FOCUS_BORDER = /(?:focus-visible:|focus-visible\]:)border-(?![xytblrse]?-?\d)(?!\[[0-9.]+(?:px|rem|em|%)?\])/;
+  // The guard's own cases: what it must catch, and what must stay legal.
+  test("the focus guard catches alpha modifiers and focus border overrides, and nothing else", () => {
+    for (const bad of [
+      "focus-visible:ring-ring/50",
+      "ring-[var(--ring)]/50",
+      "border-destructive/40",
+      "focus-visible:border-ring",
+      "focus-visible:border-destructive",
+      "has-[[data-slot=input-group-control]:focus-visible]:border-ring",
+      "[&:focus-visible]:border-input",
+      "outline-destructive/40",
+    ]) expect(ALPHA.test(bad) || FOCUS_BORDER.test(bad), bad).toBe(true);
+    for (const good of [
+      "focus-visible:ring-3",
+      "aria-invalid:ring-destructive",
+      "aria-invalid:border-destructive",
+      "border border-input",
+      "focus-visible:border-[3px]",
+      "border-t-2",
+      "has-[[data-slot][aria-invalid=true]]:border-destructive",
+      "bg-input/30",
+      "has-[[data-slot=input-group-control]:focus-visible]:ring-ring",
+    ]) expect(ALPHA.test(good) || FOCUS_BORDER.test(good), good).toBe(false);
+  });
+  /** Every source file under `src/components`, hand-owned ones (picker, Tip) included. */
+  function components(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) return components(path);
+      return /\.(tsx?|jsx?)$/.test(entry.name) ? [path] : [];
+    });
+  }
   test("no opacity modifier on ring or border colours in focus-visible: or aria-invalid: variants", () => {
-    const dir = join(root, "src", "components", "ui");
     const offenders: string[] = [];
-    for (const file of readdirSync(dir).filter((f) => /\.(tsx?|jsx?)$/.test(f))) {
-      const src = readFileSync(join(dir, file), "utf8");
-      for (const m of src.matchAll(/[\w:\-\[\]()&>*.]*(?:focus-visible|aria-invalid):[^\s"'`]*/g)) {
-        if (ALPHA.test(m[0]) || (/focus-visible:/.test(m[0]) && FOCUS_BORDER.test(m[0]))) {
-          offenders.push(`${file}: ${m[0]}`);
-        }
+    for (const file of components(join(root, "src", "components"))) {
+      // One utility per token: class strings are whitespace-separated, and a
+      // parent-state form (`has-[…:focus-visible]:border-ring`) is one token.
+      for (const token of readFileSync(file, "utf8").split(/[\s"'`]+/)) {
+        if (!/(?:focus-visible|aria-invalid)/.test(token)) continue;
+        if (ALPHA.test(token) || FOCUS_BORDER.test(token)) offenders.push(`${file.slice(root.length + 1)}: ${token}`);
       }
     }
     expect(offenders).toEqual([]);

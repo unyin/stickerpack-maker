@@ -2,7 +2,7 @@
 // "Editor" section, and src-tauri/src/save_commands.rs for editor_save_image;
 // pixel work lives in src-tauri/src/editor/, ADR-0005).
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { openNativePicker } from "../dialog-seam";
 import type { RgbaImage } from "./model/image";
 import type { Effect, EffectResult } from "./model/effects";
 import { layerInput, textStyleOf, type CropInput, type CropPixels, type Doc, type CutResult, type LayerInput, type Point, type Rect, type TextRender, type TextStyle, type Transform } from "./model/document";
@@ -63,7 +63,7 @@ export function decodeFrame(frame: ArrayBuffer, offset = 0): RgbaImage {
 
 /** Native picker for an image to edit. Returns null when cancelled. */
 export async function pickImageFile(): Promise<string | null> {
-  const selected = await open({
+  const selected = await openNativePicker({
     directory: false,
     multiple: false,
     title: "Choose an image to edit",

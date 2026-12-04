@@ -1,6 +1,6 @@
 // Verifies the SQL migration files themselves against a real SQLite engine
 // (bun:sqlite). The Rust runner in src-tauri/src/db.rs mirrors this logic;
-// running the Rust side requires cargo (see SPM-1 blocker).
+// running the Rust side requires cargo, which CI runs (SPM-1's blocker is gone).
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readFileSync, readdirSync } from "node:fs";

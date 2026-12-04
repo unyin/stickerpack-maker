@@ -158,7 +158,7 @@ test("pack deletion wording depends on Draft or Live", () => {
   expect(live).toContain("1 sticker");
 });
 
-test("the size banner appears only above the pack cap", () => {
+test("the over-cap count warning appears only above the pack cap (SPEC §6: a warning, never a banner)", () => {
   const cap = limits.pack.maxStickers;
   expect(packSizeText(cap)).toBeNull();
   expect(packSizeText(cap + 2)).toContain(`at most ${cap}`);
@@ -268,7 +268,7 @@ test("names trim like Rust str::trim, not like JS trim", () => {
   expect(rustTrim("\uFEFFa")).toBe("\uFEFFa");
 });
 
-test("the status toggle is confirmed both ways, and each text names the Short Name lock (SPEC §3)", () => {
+test("the Go Live / Revert to Draft confirmation texts each name the Short Name lock (SPEC §3; the texts only — the dialog behaviour is PV-03/PV-04)", () => {
   expect(GO_LIVE_CONFIRMATION).toContain("Going Live locks the Short Name");
   expect(GO_LIVE_CONFIRMATION).toContain("exists on Telegram");
   expect(REVERT_TO_DRAFT_WARNING).toContain("unlocks the Short Name");

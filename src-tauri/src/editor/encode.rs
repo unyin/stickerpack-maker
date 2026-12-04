@@ -177,12 +177,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn webp_that_fits_lossless_stays_lossless() {
+    fn webp_at_the_cap_stays_lossless() {
         let img = flat(40, 30);
-        let EncodeOutcome::Fits(out) = encode_within(&img, SaveFormat::Webp, usize::MAX).unwrap() else { panic!() };
+        let cap = encode_webp(&img, None).unwrap().len();
+        let EncodeOutcome::Fits(out) = encode_within(&img, SaveFormat::Webp, cap).unwrap() else {
+            panic!("WEBP at the cap must stay lossless");
+        };
+        assert_eq!(out.quality, None, "WEBP at the cap must stay lossless");
+        assert_eq!(out.bytes.len(), cap);
         assert_eq!(&out.bytes[..4], b"RIFF");
         assert_eq!(&out.bytes[8..12], b"WEBP");
-        assert_eq!(out.quality, None);
         assert_eq!(decode(&out.bytes).into_raw(), img.pixels);
     }
 

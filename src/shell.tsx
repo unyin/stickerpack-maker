@@ -1,6 +1,7 @@
 import { createRef, useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { AppState } from "./api";
+import { Tip } from "./components/Tip";
 import type { IconName } from "./icons";
 import { Icon } from "./react/Icon";
 import { mountShell, mountView, unmountViews } from "./react/mount";
@@ -23,6 +24,7 @@ import { asSentence, backButtonState, BACK_TO_LIST_TITLE, packTabLabel, starting
 import type { PackManagerState } from "./pack-manager/model/shell-state";
 import { resetPackMemory } from "./pack-manager/model/pack-memory";
 import { SettingsView } from "./views/settings";
+import { Button } from "./components/ui/button";
 
 const TABS: Array<{ id: ViewId; label: string; icon: IconName }> = [
   { id: "editor", label: "Editor", icon: "scissors" },
@@ -105,29 +107,40 @@ function Shell({
   const tab = packTabLabel(screen, pm.open);
   const back = backButtonState(screen, pm);
 
+  /**
+   * A tab: a shadcn Button in the style picked in T1 (there is no shadcn Tabs
+   * component installed), the active one in the primary variant and the others
+   * ghost with the muted text colour on the label (SPEC §2: muted-foreground on
+   * the bar is 5.95:1 light, 7.21:1 dark). `.nav-btn` keeps only the bar's own
+   * layout (padding, radius, icon and gap). `data-active` marks the active tab
+   * for the e2e harness (tests/e2e/harness ACTIVE_TAB); nothing styles it.
+   */
   function tabButton(item: (typeof TABS)[number]) {
     const isPackTab = item.id === "pack-manager";
+    const active = item.id === screen;
     return (
-      <button
-        key={item.id}
-        className={item.id === screen ? "nav-btn active" : "nav-btn"}
-        data-view={item.id}
-        title={isPackTab ? tab.tooltip || undefined : undefined}
-        onClick={() => {
-          const action = tabClickAction(item.id, screen, pm);
-          if (action === "list") showPackList();
-          else if (action === "show") show(item.id);
-        }}
-      >
-        <Icon name={item.icon} />
-        {item.label}
-        {isPackTab && tab.packTitle !== null ? (
-          <>
-            <span className="tab-sep" aria-hidden="true">›</span>
-            <span className="tab-pack">{tab.packTitle}</span>
-          </>
-        ) : null}
-      </button>
+      <Tip key={item.id} text={isPackTab ? (tab.tooltip ?? undefined) : undefined}>
+        <Button
+          variant={active ? "default" : "ghost"}
+          className={active ? "nav-btn" : "nav-btn text-muted-foreground"}
+          data-view={item.id}
+          data-active={active || undefined}
+          onClick={() => {
+            const action = tabClickAction(item.id, screen, pm);
+            if (action === "list") showPackList();
+            else if (action === "show") show(item.id);
+          }}
+        >
+          <Icon name={item.icon} />
+          {item.label}
+          {isPackTab && tab.packTitle !== null ? (
+            <>
+              <span className="tab-sep" aria-hidden="true">›</span>
+              <span className="tab-pack">{tab.packTitle}</span>
+            </>
+          ) : null}
+        </Button>
+      </Tip>
     );
   }
 
@@ -135,22 +148,24 @@ function Shell({
     <>
       <header className="topbar">
         <span className="tb-slot">
-          <button
-            className={back.visible ? "secondary tb-back" : "secondary tb-back tb-hidden"}
-            type="button"
-            title={BACK_TO_LIST_TITLE}
-            disabled={back.disabled}
-            onClick={showPackList}
-          >
-            ← Pack list
-          </button>
+          <Tip text={BACK_TO_LIST_TITLE}>
+            <Button
+              variant="outline"
+              className={back.visible ? "tb-back" : "tb-back tb-hidden"}
+              type="button"
+              disabled={back.disabled}
+              onClick={showPackList}
+            >
+              ← Pack list
+            </Button>
+          </Tip>
         </span>
         <nav className="nav">{TABS.filter((t) => t.id !== "settings").map(tabButton)}</nav>
         <span className="brand">Stickerpack Maker</span>
         {tabButton(TABS.find((t) => t.id === "settings")!)}
       </header>
       {state.libraryStatus === "invalid" ? (
-        <div className="banner" role="alert">
+        <div className="banner tone-danger tone-surface" role="alert">
           <strong>Library problem. </strong>
           {asSentence(state.libraryError || "The configured Library is not usable.")}
           {" Open Settings to re-point at an intact Library or create a fresh one."}

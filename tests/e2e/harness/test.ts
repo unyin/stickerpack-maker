@@ -3,22 +3,15 @@
 // name ("[#7]" refers to tests/e2e/CHECKLIST.md), and a final check that the
 // page raised no uncaught error.
 import { test } from "bun:test";
-import { closeApp, openApp, type App } from "./index";
+import { closeApp, openApp, type App, type Opts } from "./index";
 import { Ed } from "./editor";
-
-export interface Opts {
-  viewport?: { width: number; height: number };
-  /** Test body ran, errors are reported but not failed on (known-noisy page). */
-  allowPageErrors?: boolean;
-  timeout?: number;
-}
 
 /** Defines one e2e test: `name` should start with the checklist item number(s), e.g. "[#7] Esc cascade ...". */
 export function e2e(name: string, body: (e: Ed) => Promise<void>, o: Opts = {}): void {
   test(
     name,
     async () => {
-      const app: App = await openApp(o.viewport);
+      const app: App = await openApp(o);
       const e = new Ed(app);
       try {
         await body(e);
@@ -44,7 +37,7 @@ export function e2eKnownBug(name: string, bug: string, expected: RegExp, body: (
   test(
     `${name} [KNOWN BUG: ${bug}]`,
     async () => {
-      const app = await openApp(o.viewport);
+      const app = await openApp(o);
       const e = new Ed(app);
       try {
         let failure: unknown = null;

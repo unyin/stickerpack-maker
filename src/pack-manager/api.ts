@@ -2,7 +2,7 @@
 // (src-tauri/src/pack_commands.rs). Names and camelCase fields must stay in
 // sync with the Rust side (serde rename_all = "camelCase").
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { openNativePicker } from "../dialog-seam";
 
 export type PackStatus = "draft" | "live";
 export type StickerFormat = "png" | "webp";
@@ -165,12 +165,12 @@ export const STICKER_EXTENSIONS = ["png", "webp"];
 
 /** Native picker for sticker files. Returns [] when cancelled. */
 export async function pickStickerFiles(multiple: boolean, title: string): Promise<string[]> {
-  const selected = await open({
+  const selected = await openNativePicker({
     directory: false,
     multiple,
     title,
     filters: [{ name: "Stickers (PNG, WEBP)", extensions: STICKER_EXTENSIONS }],
   });
   if (selected === null) return [];
-  return Array.isArray(selected) ? selected : [selected];
+  return Array.isArray(selected) ? (selected as string[]) : [selected as string];
 }

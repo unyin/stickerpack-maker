@@ -1,5 +1,5 @@
-// Type-to-search for the app's comboboxes (src/combobox.ts): pure, so it is
-// testable without a webview.
+// Type-to-search for the app's pickers (src/components/picker.tsx): pure, so it
+// is testable without a webview.
 
 /** A search text as the matchers compare it: trimmed, lower-cased. */
 export function normaliseQuery(text: string): string {
