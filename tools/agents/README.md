@@ -16,6 +16,9 @@ Each script's header comment lists its arguments, its environment variables, its
 and the rules it encodes. Run a script without its arguments (or with a wrong one) to get
 that header as a usage message.
 
+`selftest.sh` checks the runners and the watchdog with stub executables: no model call, a
+minute or two. Run it on a new machine and after a change to any script here.
+
 ## Conventions
 
 - **One e2e run per worktree.** Runs share a dev-server pid file, so `e2e-worktree.sh`

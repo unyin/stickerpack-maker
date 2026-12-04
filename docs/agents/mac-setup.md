@@ -236,9 +236,15 @@ printf 'Reply with the single word READY and nothing else.\n\nDo not run any com
 
 ### The agent scripts
 
-- [ ] Read `tools/agents/README.md`. It lists the five scripts (the e2e runner, the Vibe
-      and OpenCode runners, the Vibe watchdog and the CI watcher), their arguments and the
-      rules they encode.
+- [ ] Read `tools/agents/README.md`. It lists the scripts (the e2e runner, the Vibe and
+      OpenCode runners, the Vibe watchdog, the CI watcher) and their rules.
+- [ ] The scripts work on this machine. The self-test takes a minute or two, calls no
+      model, and ends with `result: N ok, 0 failed`:
+      ```sh
+      tools/agents/selftest.sh
+      ```
+      It has only ever been written against the Linux behaviour of the commands it uses;
+      a failed line here is the first sign of a difference on macOS.
 - [ ] `tools/agents/pr-checks.sh <pr-number>` works from the checkout for a pull request
       that exists.
 
