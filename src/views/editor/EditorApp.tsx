@@ -16,6 +16,7 @@ import { useLayoutEffect, useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { dialogOpen } from "../../react/app-dialog";
 import { Tip } from "../../components/Tip";
+import { Button } from "../../components/ui/button";
 import { IMPORT_MAX_SIDE } from "../../editor/api";
 import { editorController as controller, type SavedLink } from "../../editor/app/editor-controller";
 import { dropPlan } from "../../editor/model/drop";
@@ -52,9 +53,17 @@ function SavedNoteLink({ link }: { link: SavedLink }) {
   const { text, label } = link.kind === "sticker" ? showStickerLink(link.sticker, link.packTitle) : showThumbnailLink(link.packTitle);
   return (
     <Tip text={label}>
-      <button type="button" className="editor-link" aria-label={label} onClick={() => void controller.followSavedLink(link)}>
+      <Button
+        type="button"
+        variant="link"
+        // A link inside running text: it takes the note's size and sits inline
+        // (`editor-link` stays as the hook the tests find it by).
+        className="editor-link inline h-auto p-0 text-[length:inherit] whitespace-normal"
+        aria-label={label}
+        onClick={() => void controller.followSavedLink(link)}
+      >
         {text}
-      </button>
+      </Button>
     </Tip>
   );
 }
@@ -242,13 +251,12 @@ export function EditorApp() {
         <p className="muted">
           {`JPG, JPEG, JFIF, PNG or WEBP. Images larger than ${IMPORT_MAX_SIDE}×${IMPORT_MAX_SIDE} can be scaled to fit.`}
         </p>
-        <button
-          className="primary"
+        <Button
           disabled={controller.busy}
           onClick={() => void controller.run(async () => { await controller.openImage(); })}
         >
           Open image
-        </button>
+        </Button>
       </div>
       <div className="editor-workspace" hidden={session === null}>
         <ToolsPanel effectControls={parts.effectControls} />

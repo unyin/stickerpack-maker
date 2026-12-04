@@ -58,7 +58,9 @@ test("the controls keep the section's order, names and tooltips, on shadcn compo
   expect(size).toContain('min="1" max="1000"');
   expect(cls(size)).toContain("editor-side-input");
   const colour = tagOf(html, 'aria-label="Text colour"');
-  expect(colour).toStartWith('<input class="editor-color-input"');
+  expect(colour).toStartWith("<input");
+  expect(colour).toContain('data-slot="input"');
+  expect(cls(colour)).toContain("editor-color-input");
   expect(colour).toContain('type="color"');
   expect(html).toContain('<span class="editor-cap">Text colour</span>');
   expect(html).toContain('<span class="editor-cap">Outline colour</span>');

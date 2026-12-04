@@ -470,7 +470,7 @@ async function tour(browser: Browser, theme: Theme): Promise<void> {
     // The import cap question, on the empty Editor.
     await e.answerDialog(FIX.huge);
     await guarded(page, "dialog-image-too-large", async () => {
-      await page.locator(".editor-empty:not([hidden]) button.primary").click();
+      await page.locator(".editor-empty:not([hidden]) button").click();
       await page.waitForSelector("[data-slot=dialog-content] h2:has-text('Image too large')");
       await shot(page, "dialog-image-too-large");
       await pm.clickDialog("Cancel");

@@ -218,7 +218,7 @@ export class Ed {
   // ---- sessions ----
   async openImage(path: string, opts: { dialogs?: boolean } = {}): Promise<void> {
     await this.answerDialog(path);
-    await this.page.locator(".editor-empty:not([hidden]) button.primary, .editor-toolbar button:has-text('Open image')").first().click();
+    await this.page.locator(".editor-empty:not([hidden]) button, .editor-toolbar button:has-text('Open image')").first().click();
     if (opts.dialogs) return;
     await this.page.waitForSelector(".editor-workspace:not([hidden]) .editor-layers-list li", { state: "attached" });
     await this.page.waitForSelector(".editor-workspace:not([hidden])");

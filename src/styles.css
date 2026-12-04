@@ -394,9 +394,8 @@ button:not([data-slot]):has(> .icon) {
 }
 
 /* A button that reads as a link, inside running text: the Pack Manager's
-   in-message links and the Editor's saved-note "Show in Pack Manager". */
-button.pm-link,
-button.editor-link {
+   in-message links. */
+button.pm-link {
   background: none;
   border: none;
   padding: 0;

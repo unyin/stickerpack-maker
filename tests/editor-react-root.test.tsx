@@ -102,7 +102,9 @@ test("visibility derives from session presence: a session hides the empty state 
 
 test("Open image disables while the controller is busy", () => {
   editorController.busy = true;
-  expect(renderToStaticMarkup(<EditorApp />)).toContain('<button class="primary" disabled="">Open image</button>');
+  const tag = /<button[^>]*>Open image<\/button>/.exec(renderToStaticMarkup(<EditorApp />))![0];
+  expect(tag).toContain('data-slot="button"');
+  expect(tag).toContain('disabled=""');
 });
 
 test("the message row renders the controller's text, tone and links (a SavedLink as the link button, strings as text)", () => {
@@ -113,7 +115,7 @@ test("the message row renders the controller's text, tone and links (a SavedLink
   const { text, label } = showStickerLink(sticker, "Cats");
   // The link is a Tip: its text rides data-tooltip (the styled tooltip), not a title.
   const button = new RegExp(
-    `<button type="button" class="editor-link" aria-label="${label}"[^>]*data-tooltip="${label}">${text}</button>`,
+    `<button type="button"[^>]*aria-label="${label}"[^>]*data-tooltip="${label}" class="editor-link">${text}</button>`,
   );
   expect(html).toMatch(new RegExp(`<p class="editor-message is-note" role="alert">Saved\. ${button.source} tail</p>`));
 });

@@ -9,6 +9,7 @@
 // bridge, as TextControls does.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button } from "../../components/ui/button";
+import { ColorSwatch } from "../../components/ui/color-swatch";
 import { Input } from "../../components/ui/input";
 import { Slider } from "../../components/ui/slider";
 import { editorController as controller } from "../../editor/app/editor-controller";
@@ -246,10 +247,9 @@ function ColorRow({
   return (
     <span className="editor-effect-color">
       <Tip text={`${label} — ${description}`}>
-        <input
+        <ColorSwatch
           ref={input}
           className="editor-color-input"
-          type="color"
           aria-label={label}
           value={value}
           disabled={disabled}

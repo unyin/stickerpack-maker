@@ -707,18 +707,9 @@
   min-width: 1ch;
 }
 
-/* The native colour swatch keeps the app's own shape across the 36px raise
-   (SPM-95): 36x32 with its 6px radius, as the owner's picked sheet rendered
-   it — SPEC §2's colour-swatch exception; only shadcn's own size variants
-   were scaled. */
-.editor-color-input {
-  width: 36px;
-  height: 32px;
-  padding: 2px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
+/* The colour swatch is the shadcn ColorSwatch (components/ui/color-swatch.tsx):
+   Nova's input frame around the OS picker. `editor-color-input` is only the
+   hook the tests and the layout rules find it by. */
 
 /* The effect tools' settings (SPM-8, mounted in the tools panel since
    SPM-15 D2): one block per tool, under Outline/Glow in Effects and Warp in
