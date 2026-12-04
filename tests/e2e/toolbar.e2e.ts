@@ -121,7 +121,7 @@ e2e("[#10] disabled controls' titles start with their own name; the fresh sessio
   await e.backend((b) => b.hold("editor_import_image"));
   await e.answerDialog(FIX.small);
   await e.page.locator("button.editor-cell-add").click();
-  await e.page.waitForFunction(() => (document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement)?.disabled);
+  await e.page.waitForFunction(() => { const b = document.querySelector('button[data-tooltip^="Save"]'); return !!b && ((b as HTMLButtonElement).disabled || b.getAttribute("aria-disabled") === "true"); });
   disabled = await e.disabledButtons();
   // Busy is not a reason of its own (SPEC §2): an otherwise idle control keeps its idle copy while it waits.
   expect(disabled.find((d) => d.text === "Save…")!.title).toBe("Save… (Ctrl+S) — Save the canvas as a sticker in a pack");
@@ -138,7 +138,7 @@ e2e("[#10] disabled controls' titles start with their own name; the fresh sessio
     expect(d.title.startsWith(d.text), `busy: "${d.text}" names itself first: "${d.title}"`).toBe(true);
   }
   await e.backend((b) => b.release("editor_import_image"));
-  await e.page.waitForFunction(() => !(document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement).disabled);
+  await e.page.waitForFunction(() => { const b = document.querySelector('button[data-tooltip^="Save"]')!; return !((b as HTMLButtonElement).disabled || b.getAttribute("aria-disabled") === "true"); });
   expect(await addCell.isEnabled(), "and ready again once the work is done").toBe(true);
 });
 
@@ -647,9 +647,9 @@ e2e("[#18] the zoom label follows wheel zoom and pan; Reset view fits again and 
   await e.backend((b) => b.hold("editor_import_image"));
   await e.answerDialog(FIX.small);
   await e.page.locator("button.editor-cell-add").click();
-  await e.page.waitForFunction(() => (document.querySelector('button[data-tooltip^="Reset view"]') as HTMLButtonElement).disabled);
+  await e.page.waitForFunction(() => document.querySelector('button[data-tooltip^="Reset view"]')?.getAttribute("aria-disabled") === "true");
   await e.backend((b) => b.release("editor_import_image"));
-  await e.page.waitForFunction(() => !(document.querySelector('button[data-tooltip^="Reset view"]') as HTMLButtonElement).disabled);
+  await e.page.waitForFunction(() => document.querySelector('button[data-tooltip^="Reset view"]')?.getAttribute("aria-disabled") !== "true");
 });
 
 e2e("[#10d] the Cut button lifts the drawn selection's pixels into a Cutout layer, leaves a hole in the source as one undo step, and then says why it cannot cut again", async (e) => {

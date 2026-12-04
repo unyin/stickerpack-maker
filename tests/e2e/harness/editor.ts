@@ -374,10 +374,10 @@ export class Ed {
   }
   /** The visible, disabled buttons of the Editor view with their titles. */
   async disabledButtons(): Promise<{ text: string; title: string }[]> {
-    return this.page.$$eval("section.editor button:disabled", (bs) =>
+    return this.page.$$eval("section.editor button:disabled, section.editor button[aria-disabled=true]", (bs) =>
       bs
         .filter((b) => (b as HTMLElement).offsetParent !== null)
-        .map((b) => ({ text: (b.textContent ?? "").trim(), title: b.getAttribute("title") ?? "" })),
+        .map((b) => ({ text: (b.textContent ?? "").trim(), title: b.getAttribute("title") ?? b.getAttribute("data-tooltip") ?? "" })),
     );
   }
   async pressKey(key: string): Promise<void> {
