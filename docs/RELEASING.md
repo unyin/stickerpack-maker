@@ -4,8 +4,8 @@ How a Stickerpack Maker release is built, tested and published. v1.1.0 was built
 owner's Windows machine (`bun install`, then `bun run tauri build`). The go-forward process below
 switches the next release to the **Windows installer** GitHub Actions workflow
 (`.github/workflows/windows-installer.yml`), whose output file is the one released. The owner
-made that switch conditional on a GitHub-built installer passing the owner's Windows check,
-which is still to come.
+made that switch conditional on a GitHub-built installer passing the owner's Windows check, which
+has since passed (SPM-83, CMT-745; ADR-0001's amendment records it).
 
 The process has two phases. **Phase 1** lasts until the owner moves to the Mac and drops Windows
 development: the owner still installs and tests the CI-built installer natively before release, so

@@ -22,12 +22,15 @@ dragged straight out of the app or from the explorer.
 - **Tauri**: Rust core (files, library, SQLite) + web-frontend canvas editor.
 - Background removal runs offline via ONNX with a one-time model download. ONNX runs in Rust
   (`ort`, ONNX Runtime linked statically) with the ISNet general-use model (ADR-0006).
-- **Image clipboard** in Rust on `arboard` (SPM-67): an RGBA image crosses the Tauri boundary
-  as raw bytes (ADR-0005); the write command puts it on the system clipboard as the registered
-  PNG format plus an alpha-carrying `CF_DIBV5`, which WebView2, Telegram Desktop, GIMP and
-  Office all read; the read command (`get_image`) reads a clipboard image back for the Paste
-  button. The webview's paste event stays for Ctrl+V, because it also takes image files copied
-  in Explorer.
+- **Image clipboard** in Rust on `arboard` (SPM-67): two commands, `clipboard_set_image` and
+  `clipboard_get_image`, are registered but no control calls them yet; SPM-68 wires them (§9 v2
+  plan). An RGBA image crosses the Tauri boundary as raw bytes (ADR-0005). The write command
+  puts it on the system clipboard as the registered PNG format plus an alpha-carrying
+  `CF_DIBV5`, the formats WebView2, Qt apps such as Telegram Desktop, GIMP and Office read
+  (cross-app alpha fidelity is an owner hand test before SPM-68 ships); the read command is
+  meant for the Paste button. Until then the Paste button reads through the webview's clipboard
+  API (§6), and the webview's paste event stays for Ctrl+V, because it also takes image files
+  copied in Explorer.
 - **View layer: React with shadcn/ui on Base UI** (ADR-0010; SPM-53; style owner-picked
   2026-12-01). The code sits in `src/components/ui` (shadcn CLI, `components.json`, style
   `base-nova`) with `cn()` in `src/lib/utils.ts` and the `@` alias for `src`.
