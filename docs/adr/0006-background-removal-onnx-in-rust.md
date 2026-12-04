@@ -74,7 +74,8 @@ runs in the webview.**
     config (not in the Library, which is portable and holds only packs).
   - The file is hashed again the first time it is loaded in each run of the app (an exact-size
     cached file; a missing or wrong-size one reads as uncached), so a damaged or replaced file
-    is deleted rather than run; the next Remove background click downloads it afresh.
+    is rejected and deleted (best effort) rather than run; the next Remove background click
+    offers the download again.
 - **Offline behaviour.** With the model cached, removal never touches the network.
   Without it and without a connection, the download fails with a plain message ("Could not reach the
   model download server (…). Check your internet connection and try again.") and nothing
@@ -84,7 +85,7 @@ runs in the webview.**
   layer's pixels from before its first background removal or Erase stroke. The layer keeps that
   source through removal, refine strokes and drawn-selection Delete (which establishes or keeps
   it) and through transforms; the pixel operations that replace the layer's image wholesale —
-  Warp, Cut, a Crop across it, merge, a raster effect (`setLayerImage`) — discard it. Restore
+  Warp, Cut, a Crop across it, merge, a raster effect — discard it. Restore
   cannot reach past such a step (owner decision
   2026-11-22): on a press it says so and to undo that step first.
 

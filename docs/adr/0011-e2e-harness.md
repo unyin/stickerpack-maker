@@ -2,8 +2,9 @@
 
 The Editor's owner Windows checklists for the React port (S08-S12) were consolidated into 43
 deduplicated items (34 full, 8 partial, 1 owner-only), collected from PRs #60-#62
-(tests/e2e/CHECKLIST.md). The unit suite then targeted DOM-free model code only (ADR-0010), so these
-view-layer checks were the owner's to click. On 2026-12-02 the owner asked to automate them, with
+(tests/e2e/CHECKLIST.md). The unit suite runs without a browser (model code, plus server-rendered
+React markup and style-token checks; ADR-0010's 2026-12-04 amendment), so these view-layer
+interaction checks were the owner's to click. On 2026-12-02 the owner asked to automate them, with
 the Rust side left to `cargo test` (SPM-89). SPM-89 built the harness (PR #63); its run found bugs
 that SPM-90..92 fixed (PR #64, merged 2026-12-02; CMT-810, CMT-812, CMT-824).
 
@@ -60,10 +61,9 @@ in-memory fake. It runs as `bun run e2e`, about 2-3 minutes (CMT-810).**
   with "known bug no longer reproduces" when the body succeeds. No tests currently use it; it
   remains available.
 - The harness stays useful for the shadcn pass (EPIC-5).
-- This extends, does not amend, ADR-0010's "tests are unaffected" consequence: the unit tests
-  targeted DOM-free model code at the time; the e2e harness adds a separate view-layer suite, and
-  the regular suite has since gained browser-free React-markup and style-token tests (see
-  ADR-0010's 2026-12-04 amendment). The
-  AGENTS.md review-before-manual-testing rule still governs owner passes — the recorded fix
-  workflow ran e2e before the owner's Windows pass (CMT-815) — but no standing e2e requirement is
-  recorded.
+- This extends, does not amend, ADR-0010's "tests are unaffected" consequence: the regular suite
+  stays browser-free (model code, plus server-rendered React markup since S08/S09 and style-token
+  tests since SPM-53, see ADR-0010's 2026-12-04 amendment); the e2e harness adds a separate
+  real-browser view-layer suite. The AGENTS.md review-before-manual-testing rule still governs
+  owner passes — the recorded fix workflow ran e2e before the owner's Windows pass (CMT-815) — but
+  no standing e2e requirement is recorded.

@@ -72,8 +72,9 @@ does not draw again.**
 Since SPM-18, the Decision's "same command, no second draw" holds for raster targets and for
 Glow (including Glow on text), but Outline on an editable text layer is a style change, not a
 raster bake: the preview and Apply both use the text-rendering path (`outlinedTextRender` →
-`editor_render_text`), and Apply commits the layer's outline style with the same render — one
-undo step, the text stays editable, nothing is baked into pixels. On the raster path, Apply
+`editor_render_text`). Apply renders the text again through that path, a second Rust draw from
+the same style that therefore matches the preview, and commits the layer's outline style with
+that render: one undo step, the text stays editable, nothing is baked into pixels. On the raster path, Apply
 reuses the finished render for the current request or the one being drawn, and starts a render
 when no matching one exists (`EffectPreview.result`), so Apply can still pay a draw the preview
 has not yet done.

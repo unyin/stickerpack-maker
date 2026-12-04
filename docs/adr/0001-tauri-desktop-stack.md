@@ -5,7 +5,7 @@ The owner is a non-programmer who prioritizes a good canvas editing experience b
 ## Consequences
 
 - Canvas editing lives in the webview (a JS canvas library); file, library, and SQLite operations live in Rust.
-- Background removal must run offline via ONNX — either in Rust (e.g. `ort`) or in the webview (onnxruntime-web) — not via a Python `rembg` dependency. Which side runs it is a follow-up decision. (Settled 2026-11-23: Rust, on `ort` — ADR-0006.)
+- Background removal must run offline via ONNX — either in Rust (e.g. `ort`) or in the webview (onnxruntime-web) — not via a Python `rembg` dependency. Which side runs it is a follow-up decision.
 - macOS/Linux support later is mostly re-packaging, but native webview differences must be tested, not assumed.
 
 ## Amendment (development moves to the Mac; Windows installers from CI, macOS ad-hoc signed, 2026-12-02)
@@ -19,3 +19,7 @@ This changes the opening above — "on Windows now and macOS (possibly Linux) la
 - macOS releases will be ad-hoc signed (Tauri's `bundle.macOS.signingIdentity` planned as `-`), with no paid Apple Developer Program — no Developer ID signing or notarization (owner, 2026-11-30; SPM-82, CMT-734). The README is to carry a run-at-your-own-risk note with the Gatekeeper steps; SPM-82 is still todo.
 - The app is built primarily for the owner; the public repo exists so others can fork it (owner, 2026-11-30; SPM-82). Release notes and the README must distinguish CI-built Windows installers from ones the owner has run.
 - The Consequences line above still holds for the port: native webview differences must be tested, not assumed. SPM-78..81 plan the WKWebView checks (Cmd shortcuts and Finder wording, macOS Upload-list drag, font fallback, scrollbars, form controls, focus rings, dialog behaviour, and a re-measurement of the 128 MiB custom-font guard). How the port tasks' one-off Windows parity checks reconcile with Phase 2's no-owner-release-test policy remains open (EPIC-11, SPM-77..83).
+
+## Amendment (background removal runs in Rust, 2026-12-04)
+
+The follow-up decision on where background removal runs was settled on 2026-11-23: in Rust, on `ort` (ADR-0006).
