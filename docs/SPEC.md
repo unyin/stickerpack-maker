@@ -428,12 +428,13 @@ or Settings, a long pack Title).
   validated drop-in or via Editor, §5 replacement rules below); **Send to pack…**; **Open in
   explorer** (folder opens with the file selected; the button ends with an "opens in another
   program" icon, as every Open in explorer button does); **Delete** (confirmation dialog
-  showing the preview and position (no Emoji String; owner 2026-12-04), then permanent; Delete key shortcut). No double-click behavior in
-  v1.
+  showing the preview and position (no Emoji String; owner 2026-12-04), then permanent;
+  Delete key shortcut). No double-click behavior in v1.
 
 ### Aggregate panel (multiple selection)
 - "N stickers selected" + combined file size. Exactly two actions: **Send to pack…** and
-  **Delete** (bulk confirmation showing the affected stickers). Per-sticker actions require
+  **Delete** (bulk confirmation showing the affected stickers' previews and positions, no
+  Emoji Strings; owner 2026-12-04). Per-sticker actions require
   single selection.
 
 ### Send to pack (single and bulk; the unified Duplicate/Move command)

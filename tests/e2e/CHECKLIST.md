@@ -25,7 +25,7 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 | `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
 | `S-NN` | The Sheet-reviewed items' measurable halves (WCAG contrast, bounds, columns, copy) | `sheet-review.e2e.ts` | `S-01`–`S-11` |
 | `O-NN` | The Owner-only items' automatable halves (the recorded commands' arguments, the app's wiring, the DOM state that follows) | `owner-only.e2e.ts` | `O-01`, `O-05`, `O-06`, `O-08`–`O-13`, `O-15`, `O-17` |
-| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts` + `tests/window-config.test.ts`, `pack-view.e2e.ts` | `SPM-93`, `SPM-94`, `SPM-98`, `SPM-102`, `SPM-103`, `SPM-108`, `SPM-112` |
+| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts` + `tests/window-config.test.ts`, `pack-view.e2e.ts`, `pack-list.e2e.ts`, `toolbar.e2e.ts` | `SPM-93`, `SPM-94`, `SPM-98`, `SPM-102`, `SPM-103`, `SPM-108`, `SPM-112` |
 
 The three buckets are: **Automated** (a running test asserts it), **Sheet-reviewed** (the screenshot
 sheet shows it and a running test measures its numbers), and **Owner-only on the real platform** (the
@@ -211,6 +211,7 @@ the Windows system menu.
 - [SPM-112] The picker's rows: Draft and Live badge text is centred in the pill, badges and right-aligned counts line up for both statuses.
 - [SPM-112] The Pack list's Draft and Live badge text is centred in its pill, both pills one width.
 - [SPM-112] A number field's unit (Tolerance %, Brush px) stays on the input's line.
+- [SPM-112] The Delete sticker and Delete N stickers confirmations show previews and positions, no Emoji String.
 - [SPM-102] The pack picker's rows are flush with the dropdown's sides (SPEC §2): row edges equal the list's inner edges, which equal the popup's inner frame; every row's computed border-radius is 0; the popup clips to its own rounded corners; the highlighted row carries exactly one inset bar, 3 px of the theme's accent ink on its left edge, and a row that is not highlighted carries none.
 - [SPM-102] The font picker (the same Picker) has the same flush, square rows.
 

@@ -276,7 +276,8 @@
   padding-left: 4px;
 }
 
-/* A number field with a unit after it (Tolerance %, Brush px): the unit stays on
+/* A number field with a unit after it (Tolerance %, Brush px, the text Size and
+   Outline fields): the unit stays on
    the field's line (SPM-112); the field gives up width before the unit wraps. */
 .editor-field-nowrap {
   flex-wrap: nowrap;

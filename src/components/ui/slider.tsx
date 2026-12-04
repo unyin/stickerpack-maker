@@ -19,10 +19,12 @@ function Slider({
     <SliderPrimitive.Root
       data-slot="slider"
       className={cn("group/slider relative flex h-5 min-w-0 touch-none items-center select-none data-disabled:opacity-50", className)}
-      thumbAlignment="edge"
       {...props}
     >
-      <SliderPrimitive.Control className="flex h-full w-full items-center">
+      {/* Centre alignment (Base UI's default) needs no measurement: "edge" kept the thumb and fill hidden
+          until it had measured the track, which never happened in a hidden tab panel. px-2 is half the
+          size-4 thumb, so the thumb stays inside the slider box at min and max; change them together. */}
+      <SliderPrimitive.Control className="flex h-full w-full items-center px-2">
         {/* The track on the panel is a resting control boundary: exempt from 3:1 (owner rule). */}
         <SliderPrimitive.Track
           data-slot="slider-track"

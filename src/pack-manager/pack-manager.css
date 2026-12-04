@@ -1014,11 +1014,6 @@ body.pm-row-dragging * {
   color: var(--muted);
 }
 
-.pm-emoji {
-  font-family: var(--font-emoji);
-  font-size: 16px;
-}
-
 /* The pack picker (Save and Send to pack): the app's Command picker
    (src/components/picker.tsx, PackPickerField) with New pack… beside it; each
    option shows Title, Short Name, count and badge. */

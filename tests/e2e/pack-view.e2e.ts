@@ -653,6 +653,9 @@ e2e("[PV-13] deleting one sticker and several: the confirmation, its safe defaul
   expect(await pm.dialogTitle()).toBe("Delete sticker #2?");
   expect(await pm.dialogBody()).toContain("The sticker and its file are deleted permanently; the stickers after it move up.");
   expect(await pm.dialogButtons()).toEqual(["Delete sticker", "Cancel"]);
+  // SPM-112 (owner 2026-12-04): the confirmation shows preview and position only, no Emoji String
+  expect(await pm.page.locator("[data-slot=dialog-content] .pm-emoji").count()).toBe(0);
+  expect(await pm.dialogBody()).not.toContain("no emoji");
   expect(await pm.focusedLabel()).toBe("Cancel");
   // Esc is the safe way out: nothing is deleted.
   await pm.esc();
@@ -682,6 +685,9 @@ e2e("[PV-13] deleting one sticker and several: the confirmation, its safe defaul
   expect(await pm.dialogTitle()).toBe("Delete 2 stickers?");
   expect(await pm.dialogBody()).toContain("the pack is renumbered to fill the gaps");
   expect(await pm.dialogButtons()).toEqual(["Delete 2 stickers", "Cancel"]);
+  // SPM-112 (owner 2026-12-04): the confirmation shows preview and position only, no Emoji String
+  expect(await pm.page.locator("[data-slot=dialog-content] .pm-emoji").count()).toBe(0);
+  expect(await pm.dialogBody()).not.toContain("no emoji");
   expect(await pm.focusedLabel()).toBe("Cancel");
   await pm.clickDialog("Delete 2 stickers");
   await pm.settle(400);
