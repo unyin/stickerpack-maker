@@ -1,5 +1,8 @@
 ## Agent skills
 
+### Dev setup and agent tooling
+The guide for setting up dev on a new machine (the Mac) is `docs/agents/mac-setup.md`; the agent scripts (e2e in a worktree, headless Vibe and OpenCode runs, the Vibe watchdog, the CI watcher) are in `tools/agents/` (see `tools/agents/README.md`).
+
 ### Issue tracker
 
 Issues are tracked with Trekker (`.trekker/trekker.db`), managed via the `trekker` CLI. See `docs/agents/issue-tracker.md`.
@@ -18,7 +21,7 @@ Land every PR into `main` with a regular merge commit (`gh pr merge <N> --merge`
 
 ### Review before manual testing
 
-Always run the `review-cycle` skill on a change, until both axes converge, before asking the owner to test it by hand (a Windows check or re-test). A delta review of the changes since the last state the owner tested is enough. The owner's test time is the expensive step, so review catches what it can first.
+Always run the `review-cycle` skill on a change, until both axes converge, before asking the owner to test it by hand (the owner's check on the Mac, or a re-test). A delta review of the changes since the last state the owner tested is enough. The owner's test time is the expensive step, so review catches what it can first.
 
 ### Review-cycle sub-agent models (OpenCode harness)
 
@@ -26,7 +29,7 @@ Pin model AND effort variant explicitly on every `review-cycle` spawn — a bare
 
 ### E2E findings are fixed and reviewed on Claude
 
-When an automated e2e run (`bun run e2e`) finds problems, the fixes and their review-cycle rounds run on Claude models, whichever models built or reviewed the original task. This overrides the OpenCode pins above and any Vibe pins. Reviewers (both axes, every round) run on Claude Opus at medium effort, the fixer on Claude Sonnet at medium effort. (Owner, 2026-12-02.)
+When an automated e2e run (`tools/agents/e2e-worktree.sh`) finds problems, the fixes and their review-cycle rounds run on Claude models, whichever models built or reviewed the original task. This overrides the OpenCode pins above and any Vibe pins. Reviewers (both axes, every round) run on Claude Opus at medium effort, the fixer on Claude Sonnet at medium effort. (Owner, 2026-12-02.)
 
 ### Hand over at 30% context left
 
