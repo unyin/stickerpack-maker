@@ -98,7 +98,7 @@ e2e("[#20] layer actions Add / Delete / Move up / Move down / Merge enable and d
   await t("editor-cell-down").click();
   expect((await e.layers()).map((l) => l.id)).toEqual(order);
   // two selected: Merge enables, hint empties of the merge reason
-  await e.page.locator(".editor-layers-list li").nth(1).click({ modifiers: ["Control"] });
+  await e.page.locator(".editor-layers-list li").nth(1).click({ modifiers: ["ControlOrMeta"] });
   expect((await e.layers()).filter((l) => l.selected).length).toBe(2);
   expect((await st("editor-cell-merge")).off).toBe(false);
   expect((await st("editor-cell-up")).title).toBe("Move up — Select one layer to move it");
@@ -107,7 +107,7 @@ e2e("[#20] layer actions Add / Delete / Move up / Move down / Merge enable and d
   expect((await e.actions()).at(-1)).toMatch(/Merge/);
   // all layers selected: Delete keeps one layer
   await e.page.locator(".editor-layers-list li").first().click();
-  await e.page.locator(".editor-layers-list li").nth(1).click({ modifiers: ["Control"] });
+  await e.page.locator(".editor-layers-list li").nth(1).click({ modifiers: ["ControlOrMeta"] });
   expect((await st("editor-cell-delete")).off).toBe(true);
   expect((await st("editor-cell-delete")).title).toMatch(/^Delete \(Delete key\) — .+/);
   // one selected: Delete removes it
@@ -222,7 +222,7 @@ e2e("[#23] Emoji box: Enter commits and hands focus back, Shift+Enter adds a lin
   await e.page.keyboard.press("Delete"); // deletes a character of the box, not the selected layer
   const afterDelete = await box.inputValue();
   expect(afterDelete.length).toBeLessThan("😀😎\n🎉rwvo".length);
-  await e.page.keyboard.press("Control+z"); // the box's own undo, not the document's
+  await e.page.keyboard.press("ControlOrMeta+z"); // the box's own undo, not the document's
   await e.settle(150);
   expect(await box.inputValue(), "Ctrl+Z changed the box's own text").not.toBe(afterDelete);
   expect(await e.layers(), "layer list untouched (the base layer still there and selected)").toEqual(layersBefore);

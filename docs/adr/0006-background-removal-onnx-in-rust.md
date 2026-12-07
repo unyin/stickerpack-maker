@@ -24,7 +24,9 @@ runs in the webview.**
 
 - **Runtime placement: Rust, `ort` 2.0 (ONNX Runtime 1.31).**
   - The webview sends the layer's RGBA bytes over binary IPC (as every pixel command does,
-    ADR-0005) and gets the same layer back with its new alpha. One round trip per click.
+    ADR-0005) and gets the same layer back with its new alpha. One RGBA round trip per
+    inference, in addition to the cache-status request that precedes it (and the consented
+    download on first use).
   - ONNX Runtime uses every CPU core natively. In the webview, onnxruntime-web runs WASM
     (single-threaded unless the page is cross-origin isolated, which Tauri does not set up by
     default) or WebGPU (not yet available in every WebView2/WebKitGTK build), so the same model
@@ -36,7 +38,8 @@ runs in the webview.**
   Runtime for the target and links it into the executable (on Linux a `libonnxruntime.a`, on
   Windows an `onnxruntime.lib`): no `onnxruntime.dll` to ship, find or version-match. The cost
   is a bigger executable (roughly 15–25 MB more, to be measured on the Windows build) and a
-  build-time download from pyke's CDN (cached in the user's cache folder after the first build).
+  build-time download from pyke's CDN (its extracted binaries cached in the user's cache folder
+  after the first build).
   `ort` is pinned to an exact release candidate (`=2.0.0-rc.15`) because 2.0 is not final.
 - **Model** (owner decision, 2026-11-23: the single model; the anime model offered on
   2026-11-22 was dropped after the owner's Windows test judged it unusable).
@@ -69,17 +72,21 @@ runs in the webview.**
   - Cache: `<app data>/models/isnet-general-use.onnx` (on Windows
     `%APPDATA%\com.stickerpackmaker.desktop\models\`). It is machine-local, like the
     config (not in the Library, which is portable and holds only packs).
-  - The file is hashed again the first time it is loaded in each run of the app, so a
-    damaged or replaced file is deleted and downloaded afresh rather than run.
+  - The file is hashed again the first time it is loaded in each run of the app (an exact-size
+    cached file; a missing or wrong-size one reads as uncached), so a damaged or replaced file
+    is rejected and deleted (best effort) rather than run; the next Remove background click
+    offers the download again.
 - **Offline behaviour.** With the model cached, removal never touches the network.
   Without it and without a connection, the download fails with a plain message ("Could not reach the
   model download server (…). Check your internet connection and try again.") and nothing
   else changes; the next click tries again.
 - **The refine brush stays in the webview** (ADR-0005): Erase and Restore paint alpha into the
   layer while the stroke happens; a finished stroke is one undo step. Restore paints back the
-  layer's pixels from before its first background removal or Erase stroke, which the layer
-  keeps with it until a pixel operation that changes its pixel grid (cut, Crop across it,
-  merge, an effect) replaces it. Restore cannot reach past such a step (owner decision
+  layer's pixels from before its first background removal or Erase stroke. The layer keeps that
+  source through removal, refine strokes and drawn-selection Delete (which establishes or keeps
+  it) and through transforms; the pixel operations that replace the layer's image wholesale —
+  Warp, Cut, a Crop across it, merge, a raster effect — discard it. Restore
+  cannot reach past such a step (owner decision
   2026-11-22): on a press it says so and to undo that step first.
 
 ## Model comparison (2026-11-22, rembg's release assets)
@@ -152,7 +159,8 @@ source and the "download host is a third party" consequence above.
 - **Licence notice:** hosting the ISNet weights ourselves is redistribution under Apache-2.0,
   which asks for a copy of the licence and the credit for DIS (ISNet) to go with them. The
   owner's decision (2026-11-26): the credit lives in the app's Settings, Credits, beside ONNX
-  Runtime's (MIT), naming and linking each licence. Open: Credits does not include the licence
+  Runtime's (MIT), naming each licence and displaying the upstream project URLs as plain text. Open:
+  Credits does not include the licence
   texts, and neither the app nor the `models` release ships them yet.
 - **SPM-29 note (2026-11-26):** closes the app half of the "Open" point above. The app now ships
   `THIRD-PARTY-NOTICES.txt` next to the exe (Settings, Credits, "Open licence texts"),

@@ -38,7 +38,9 @@ does not draw again.**
   | 2000 (release) | 80 ms | 89 ms | 127 ms | 141 ms |
   | 2000 (`tauri dev`) | 276 ms | 341 ms | 347 ms | 445 ms |
 
-  Plus the IPC transfer of the layer and the result (up to ~16 MB each way at the import cap).
+  Plus the IPC transfer of the layer and the result (the input up to ~16 MB at the import
+  cap; the result can be larger, because the effect grows the layer by its reach on every
+  side — a 50 px outline on a 2000×2000 layer returns 2100×2100, about 17.6 MB of pixels).
   Sticker-sized layers update well within a frame budget; a 2000 px layer updates a few times a
   second, which the latest-wins scheduling keeps responsive. `tauri dev` builds `imageproc` and
   `image` optimised (`[profile.dev.package.*]`), which made the dev build ~4× faster.
@@ -64,3 +66,15 @@ does not draw again.**
   of the same reach costs a kernel per pixel and has an infinite tail the layer would clip.
 - Effect parameter ranges are UI choices kept in src/editor/model/effects.ts; Rust only refuses
   invalid values and results larger than `MAX_LAYER_SIDE`.
+
+## Amendment (2026-12-04): Outline on editable text, and when Apply draws
+
+Since SPM-18, the Decision's "same command, no second draw" holds for raster targets and for
+Glow (including Glow on text), but Outline on an editable text layer is a style change, not a
+raster bake: the preview and Apply both use the text-rendering path (`outlinedTextRender` →
+`editor_render_text`). Apply renders the text again through that path, a second Rust draw from
+the same style that therefore matches the preview, and commits the layer's outline style with
+that render: one undo step, the text stays editable, nothing is baked into pixels. On the raster
+path, Apply reuses the finished render for the current request or the one being drawn, and
+starts a render when no matching one exists (`EffectPreview.result`), so Apply can still pay a
+draw the preview has not yet done.

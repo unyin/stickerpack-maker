@@ -211,7 +211,7 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
   // Two stickers: the bulk confirmation.
   await g("dialog-delete-stickers", async () => {
     await pm.tile(ids[0]).click();
-    await pm.tile(ids[1]).click({ modifiers: ["Control"] });
+    await pm.tile(ids[1]).click({ modifiers: ["ControlOrMeta"] });
     await pm.settle(200);
     await pm.panelButton("Delete").click();
     await pm.page.waitForSelector("[data-slot=dialog-content]");

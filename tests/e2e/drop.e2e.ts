@@ -48,7 +48,7 @@ e2e("[#8b] a file dragged onto an open session outlines the canvas and asks what
 
 e2e("[#8c] a drop is refused while a dialog is open: no outline, no open, no second dialog", async (e) => {
   await e.openImage(FIX.photo);
-  await e.page.keyboard.press("Control+s");
+  await e.page.keyboard.press("ControlOrMeta+s");
   await e.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Save sticker')");
   const before = await importCalls(e);
   await drag(e, "enter");

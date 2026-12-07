@@ -9,7 +9,7 @@ A Library's database schema grows with the app: migration 0001 (SPM-1) created o
 **Opening a Library brings its database up to the current schema first** (owner decision 2026-11-21).
 
 - `library::open` validates the Library as before (the folder, `library.db`, and the bootstrap schema with `schema_kind`), then applies every embedded migration the database lacks, in order, in **one transaction**. A failure rolls the whole upgrade back and the open fails with the migration's error; the database is left as it was.
-- `db::is_current` checks first (`MAX(schema_migrations.version)` against the number of embedded migrations), so a database that is already current is never written to. Versions are only ever inserted by the migration runner, in order, so a database has no gaps.
+- `db::is_current` checks first (`MAX(schema_migrations.version)` against the number of embedded migrations), so opening a database that is already current (or newer) runs no migration — the connection itself is opened read-write, and Library commands write through it as usual. Versions are only ever inserted by the migration runner, in order, so a database has no gaps.
 - **Migrations are forward-only and additive.** A shipped migration is never edited; schema changes come as new numbered migrations. A database from a *newer* build (more migrations than this build knows) is left alone.
 - Unchanged by this decision: re-pointing still expects an intact Library with its database (SPEC §3), and rebuilding a database from loose image files stays out of scope (SPEC §8).
 

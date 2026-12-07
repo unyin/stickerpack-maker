@@ -342,7 +342,7 @@ e2e("[PV-08] selection: click, Ctrl+click, Shift+click and Esc pick the panel", 
   expect(await pm.panelButton("Edit").isVisible()).toBe(true);
 
   // Ctrl+click adds one: the aggregate panel, with just Send and Delete.
-  await pm.tile(ids[1]).click({ modifiers: ["Control"] });
+  await pm.tile(ids[1]).click({ modifiers: ["ControlOrMeta"] });
   await pm.settle(150);
   expect((await pm.tiles()).filter((t) => t.selected)).toHaveLength(2);
   expect(await pm.panel()).toContain("2 stickers selected");
@@ -418,7 +418,7 @@ e2e("[PV-10] Send to pack… copies to another pack: picker and gate; fake contr
   // Two stickers, picked last-first: the copies still follow the source pack's order.
   await pm.tile(ids[2]).click();
   await pm.settle(150);
-  await pm.tile(ids[0]).click({ modifiers: ["Control"] });
+  await pm.tile(ids[0]).click({ modifiers: ["ControlOrMeta"] });
   await pm.settle(200);
   await pm.panelButton("Send to pack…").click();
   await pm.page.waitForSelector("[data-slot=dialog-content]");
@@ -528,8 +528,8 @@ e2e("[PV-12] Send to pack… that cannot copy reports every failed file in the c
     b.copyFailures.set("C:\\Library\\colors\\003.png", "The process cannot access the file because it is being used by another process. (os error 32)");
   }, null);
   await pm.tile(ids[0]).click();
-  await pm.tile(ids[1]).click({ modifiers: ["Control"] });
-  await pm.tile(ids[2]).click({ modifiers: ["Control"] });
+  await pm.tile(ids[1]).click({ modifiers: ["ControlOrMeta"] });
+  await pm.tile(ids[2]).click({ modifiers: ["ControlOrMeta"] });
   await pm.settle(200);
   await sendToDogs(pm);
   // The failure stays in the dialog, with one line per failed file (SendFailure).
@@ -677,7 +677,7 @@ e2e("[PV-13] deleting one sticker and several: the confirmation, its safe defaul
 
   // Two stickers (red and yellow): the bulk confirmation counts them, the Delete key opens it, Cancel is the default.
   await pm.tile(ids[0]).click();
-  await pm.tile(ids[3]).click({ modifiers: ["Control"] });
+  await pm.tile(ids[3]).click({ modifiers: ["ControlOrMeta"] });
   await pm.settle(150);
   await pm.page.keyboard.press("Delete");
   await pm.page.waitForSelector("[data-slot=dialog-content]");

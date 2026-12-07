@@ -112,13 +112,13 @@ e2e("[#37j] the pack picker narrows by Title or Short Name, says No pack matches
   await field.click();
   await e.packItems.first().waitFor();
   expect(await e.packTitles(), "every pack, alphabetical by Title").toEqual(["Bobcats", "Catalogue", "Cats", "Harbour Lights"]);
-  await e.page.keyboard.press("Control+a");
+  await e.page.keyboard.press("ControlOrMeta+a");
   await e.page.keyboard.type("cat");
   expect(await e.until(() => e.packTitles(), (t) => t.join() === "Catalogue,Cats,Bobcats"), "Titles starting with the text first, then Titles containing it").toEqual(["Catalogue", "Cats", "Bobcats"]);
-  await e.page.keyboard.press("Control+a");
+  await e.page.keyboard.press("ControlOrMeta+a");
   await e.page.keyboard.type("dock");
   expect(await e.until(() => e.packTitles(), (t) => t.join() === "Harbour Lights"), "a Short Name narrows it too, where the Title never matches").toEqual(["Harbour Lights"]);
-  await e.page.keyboard.press("Control+a");
+  await e.page.keyboard.press("ControlOrMeta+a");
   await e.page.keyboard.type("zzz");
   await e.until(() => noMatch(e).count(), (n) => n > 0);
   expect(await e.packItems.count(), "no row survives a query nothing matches").toBe(0);
@@ -130,7 +130,7 @@ e2e("[#37j] the pack picker narrows by Title or Short Name, says No pack matches
   expect(afterEsc.value, "Esc puts the chosen pack back").toBe("Cats");
   // leaving the field does the same
   await field.click();
-  await e.page.keyboard.press("Control+a");
+  await e.page.keyboard.press("ControlOrMeta+a");
   await e.page.keyboard.type("dock");
   expect(await e.until(() => e.packTitles(), (t) => t.join() === "Harbour Lights"), "the query was live again").toEqual(["Harbour Lights"]);
   await e.saveDialog.locator("h2").click(); // a blur, not a pick
