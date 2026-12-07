@@ -58,6 +58,21 @@ With `S02_RECORD` unset (the normal run) the two PNGs are read and compared; rec
 them instead and skips the comparison. Commit the re-recorded PNGs together with the change that
 made them necessary.
 
+### Platform differences
+
+**Shortcuts and modifier clicks use `ControlOrMeta`, never a bare `"Control"`.** On macOS Ctrl+click is
+a right-click, and Ctrl+A / Ctrl+Z are not select-all / undo in fields.
+
+**Some panel layouts depend on text metrics.** `system-ui` is San Francisco on the Mac and a
+fallback font on Linux, so a panel's content height differs by platform. At the 600px floor the left
+tools body is 332px tall. Select's content is 363px on Linux (Paste hangs past the body's bottom)
+but 344px on macOS Chromium: the body is in scroll mode there too, with only a 12px scroll, and
+Paste (bottom 522) is fully visible above the body's visible bottom (524) without scrolling. Text
+(329px on macOS) then has no scroll range. The tests that need a clipped Paste or a body that can
+scroll back up (#44, #27c) therefore use `LEFT_TOOLS_CLIP_HEIGHT` (`harness/editor.ts`): 580 on
+macOS, below the real minHeight, where the body is 312px (Select scrolls 32px, Text 17px).
+Chromium's metrics do not prove the Tauri WKWebView's.
+
 ## Machine setup (Linux/WSL without root)
 
 1. `playwright-core` is a devDependency (Apache-2.0, build/test tooling only, never shipped, so it

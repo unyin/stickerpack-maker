@@ -4,7 +4,7 @@
 // the popup that must clear the panel is the Text tab's own (SPM-107).
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
-import { FIX, type Ed } from "./harness/editor";
+import { FIX, LEFT_TOOLS_CLIP_HEIGHT, type Ed } from "./harness/editor";
 
 const overlay = (e: Ed) => e.page.locator("textarea.editor-text-edit");
 const overlayOpen = async (e: Ed) => (await overlay(e).count()) === 1;
@@ -87,7 +87,7 @@ e2e("[#29] the Size and Outline width fields commit on Enter or leaving the fiel
     };
     const start = await read();
     await field.click();
-    await e.page.keyboard.press("Control+a");
+    await e.page.keyboard.press("ControlOrMeta+a");
     await e.page.keyboard.type("1");
     await e.page.keyboard.type("2");
     expect(await read(), `${label}: nothing committed while typing`).toBe(start);
@@ -96,7 +96,7 @@ e2e("[#29] the Size and Outline width fields commit on Enter or leaving the fiel
     expect(await field.inputValue()).toBe("12");
     // leaving the field commits too
     await field.click();
-    await e.page.keyboard.press("Control+a");
+    await e.page.keyboard.press("ControlOrMeta+a");
     await e.page.keyboard.type("17");
     expect(await read()).toBe(12);
     await e.page.locator(".editor-tool-section:not([hidden]) .editor-tool-section-title").click();
@@ -104,7 +104,7 @@ e2e("[#29] the Size and Outline width fields commit on Enter or leaving the fiel
     expect(await read(), `${label}: leaving commits`).toBe(17);
     // invalid is refused with its reason and the value stays
     await field.click();
-    await e.page.keyboard.press("Control+a");
+    await e.page.keyboard.press("ControlOrMeta+a");
     await e.page.keyboard.type(key === "fontSize" ? "5000" : "500");
     await field.press("Enter");
     expect(await read()).toBe(17);
@@ -659,8 +659,9 @@ const popupReach = (e: Ed): Promise<{ width: number; right: number; bodyRight: n
 
 // Owner rule 2026-12-02 (SPEC §6 Layout, SPM-95): a shrunken window may not clip a panel's contents. The font
 // list is a 300px popup that deliberately overlays the canvas past the 192px panel (long font names readable),
-// and the left panel's body turns into a scroll container at the floor (#44). The popup's containing block lies
-// outside that body (Picker's font root is unpositioned), so the scroller cannot cut it (SPM-107/G14).
+// and the left panel's body turns into a scroll container once it spills (at the 1100x600 floor on both platforms;
+// #44, #27c run at 580 on macOS only to get a clipped Paste and a Text scroll range). The popup's containing block
+// lies outside that body (Picker's font root is unpositioned), so the scroller cannot cut it (SPM-107/G14).
 e2e(
   "[#27b] the Text tab at the 1100x600 window floor: the open font list is drawn whole — it ends inside the window, every part of it is hit, and its last option takes the click",
   async (e) => {
@@ -690,7 +691,7 @@ e2e(
 );
 
 e2e(
-  "[#27c] the Text tab at the 1100x600 window floor: a wheel on the panel body closes the open font list, which cannot follow its field as the body scrolls",
+  "[#27c] the Text tab at a height where the Text body has room to scroll (the 1100x600 floor on Linux, 1100x580 on macOS): a wheel on the panel body closes the open font list, which cannot follow its field as the body scrolls",
   async (e) => {
     await e.openImage(FIX.photo);
     await e.toolTab("Text");
@@ -712,7 +713,7 @@ e2e(
     expect(await e.until(() => list.isHidden(), (h) => h), "the open list closed with the scroll").toBe(true);
     expect(await e.fontPicker.options.count(), "no option is left on screen").toBe(0);
   },
-  { viewport: { width: 1100, height: 600 } },
+  { viewport: { width: 1100, height: LEFT_TOOLS_CLIP_HEIGHT } },
 );
 
 // The other side of #27c: only a scroll that moves the field closes the list. Wheeling inside the list scrolls the

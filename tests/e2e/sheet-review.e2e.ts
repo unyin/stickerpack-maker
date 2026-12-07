@@ -699,7 +699,7 @@ e2e(
           await at("messy");
           const ids = await messyIds();
           await pm.tile(ids[0]).click();
-          await pm.tile(ids[1]).click({ modifiers: ["Control"] });
+          await pm.tile(ids[1]).click({ modifiers: ["ControlOrMeta"] });
           await pm.settle(200);
           await pm.panelButton("Delete").click();
           await wait("Delete 2 stickers?");

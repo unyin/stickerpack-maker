@@ -199,9 +199,9 @@ e2e("[#1] every tool gesture is usable and undoable: Move, Rectangle, Lasso, Wan
   // The lasso replaced the rectangle, so its undo step is the earlier rectangle itself, not an empty selection.
   expect((await trail()).slice(-3), "both draws are steps of the one Select row").toEqual(["Select", "+ rectangle region", "+ lasso region"]);
   const documentRows = (await trail()).slice(0, -3);
-  await e.page.keyboard.press("Control+z");
+  await e.page.keyboard.press("ControlOrMeta+z");
   expect(await selection(e), "Ctrl+Z steps the selection back to the earlier rectangle before Esc can clear it").toEqual(rect);
-  await e.page.keyboard.press("Control+y");
+  await e.page.keyboard.press("ControlOrMeta+y");
   expect(await selection(e), "Ctrl+Y brings the drawn lasso back, point for point").toEqual(lasso);
   await e.page.keyboard.press("Escape");
   expect(await selection(e), "Esc clears the selection").toBeNull();
@@ -244,11 +244,11 @@ e2e("[#1] every tool gesture is usable and undoable: Move, Rectangle, Lasso, Wan
   const withSubtract = await trail();
   expect(withSubtract.some((r) => r === "− wand region"), "the subtract is its own step").toBe(true);
   // The selection's own trail steps back WITHOUT Esc dropping it first: each click is one step.
-  await e.page.keyboard.press("Control+z");
+  await e.page.keyboard.press("ControlOrMeta+z");
   const restored = composed(await selection(e), "Ctrl+Z restores the two-quadrant selection");
   expect(restored.contributions.map((c) => c.op), "the subtract is gone").toEqual(["add", "add"]);
   expect(restored.outlines).toBe(2);
-  await e.page.keyboard.press("Control+z");
+  await e.page.keyboard.press("ControlOrMeta+z");
   const firstClick = composed(await selection(e), "the second undo lost the selection");
   expect(firstClick.contributions, "the second undo leaves the first click's quadrant alone").toHaveLength(1);
   expect(firstClick.outlines).toBe(1);
@@ -279,9 +279,9 @@ e2e("[#1] every tool gesture is usable and undoable: Move, Rectangle, Lasso, Wan
   expect((await trail()).at(-1)).toBe("Warp");
   const warped = await areaAround(e, 256, 256, 60);
   expect(differing(preWarp, warped), "Warp changed the raster around its centre").toBeGreaterThan(0);
-  await e.page.keyboard.press("Control+z");
+  await e.page.keyboard.press("ControlOrMeta+z");
   expect(differing(preWarp, await areaAround(e, 256, 256, 60)), "Ctrl+Z restores the pre-Warp pixels exactly").toBe(0);
-  await e.page.keyboard.press("Control+y");
+  await e.page.keyboard.press("ControlOrMeta+y");
   expect(differing(warped, await areaAround(e, 256, 256, 60)), "Ctrl+Y brings the warped pixels back").toBe(0);
 
   // Every one undoable: undo until the first step.
@@ -351,11 +351,11 @@ e2e("[#1b] lasso close modifiers: Shift+Enter adds the loop to the selection, Al
   ]);
 
   // Each close is one step of the selection's own trail; Esc only comes after they are stepped back.
-  await e.page.keyboard.press("Control+z");
+  await e.page.keyboard.press("ControlOrMeta+z");
   const back = composed(await selection(e), "Ctrl+Z restores the added selection");
   expect(back.contributions.map((c) => c.op)).toEqual(["add", "add"]);
   expect(back.outlines).toBe(2);
-  await e.page.keyboard.press("Control+z");
+  await e.page.keyboard.press("ControlOrMeta+z");
   expect((await selection(e))?.kind, "the second Ctrl+Z is back at the plain rectangle").toBe("rect");
   await e.page.keyboard.press("Escape");
   expect(await selection(e), "Esc clears what is left").toBeNull();
@@ -388,7 +388,7 @@ e2e("[#1c] a wand tolerance drag is ONE selection step: its refills amend it, so
   const draggedFill = dragged.contributions[0] as WandFill;
   expect(draggedFill.covered, "the 70% mask is wider than the red quadrant's").toBeGreaterThan(14500);
   // One step back: the selection that was there before the press, not an intermediate tolerance.
-  await e.page.keyboard.press("Control+z");
+  await e.page.keyboard.press("ControlOrMeta+z");
   await e.settle(150);
   expect(await selection(e), "one Ctrl+Z undoes the whole drag, not one refill").toBeNull();
   const tolerance = e.field("Tolerance");
@@ -573,9 +573,9 @@ e2e("[#4] mid-drag Erase / Warp / Wand across an app-tab round trip: session, un
   expect(wandRegion.contributions[0]).toMatchObject({ kind: "wand", op: "add", box: { x: 0, y: 0, width: 150, height: 100 } });
   expect((wandRegion.contributions[0] as WandFill).samples, "5 px inside the mask's top-left is covered, 5 px inside its bottom-right is not").toEqual([255, 0]);
   // The remounted selection is a real step: Ctrl+Z (before any Esc) removes exactly it, Ctrl+Y brings the same mask back.
-  await e.page.keyboard.press("Control+z");
+  await e.page.keyboard.press("ControlOrMeta+z");
   expect(await selection(e), "Ctrl+Z undoes the selection the remounted press made").toBeNull();
-  await e.page.keyboard.press("Control+y");
+  await e.page.keyboard.press("ControlOrMeta+y");
   expect(await selection(e), "Ctrl+Y brings the same mask back").toEqual(wandRegion);
   await e.page.keyboard.press("Escape");
   expect(await selection(e), "Esc then clears it").toBeNull();
@@ -592,7 +592,7 @@ e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S other
   await e.page.mouse.move(a.x, a.y);
   await e.page.mouse.down();
   await e.page.mouse.move(b.x, b.y, { steps: 5 });
-  await e.page.keyboard.press("Control+s");
+  await e.page.keyboard.press("ControlOrMeta+s");
   await e.settle(200);
   expect(await e.say()).toBe(MID_STROKE);
   expect(await e.page.locator("[data-slot=dialog-content]").count()).toBe(0);
@@ -600,7 +600,7 @@ e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S other
   await e.settle(200);
 
   // The Save... button refuses the same way mid-stroke? (covered by saveRefusal); here Ctrl+S now opens the dialog.
-  await e.page.keyboard.press("Control+s");
+  await e.page.keyboard.press("ControlOrMeta+s");
   await e.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Save sticker')");
   await e.page.locator("[data-slot=dialog-content] button:has-text('Cancel')").click();
   await e.page.waitForSelector("[data-slot=dialog-content]", { state: "detached" });
@@ -625,7 +625,7 @@ e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S other
   // Ctrl+X: with nothing selected it says why; with a rectangle on one image layer it cuts.
   await e.page.keyboard.press("Escape");
   expect((await e.layers()).filter((l) => l.selected), "nothing selected").toHaveLength(0);
-  await e.page.keyboard.press("Control+x");
+  await e.page.keyboard.press("ControlOrMeta+x");
   await e.settle(150);
   expect(await e.say()).toBe("Select the one image layer to cut from.");
   await e.page.keyboard.press("Escape");
@@ -644,7 +644,7 @@ e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S other
   const SENTINEL = "spm-102 clipboard sentinel";
   await e.page.evaluate((t) => navigator.clipboard.writeText(t), SENTINEL);
   const sourceId = (await e.layers()).find((l) => l.selected)!.id;
-  await e.page.keyboard.press("Control+x");
+  await e.page.keyboard.press("ControlOrMeta+x");
   await e.page.waitForFunction((k) => document.querySelectorAll(".editor-layers-list li").length === k + 1, n);
   expect(await e.page.evaluate(() => navigator.clipboard.readText()), "Ctrl+X left the system clipboard alone").toBe(SENTINEL);
   // The browser's clipboard cannot see the native side, so the sentinel alone would pass even if the cut wrote the
@@ -664,7 +664,7 @@ e2e("[#6] Ctrl+S mid-stroke is refused with the reason (no dialog); Ctrl+S other
   expect(await sourceAlpha(285, 285), "the source's pixels in the cut region are now transparent").toBe(0);
   expect(await sourceAlpha(350, 350), "while pixels outside the region are untouched").toBe(255);
   // one undo step: Undo brings the source pixels back and removes the layer
-  await e.page.keyboard.press("Control+z");
+  await e.page.keyboard.press("ControlOrMeta+z");
   await e.settle(200);
   expect((await e.layers()).length, "Ctrl+Z undoes the whole cut").toBe(n);
   expect(await sourceAlpha(285, 285), "and the source pixels are back").toBe(255);

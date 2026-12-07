@@ -6,6 +6,26 @@ import type { Locator, Page } from "playwright-core";
 import type { App } from "./index";
 import { ACTIVE_TAB } from "./index";
 
+/**
+ * The viewport height at which the LEFT tools content is clipped (items 44, 27c): Paste sits below the body's visible
+ * bottom and the Text tab has a scroll range. The floor is 600 (tauri.conf.json), the body is the window height minus
+ * 268px (a shorter window gives a shorter body, so more of the content is clipped), and the scroll mode is panel-wide
+ * (SPM-102): on if ANY reachable category spills. Measured content heights: Select 363px on Linux and 344px on macOS
+ * Chromium (San Francisco is tighter than Linux's `system-ui` fallback); Text 329px on macOS.
+ *
+ * At 600 on Linux the body is 332px, so Select spills by 31px and Paste hangs past the visible bottom. At 600 on macOS
+ * Chromium the body is also 332px and is in scroll mode (Select's 344px spills), but only by 12px: Paste's bottom
+ * (522) is still above the body's visible bottom (524), so it is fully visible without scrolling, and Text (329px)
+ * has no scroll range at all (max scrollTop 0). [#44] needs Paste clipped and [#27c] needs a body that can scroll
+ * back up, so on macOS they run at 580: a 312px body, where Select scrolls by 32px and Text by 17px. The assertions
+ * are unchanged.
+ *
+ * The macOS figures are Chromium-on-mac measurements. The owner's real app renders in Tauri's WKWebView, so they do
+ * not prove the real window's layout at 600. On macOS the tests run at 580, below tauri.conf.json's minHeight 600,
+ * only to reach the clipped state; [#44] separately checks that nothing is clipped at the real 600 floor.
+ */
+export const LEFT_TOOLS_CLIP_HEIGHT = process.platform === "darwin" ? 580 : 600;
+
 export const FIX = {
   photo: "C:\\fixtures\\photo.png", // 300x200
   odd: "C:\\fixtures\\odd.png", // 333x177
@@ -425,7 +445,7 @@ export class Ed {
   }
   /** Open the Save dialog with Ctrl+S and wait for it (the pack list loaded). */
   async openSave(title = "Save sticker"): Promise<void> {
-    await this.page.keyboard.press("Control+s");
+    await this.page.keyboard.press("ControlOrMeta+s");
     await this.page.waitForSelector(`[data-slot=dialog-content] h2:has-text('${title}')`);
     await this.settle(350);
   }
