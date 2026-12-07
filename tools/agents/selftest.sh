@@ -16,7 +16,7 @@
 # which it deletes when it ends. The stubs stand in for the executables through the
 # OPENCODE_BIN and VIBE_BIN variables of the runners.
 set -u
-T=${TMPDIR:-/tmp}/spm-agents-selftest; export T
+T=${TMPDIR:-/tmp}; T=${T%/}/spm-agents-selftest; export T  # macOS TMPDIR ends in /
 A=$(cd "$(dirname "$0")" && pwd); R=$(cd "$A/../.." && pwd)
 rm -rf "$T"; mkdir -p "$T/bin" "$T/wt" "$T/runs" "$T/vhome/logs/session/unified/aaaa-aaaa/journal"
 pass=0; fail=0
