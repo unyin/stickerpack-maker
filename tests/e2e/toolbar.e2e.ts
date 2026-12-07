@@ -946,6 +946,18 @@ e2e("[SPM-93] effect sliders show their value fill and thumb as soon as their pa
       const { control } = await sliderRow(e, "Glow settings", label);
       for (const part of ["[data-slot=slider-thumb]", "[data-slot=slider-range]"])
         expect(await control.locator(part).evaluate((el) => getComputedStyle(el).visibility), `${label} ${part}`).toBe("visible");
+      const geo = await control.evaluate((el) => {
+        const r = (s: string) => el.querySelector(s)!.getBoundingClientRect();
+        const t = r("[data-slot=slider-thumb]"), f = r("[data-slot=slider-range]"), root = el.getBoundingClientRect();
+        const pad = parseFloat(getComputedStyle(el.querySelector("[data-slot=slider-track]")!.parentElement!).paddingLeft);
+        return { pad, thumbW: t.width, thumbH: t.height, fillH: f.height, thumbL: t.left, thumbR: t.right, rootL: root.left, rootR: root.right };
+      });
+      expect(geo.pad * 2, `${label}: the track's inset is half the thumb width (slider.tsx px-2)`).toBe(geo.thumbW);
+      expect(geo.thumbW, `${label}: the thumb has a box`).toBeGreaterThan(0);
+      expect(geo.thumbH, `${label}: the thumb has a box`).toBeGreaterThan(0);
+      expect(geo.fillH, `${label}: the fill has a box`).toBeGreaterThan(0);
+      expect(geo.thumbL, `${label}: the thumb lies inside the slider box`).toBeGreaterThanOrEqual(geo.rootL - 0.5);
+      expect(geo.thumbR, `${label}: the thumb lies inside the slider box`).toBeLessThanOrEqual(geo.rootR + 0.5);
     }
   };
   await shown();

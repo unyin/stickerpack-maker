@@ -9,7 +9,7 @@
 // Both cases run at the window floor's width. The floor HEIGHT is 600 (tauri.conf.json). The first case needs the
 // left Select body to spill AND Paste to hang past its visible bottom. On Linux that happens at the 600 floor itself
 // (363px of content in a 332px body). On macOS Chromium (San Francisco metrics) Select is 344px: at 600 the body is
-// in scroll mode but scrolls only 12px and Paste (bottom 522) is fully visible above the body's bottom (524), so the
+// in scroll mode but scrolls only 12px and Paste (bottom 522) is fully visible above the body's visible bottom (523, inside its 1px border), so the
 // case runs at 580 (see LEFT_TOOLS_CLIP_HEIGHT), where the scroll is 32px, and then checks the real 600 floor
 // clips nothing. At 1100x600 the right panel's three tabs all fit, because their boxes give way (measured on this
 // tree: the Actions box is 278.4px tall of its 545px cap, the Layers box keeps its 216px cap). The second case drops

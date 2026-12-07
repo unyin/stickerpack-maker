@@ -15,7 +15,7 @@ import { ACTIVE_TAB } from "./index";
  *
  * At 600 on Linux the body is 332px, so Select spills by 31px and Paste hangs past the visible bottom. At 600 on macOS
  * Chromium the body is also 332px and is in scroll mode (Select's 344px spills), but only by 12px: Paste's bottom
- * (522) is still above the body's visible bottom (524), so it is fully visible without scrolling, and Text (329px)
+ * (522) is still above the body's visible bottom (523, inside its 1px border), so it is fully visible without scrolling, and Text (329px)
  * has no scroll range at all (max scrollTop 0). [#44] needs Paste clipped and [#27c] needs a body that can scroll
  * back up, so on macOS they run at 580: a 312px body, where Select scrolls by 32px and Text by 17px. The assertions
  * are unchanged.
