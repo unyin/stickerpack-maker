@@ -6,6 +6,14 @@ import type { Locator, Page } from "playwright-core";
 import type { App } from "./index";
 import { ACTIVE_TAB } from "./index";
 
+/**
+ * The viewport height at which the LEFT tools body is measured to spill (items 44, 27c). The floor is 600
+ * (tauri.conf.json); there, with Linux's fallback for `system-ui`, the Select category is 363px tall and the Text
+ * category spills too. macOS's San Francisco is tighter (Select 344px, Text fits in 332px), so the same spill needs a
+ * shorter window: 580 leaves a 312px body, which both categories overflow. The assertions are unchanged.
+ */
+export const SPILL_HEIGHT = process.platform === "darwin" ? 580 : 600;
+
 export const FIX = {
   photo: "C:\\fixtures\\photo.png", // 300x200
   odd: "C:\\fixtures\\odd.png", // 333x177
@@ -425,7 +433,7 @@ export class Ed {
   }
   /** Open the Save dialog with Ctrl+S and wait for it (the pack list loaded). */
   async openSave(title = "Save sticker"): Promise<void> {
-    await this.page.keyboard.press("Control+s");
+    await this.page.keyboard.press("ControlOrMeta+s");
     await this.page.waitForSelector(`[data-slot=dialog-content] h2:has-text('${title}')`);
     await this.settle(350);
   }

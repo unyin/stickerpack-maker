@@ -24,7 +24,7 @@
 import { expect } from "bun:test";
 import type { Locator } from "playwright-core";
 import { e2e } from "./harness/test";
-import { FIX, type Ed } from "./harness/editor";
+import { FIX, SPILL_HEIGHT, type Ed } from "./harness/editor";
 
 type BodyBox = { top: number; bottom: number; scrollTop: number; scrollHeight: number; clientHeight: number; clientWidth: number; scrollWidth: number; scroll: string | null };
 
@@ -58,8 +58,8 @@ e2e(
     expect(await e.activeToolTab()).toBe("Select");
 
     const body = await bodyOf(e, ".editor-tools");
-    expect(body.clientHeight, "the body is the window height minus 268px").toBe(332);
-    expect(body.scrollHeight, "the Select category is taller than that body (measured 363)").toBeGreaterThan(332);
+    expect(body.clientHeight, "the body is the window height minus 268px").toBe(SPILL_HEIGHT - 268);
+    expect(body.scrollHeight, "the Select category is taller than that body (measured 363 on Linux)").toBeGreaterThan(SPILL_HEIGHT - 268);
     expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
     expect(body.scroll, "spilling contents turn the scroll mode on").toBe("1");
     // The BODY must not overflow horizontally (the owner rule is vertical);
@@ -108,7 +108,7 @@ e2e(
     expect(spacer.width, "the flexible spacer keeps its slack").toBeGreaterThan(20);
     expect(await e.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "no page-level sideways scroll").toBe(0);
   },
-  { viewport: { width: 1100, height: 600 } },
+  { viewport: { width: 1100, height: SPILL_HEIGHT } },
 );
 
 e2e(

@@ -4,7 +4,7 @@
 // the popup that must clear the panel is the Text tab's own (SPM-107).
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
-import { FIX, type Ed } from "./harness/editor";
+import { FIX, SPILL_HEIGHT, type Ed } from "./harness/editor";
 
 const overlay = (e: Ed) => e.page.locator("textarea.editor-text-edit");
 const overlayOpen = async (e: Ed) => (await overlay(e).count()) === 1;
@@ -87,7 +87,7 @@ e2e("[#29] the Size and Outline width fields commit on Enter or leaving the fiel
     };
     const start = await read();
     await field.click();
-    await e.page.keyboard.press("Control+a");
+    await e.page.keyboard.press("ControlOrMeta+a");
     await e.page.keyboard.type("1");
     await e.page.keyboard.type("2");
     expect(await read(), `${label}: nothing committed while typing`).toBe(start);
@@ -96,7 +96,7 @@ e2e("[#29] the Size and Outline width fields commit on Enter or leaving the fiel
     expect(await field.inputValue()).toBe("12");
     // leaving the field commits too
     await field.click();
-    await e.page.keyboard.press("Control+a");
+    await e.page.keyboard.press("ControlOrMeta+a");
     await e.page.keyboard.type("17");
     expect(await read()).toBe(12);
     await e.page.locator(".editor-tool-section:not([hidden]) .editor-tool-section-title").click();
@@ -104,7 +104,7 @@ e2e("[#29] the Size and Outline width fields commit on Enter or leaving the fiel
     expect(await read(), `${label}: leaving commits`).toBe(17);
     // invalid is refused with its reason and the value stays
     await field.click();
-    await e.page.keyboard.press("Control+a");
+    await e.page.keyboard.press("ControlOrMeta+a");
     await e.page.keyboard.type(key === "fontSize" ? "5000" : "500");
     await field.press("Enter");
     expect(await read()).toBe(17);
@@ -712,7 +712,7 @@ e2e(
     expect(await e.until(() => list.isHidden(), (h) => h), "the open list closed with the scroll").toBe(true);
     expect(await e.fontPicker.options.count(), "no option is left on screen").toBe(0);
   },
-  { viewport: { width: 1100, height: 600 } },
+  { viewport: { width: 1100, height: SPILL_HEIGHT } },
 );
 
 // The other side of #27c: only a scroll that moves the field closes the list. Wheeling inside the list scrolls the
