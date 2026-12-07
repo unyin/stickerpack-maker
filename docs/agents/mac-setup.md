@@ -195,8 +195,13 @@ must pass.
 The OpenCode of the old machine was a Windows build, installed through npm on the Windows
 side. It does not move: install the Mac build.
 
-- [ ] ```sh
-      brew install sst/tap/opencode
+- [ ] Install OpenCode with its own installer, not Homebrew. The installer puts it in
+      `~/.opencode/bin` and adds that folder to `PATH` in `~/.zshrc`. A second, Homebrew
+      copy would come first on `PATH` without the logins, and the runner scripts would
+      pick it up:
+      ```sh
+      curl -fsSL https://opencode.ai/install | bash
+      command -v opencode      # ~/.opencode/bin/opencode
       opencode --version
       ```
 - [ ] `[OWNER]` Log in to the model provider:
