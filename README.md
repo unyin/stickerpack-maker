@@ -122,6 +122,12 @@ uninstaller's "delete application data" box is unchecked by default; when ticked
 (the downloaded background-removal model and the app settings). A Library deliberately placed
 inside one of those folders would be deleted with them.
 
+## macOS build
+
+On a Mac, `bun run tauri build` makes the `.app` in
+`src-tauri/target/release/bundle/macos/` and the `.dmg` in `bundle/dmg/`. The build targets
+Apple Silicon only, macOS 11 or later. The app is ad-hoc signed, not notarized.
+
 ## Licence
 
 Stickerpack Maker is released under the [MIT License](LICENSE). Its third-party components
