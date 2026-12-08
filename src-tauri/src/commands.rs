@@ -10,7 +10,7 @@ use std::{
 use serde::Serialize;
 use tauri::{Manager, Runtime, State};
 
-use crate::config::{AppConfig, EmojiStyle};
+use crate::config::{AppConfig, EmojiStyle, ScrollMode};
 use crate::pack_commands::LibraryLock;
 use crate::{editor, library, ml, SharedConfig};
 
@@ -38,6 +38,9 @@ pub struct AppStateDto {
     /// The stored custom emoji font path, shown in Settings; only set for
     /// a style chosen at least once, never verified at read time.
     pub custom_emoji_font_path: Option<String>,
+    /// What a plain scroll on the Editor canvas does (SPM-114); mirrors the
+    /// ScrollMode union in src/api.ts (serde lowercase).
+    pub scroll_mode: ScrollMode,
 }
 
 fn build_state_dto(cfg: &AppConfig) -> AppStateDto {
@@ -60,6 +63,7 @@ fn build_state_dto(cfg: &AppConfig) -> AppStateDto {
             .custom_emoji_font_path
             .as_ref()
             .map(|p| p.to_string_lossy().into_owned()),
+        scroll_mode: cfg.scroll_mode,
     }
 }
 
@@ -214,6 +218,25 @@ pub fn set_emoji_style(
     // One guard across clone -> save -> assign (the set_library_path pattern):
     // disk is written before memory is updated, so a failed write never
     // leaves the two disagreeing.
+    next.save(&file)?;
+    *guard = next;
+    Ok(build_state_dto(&guard))
+}
+
+/// Settings: choose what a plain scroll on the canvas does (SPM-114) and
+/// persist it, then return the state snapshot.
+#[tauri::command(async)]
+pub fn set_scroll_mode(
+    mode: String,
+    app: tauri::AppHandle,
+    state: State<'_, SharedConfig>,
+) -> Result<AppStateDto, String> {
+    let mode = ScrollMode::parse(&mode)?;
+    let file = crate::config_file_path(&app)?;
+    let mut guard = lock_config(&state)?;
+    let mut next = guard.clone();
+    next.scroll_mode = mode;
+    // Disk first, then memory (the set_emoji_style pattern).
     next.save(&file)?;
     *guard = next;
     Ok(build_state_dto(&guard))
@@ -873,6 +896,7 @@ mod tests {
             library_path: Some(old_dir),
             emoji_style: EmojiStyle::Twemoji,
             custom_emoji_font_path: None,
+            scroll_mode: ScrollMode::Zoom,
         };
         original.save(&config_file).unwrap();
         let app = library_app(&config_dir);
@@ -1015,6 +1039,7 @@ mod tests {
             library_error: None,
             emoji_style: EmojiStyle::Custom,
             custom_emoji_font_path: Some("C:\\Fonts\\my-emoji.ttf".into()),
+            scroll_mode: ScrollMode::Adaptive,
         };
         let json = serde_json::to_value(&dto).unwrap();
         assert_eq!(json["libraryPath"], "C:\\lib");
@@ -1025,6 +1050,7 @@ mod tests {
         // The emoji fields mirror the EmojiStyle union in src/emoji-style.ts.
         assert_eq!(json["emojiStyle"], "custom");
         assert_eq!(json["customEmojiFontPath"], "C:\\Fonts\\my-emoji.ttf");
+        assert_eq!(json["scrollMode"], "adaptive");
     }
 
     #[test]

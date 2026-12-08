@@ -3,6 +3,7 @@ import "./shadcn.css";
 import { createElement } from "react";
 import { getAppState } from "./api";
 import { applyEmojiStyle } from "./emoji-style";
+import { applyScrollMode } from "./scroll-mode";
 import { renderShell } from "./shell";
 import type { ViewId } from "./shell-model";
 import { initTheme } from "./theme";
@@ -39,6 +40,7 @@ async function boot(preferred?: ViewId): Promise<void> {
       // emoji; a broken custom file falls back to Android with a problem
       // shown in Settings (applyEmojiStyle never throws).
       await applyEmojiStyle(state.emojiStyle, state.customEmojiFontPath);
+      applyScrollMode(state.scrollMode); // SPM-114: what a canvas scroll does
       unmountViews();
       renderShell(root, state, (preferred) => void boot(preferred), preferred);
     }

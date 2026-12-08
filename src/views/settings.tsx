@@ -19,6 +19,7 @@ import {
   getEmojiStylePreference,
   parseEmojiStyle,
 } from "../emoji-style";
+import { chooseScrollMode, getScrollMode, parseScrollMode, SCROLL_MODE_CHOICES } from "../scroll-mode";
 import { confirmChoice } from "../react/app-dialog";
 import {
   getThemePreference,
@@ -50,6 +51,7 @@ export function SettingsView({
       <LibraryCard state={state} onChanged={onLibraryChanged} />
       <AppearanceCard />
       <EmojiCard />
+      <ScrollCard />
       <CreditsCard />
     </section>
   );
@@ -245,6 +247,45 @@ function EmojiCard() {
       <p className="message" role="alert">{styleMessage.text}</p>
       <p className="muted">
         How emoji are drawn everywhere in the app. Android bundles Noto Color Emoji; Windows uses the system's Segoe UI Emoji; Custom uses a font file of yours, read from where it is — a broken or deleted file falls back to Android.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The canvas scroll card (SPM-114): what a plain scroll on the Editor canvas
+ * does. Applies in place; the stage reads the live value on every wheel event.
+ */
+function ScrollCard() {
+  const [mode, setMode] = useState(getScrollMode);
+  const message = useMessage();
+  return (
+    <div className="card">
+      <label className="field-label">Scroll on the canvas</label>
+      <NativeSelect
+        aria-label="Scroll on the canvas"
+        value={mode}
+        onChange={(event) => {
+          const next = parseScrollMode(event.target.value);
+          setMode(next); // show the pick while the write runs
+          void message.run(async () => {
+            try {
+              await chooseScrollMode(next);
+            } finally {
+              setMode(getScrollMode()); // a failed write shows what still applies
+            }
+          });
+        }}
+      >
+        {SCROLL_MODE_CHOICES.map(({ value, label }) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </NativeSelect>
+      <p className="message" role="alert">{message.text}</p>
+      <p className="muted">
+        What scrolling does on the Editor canvas. Adaptive guesses whether you use a mouse wheel or a trackpad: a wheel zooms, a trackpad scroll pans — it guesses, so it can be unreliable. Cmd or Ctrl with a scroll zooms in every mode. Pan makes every scroll pan. Zoom makes every plain scroll zoom. Pinching a trackpad always zooms. The default is Pan on a Mac and Zoom on Windows (and any other platform).
       </p>
     </div>
   );

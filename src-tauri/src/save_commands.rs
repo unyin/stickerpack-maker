@@ -274,6 +274,7 @@ mod tests {
             library_path: Some(lib.dir.path().to_path_buf()),
             emoji_style: EmojiStyle::Windows,
             custom_emoji_font_path: None,
+            scroll_mode: Default::default(),
         })
         .invoke_handler(tauri::generate_handler![editor_save_image])
         .build(mock_context(noop_assets()))

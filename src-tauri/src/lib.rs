@@ -139,6 +139,7 @@ pub fn run() {
             commands::create_library,
             commands::repoint_library,
             commands::set_emoji_style,
+            commands::set_scroll_mode,
             commands::read_custom_emoji_font,
             commands::open_licence_texts,
             commands::editor_probe_image,

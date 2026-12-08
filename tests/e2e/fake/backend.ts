@@ -212,6 +212,8 @@ export class Backend {
   /** The emoji style the app config holds (commands.rs AppState). */
   emojiStyle: "android" | "twemoji" | "windows" | "custom" = "android";
   customEmojiFontPath: string | null = null;
+  /** The canvas scroll choice the config holds (config.rs ScrollMode); Zoom, the Windows default, so the existing wheel tests keep their meaning on any host. */
+  scrollMode: "adaptive" | "pan" | "zoom" = "zoom";
   /** The system clipboard's image frame, last set (clipboard_commands.rs). */
   clipboardFrame: Uint8Array | null = null;
   /** Upload list drags the app started, in order (drag_commands.rs). */
@@ -926,6 +928,7 @@ export class Backend {
       libraryError: this.libraryError,
       emojiStyle: this.emojiStyle,
       customEmojiFontPath: this.customEmojiFontPath,
+      scrollMode: this.scrollMode,
     };
   }
 
@@ -1036,6 +1039,12 @@ export class Backend {
         this.saveConfig();
         this.emojiStyle = args.style;
         if (args.customPath) this.customEmojiFontPath = args.customPath;
+        return this.appState();
+      }
+      case "set_scroll_mode": {
+        if (!["adaptive", "pan", "zoom"].includes(args.mode)) throw new Error(`unknown scroll mode: ${args.mode}`);
+        this.saveConfig();
+        this.scrollMode = args.mode;
         return this.appState();
       }
       case "read_custom_emoji_font": {
