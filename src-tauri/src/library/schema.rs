@@ -53,7 +53,7 @@ impl Format {
         match ext.to_ascii_lowercase().as_str() {
             "png" => Ok(Format::Png),
             "webp" => Ok(Format::Webp),
-            other => Err(format!("unsupported format {other:?}: expected png or webp")),
+            other => Err(format!("has an unsupported extension {other:?}; expected .png or .webp")),
         }
     }
 }
@@ -108,8 +108,9 @@ fn sticker_from_row(row: &Row<'_>) -> rusqlite::Result<Sticker> {
         pack_id: row.get("pack_id")?,
         position: row.get("position")?,
         file_name: row.get("file_name")?,
-        format: Format::from_extension(&format).map_err(|e| {
-            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.into())
+        format: Format::from_extension(&format).map_err(|_| {
+            let msg = format!("stored format {format:?} is not png or webp");
+            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, msg.into())
         })?,
         emoji_string: row.get("emoji_string")?,
     })
@@ -224,7 +225,10 @@ mod tests {
         assert_eq!(Format::Webp.as_str(), "webp");
         assert_eq!(Format::from_extension("PNG").unwrap(), Format::Png);
         assert_eq!(Format::from_extension("webp").unwrap(), Format::Webp);
-        assert!(Format::from_extension("gif").is_err());
+        assert_eq!(
+            Format::from_extension("jpg").unwrap_err(),
+            "has an unsupported extension \"jpg\"; expected .png or .webp"
+        );
     }
 
     #[test]
