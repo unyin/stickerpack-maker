@@ -31,16 +31,10 @@ when this note was written.
   - The owner's Mac hand test passed.
 
 ## In flight
-- **SPM-114** is committed on `feat/spm-114-trackpad` (e323eb6) in worktree `../wt-spm-114`.
-  - The review cycle converged (3 rounds).
-  - Not pushed yet.
-  - The test `.app` is building in that worktree: `src-tauri/target/release/bundle/macos/Stickerpack Maker.app`.
-  - **Next:** owner hand test on the Mac (two-finger pan, pinch, the Settings options, Adaptive with a mouse if they
-    have one), then push, PR, CI green, `gh pr merge --merge`, close SPM-114, remove the worktree.
-  - The WebKit GestureEvent pinch path is only covered by unit tests on its maths; the owner's check is the real
-    test (CHECKLIST [O-18]).
+- Nothing. **SPM-114** is merged (PR #84, 8fbc63f) after the owner's Mac test passed and all CI went green. Its
+  worktree and branch are deleted. No worktrees remain besides the main checkout, and no PRs are open.
 
-## Next after SPM-114
+## Next: SPM-79 (start here)
 - **SPM-79:** the Rust canvas still looks for Segoe for the "windows" emoji style (commands.rs emoji_fonts;
   editor/emoji.rs `System(fontdb::ID)`). On the Mac it must find Apple Color Emoji through fontdb and paint sbix
   (SPM-69's path). The label needs to depend on the platform.
