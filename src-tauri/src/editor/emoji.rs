@@ -22,8 +22,9 @@
 //! payloads, so one decode path serves both — the strike nearest at or above
 //! the text's size is chosen (the largest when none is that big), scaled and
 //! composited in the same tiny-skia path, top-left placed by the strike's own
-//! metrics. The installed Apple Color Emoji is drawn lower to match the
-//! webview (`EmojiFonts::baseline_drop`). Large emoji therefore upscale from the font's biggest strike and
+//! metrics, its origin snapped to whole pixels so a strike at its own ppem
+//! paints 1:1 (text.rs `lay_out`). The installed Apple Color Emoji is drawn
+//! lower to match the webview (`EmojiFonts::baseline_drop`). Large emoji therefore upscale from the font's biggest strike and
 //! look slightly soft where it tops out at 96 px (SPEC §6); SVG-in-OpenType
 //! stays unpainted (rejected, §9).
 //!

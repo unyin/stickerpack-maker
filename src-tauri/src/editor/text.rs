@@ -214,7 +214,8 @@ struct ColourGlyph {
     id: EmojiGlyphId,
     scale: f32,
     x: f32,
-    /// The line's baseline plus `EmojiGlyph::drop` (`EmojiFonts::baseline_drop`).
+    /// The line's baseline plus `EmojiGlyph::drop` (`EmojiFonts::baseline_drop`);
+    /// a bitmap glyph's `x` and `baseline` are rounded to whole px (`lay_out`).
     baseline: f32,
     /// The strike's pixels per em for a bitmap glyph, `None` for a COLR one.
     bitmap_ppem: Option<u16>,
@@ -402,12 +403,22 @@ fn lay_out(
             if !run.is_empty() {
                 if let Some(glyphs) = emoji.resolve_run(fonts, &run, spec.font_size) {
                     for g in glyphs {
+                        // A bitmap glyph's origin snaps to whole pixels: the
+                        // box sits a whole number of px from the layout, so a
+                        // strike drawn at its own ppem (scale 1) lands 1:1 on
+                        // the layer's pixels instead of being resampled a
+                        // fraction of a pixel off (SPM-79). COLR ink is
+                        // vector and stays unsnapped.
+                        let (x, baseline) = match g.bitmap_ppem {
+                            Some(_) => (pen.round(), (baseline + g.drop).round()),
+                            None => (pen, baseline + g.drop),
+                        };
                         items.colour.push(ColourGlyph {
                             source: g.source,
                             id: g.id,
                             scale: g.scale,
-                            x: pen,
-                            baseline: baseline + g.drop,
+                            x,
+                            baseline,
                             bitmap_ppem: g.bitmap_ppem,
                         });
                         pen += g.advance;
@@ -1212,7 +1223,9 @@ mod tests {
     /// image's box; CoreText's glyph bounds agree, and DOM text inks the
     /// same rows). The same .ttc loaded as BYTES keeps the data's placement,
     /// as WebKit does for an `@font-face` copy, and its painted ink sits 1/8
-    /// em higher. Skipped when the font is absent.
+    /// em higher, to within the half pixel each placement may move when the
+    /// bitmap glyph snaps to whole pixels (`lay_out`). Skipped when the font
+    /// is absent.
     #[cfg(target_os = "macos")]
     #[test]
     fn apple_color_emoji_sits_where_webkit_draws_it() {
@@ -1277,7 +1290,62 @@ mod tests {
             assert_eq!(image_box(&system, &run, size), (above, below), "{text:?} at {size}: WebKit's box");
             assert_eq!(image_box(&data, &run, size), (size, 0.0), "{text:?} at {size}: as bytes, the data's box");
             let drop = ink_row(&system, text, size) - ink_row(&data, text, size);
-            assert!((drop - size / 8.0).abs() < 0.25, "{text:?} at {size}: painted {drop} px lower, not 1/8 em");
+            assert!((drop - size / 8.0).abs() <= 0.75, "{text:?} at {size}: painted {drop} px lower, not 1/8 em");
+        }
+    }
+
+    /// SPM-79: a strike drawn at its own ppem paints 1:1 — its PNG's pixels,
+    /// unresampled — whatever fractional baseline or pen the text around it
+    /// leaves: the bitmap glyph's origin snaps to whole pixels (`lay_out`).
+    /// Helvetica's and Impact's ascents put the baseline at 64 px between
+    /// pixels, and "Hi " ends the pen between them too; before the snap the
+    /// 64 ppem Apple Color Emoji was resampled a fraction of a pixel off and
+    /// looked soft on the canvas and in the saved sticker. Skipped when a
+    /// font is absent.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn apple_color_emoji_paints_its_strike_one_to_one() {
+        let sys = system_fonts();
+        let family = |name: &str| {
+            sys.query(&fontdb::Query { families: &[fontdb::Family::Name(name)], ..fontdb::Query::default() })
+        };
+        let Some(id) = family("Apple Color Emoji") else {
+            eprintln!("Apple Color Emoji not installed; skipped");
+            return;
+        };
+        let chain = EmojiFonts::new(vec![EmojiSource::System(id)]);
+        for font in ["Helvetica", "Impact"] {
+            if family(font).is_none() {
+                eprintln!("{font} not installed; skipped");
+                continue;
+            }
+            for text in ["😀", "Hi 😀 there"] {
+                let s = TextSpec { font_family: font.into(), ..spec(text, 64.0) };
+                let out = render(sys, &chain, &s).unwrap();
+                let (left, top, strike) = with_layout(sys, &chain, &s, None, |laid| {
+                    let g = laid.colour[0];
+                    assert_eq!((g.bitmap_ppem, g.scale), (Some(64), 1.0), "{font} {text:?}: the 64 ppem strike at scale 1");
+                    let placed = chain.with_source(sys, g.source, |face| {
+                        let image = png_strike(face, g.id, 64).unwrap();
+                        let strike = image::load_from_memory(image.data).unwrap().to_rgba8();
+                        let left = laid.metrics.origin_x + g.x + f32::from(image.x);
+                        let bottom = laid.metrics.origin_y + g.baseline - f32::from(image.y);
+                        (left, bottom - strike.height() as f32, strike)
+                    });
+                    Ok(placed.unwrap())
+                })
+                .unwrap();
+                assert_eq!((left.fract(), top.fract()), (0.0, 0.0), "{font} {text:?}: whole pixels, at ({left}, {top})");
+                for (x, y, p) in strike.enumerate_pixels() {
+                    let drawn = px(&out.image, left as u32 + x, top as u32 + y);
+                    // Alpha exactly; colour wherever it is opaque (partial
+                    // alpha goes through tiny-skia's premultiplied round trip).
+                    assert_eq!(drawn[3], p[3], "{font} {text:?}: alpha at strike ({x}, {y})");
+                    if p[3] == 255 {
+                        assert_eq!(drawn, p.0, "{font} {text:?}: colour at strike ({x}, {y})");
+                    }
+                }
+            }
         }
     }
 
@@ -1328,15 +1396,16 @@ mod tests {
         // At a 32 px size the 32 ppem strike is painted 1:1 (k = 1). Its
         // image is 32x32 px, 8 px right of the pen and with its bottom edge
         // 4 px above the baseline; Test Sans ascends 0.8 em, so the baseline
-        // is at 25.6 and the ink covers x 8..40, y -10.4..21.6. That is right
-        // of the 32 px advance and above the ascent, so the box grows to
-        // 40x43 with the text 11 px down in it — and the painted ink sits
-        // exactly in the box the layout reserved: left edge at pen + x*k,
-        // bottom edge at baseline + y*k.
+        // is at 25.6, which the bitmap glyph snaps to 26 (whole pixels, so
+        // the strike is not resampled), and the ink covers x 8..40, y
+        // -10..22. That is right of the 32 px advance and above the ascent,
+        // so the box grows to 40x42 with the text 10 px down in it — and the
+        // painted ink sits exactly in the box the layout reserved: left edge
+        // at pen + x*k, bottom edge at the snapped baseline - y*k.
         let out = render(&fonts(), &bitmap_chain(), &spec("😀", 32.0)).unwrap();
-        assert_eq!((out.image.width, out.image.height), (40, 43), "the box grows to the bitmap ink");
-        assert_eq!((out.metrics.origin_x, out.metrics.origin_y), (0.0, 11.0));
-        assert_eq!(ink_box(&out.image), (8, 0, 39, 32), "the placed strike, whole");
+        assert_eq!((out.image.width, out.image.height), (40, 42), "the box grows to the bitmap ink");
+        assert_eq!((out.metrics.origin_x, out.metrics.origin_y), (0.0, 10.0));
+        assert_eq!(ink_box(&out.image), (8, 0, 39, 31), "the placed strike, whole and 1:1");
         assert_eq!(px(&out.image, 20, 16), [0, 255, 0, 255], "the strike's own pixels inside");
         assert_eq!(px(&out.image, 7, 16)[3], 0, "nothing left of its left edge");
         assert_eq!(px(&out.image, 20, 33)[3], 0, "nothing below its bottom edge");
@@ -1384,7 +1453,8 @@ mod tests {
         // The sbix face's one strike is 64 ppem, so a 64 px size paints it 1:1
         // (k = 1). Its image is 16x16 px, 4 px right of the pen and with its
         // bottom edge 2 px above the baseline; Test Sans ascends 0.8 em, so
-        // the baseline is at 51.2 and the ink covers x 4..20, y 33.2..49.2.
+        // the baseline is at 51.2, snapped to 51 for the bitmap glyph, and
+        // the ink covers x 4..20, y 33..49.
         // That sits inside the 64 px advance and the 64 px line, so the box
         // stays 64x64 — and sbix needs no painting code of its own: the one
         // bitmap branch places it exactly as it places the CBDT strikes, left
@@ -1392,7 +1462,7 @@ mod tests {
         let out = render(&fonts(), &sbix_chain(), &spec("😀", 64.0)).unwrap();
         assert_eq!((out.image.width, out.image.height), (64, 64));
         assert_eq!((out.metrics.origin_x, out.metrics.origin_y), (0.0, 0.0));
-        assert_eq!(ink_box(&out.image), (4, 33, 19, 49), "the placed strike, whole");
+        assert_eq!(ink_box(&out.image), (4, 33, 19, 48), "the placed strike, whole and 1:1");
         assert_eq!(px(&out.image, 12, 40), [0, 0, 255, 255], "the strike's own pixels inside");
         assert_eq!(px(&out.image, 3, 40)[3], 0, "nothing left of its left edge");
         assert_eq!(px(&out.image, 12, 32)[3], 0, "nothing above its top edge");
