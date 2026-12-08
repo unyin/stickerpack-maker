@@ -1324,7 +1324,8 @@ pass.
     Emoji (ADR-0005, SPM-79): the canvas places it 1/8 em higher than the editing overlay,
     where CoreText draws it; a scaled-up layer's emoji come out soft because the strike is
     picked by the font size, not the size in the sticker (both SPM-121); and below about
-    29 px it advances about 1 px narrower than in the DOM (`trak`, SPM-120). Bitmap emoji ARE painted on the canvas (SPM-69): a custom emoji font that
+    29 px it advances about 1 px narrower per emoji on the canvas than in the DOM (`trak`,
+    SPM-120). Bitmap emoji ARE painted on the canvas (SPM-69): a custom emoji font that
     carries its colour as CBDT/CBLC bitmaps or PNG sbix draws instead of falling back to
     Noto — the strike nearest at or above the text's size is chosen (the largest when none
     is that big), decoded, scaled and composited in the same tiny-skia path as COLR layers,
