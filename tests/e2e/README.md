@@ -65,14 +65,14 @@ a right-click, and Ctrl+A / Ctrl+Z are not select-all / undo in fields.
 
 **Some panel layouts depend on text metrics.** `system-ui` is San Francisco on the Mac and a
 fallback font on Linux, so a panel's content height differs by platform. At the 600px floor the left
-tools body is 332px tall. Select's content is 363px on Linux (Paste hangs past the body's bottom)
-but 344px on macOS Chromium: the body is in scroll mode there too, with only a 12px scroll, and
-Paste (bottom 522) is fully visible above the body's visible bottom (523, inside its 1px border) without scrolling. Text
-(329px on macOS) then has no scroll range. The tests that need a clipped Paste or a body that can
-scroll back up (#44, #27c) therefore use `LEFT_TOOLS_CLIP_HEIGHT` (`harness/editor.ts`): 580 on
-macOS, below the real minHeight, where the body is 312px (Select scrolls 32px, Text 17px).
-Re-measured with SPM-112's non-wrapping Tolerance row merged: Select is still 344px, so 580 still clips Paste
-(bottom 522 against a visible bottom of 503) and gives Text a 17px range. Chromium's metrics do not prove the Tauri WKWebView's.
+tools body is 332px tall. Select's content is 344px on macOS Chromium: the body is in scroll mode, but
+with only a 12px spill, and Paste (bottom 522) is fully visible above the body's visible bottom (523, inside its 1px
+border) without scrolling. Text (329px on macOS) then has no scroll range. Linux's fallback font is wider (Select was
+363px before SPM-112's non-wrapping Tolerance row; not re-measured since). The tests that need a clipped Paste or a
+body that can scroll back up (#44, #27c) therefore run at 1100x580 on every platform (`LEFT_TOOLS_CLIP_HEIGHT` in
+`harness/editor.ts`), below the real minHeight: the body is 312px, Select scrolls 32px (Paste's bottom 522 against a
+visible bottom of 503) and Text 17px. [#44] separately scrolls each category to its end at the real 600 floor.
+Chromium's metrics do not prove the Tauri WKWebView's.
 
 ## Machine setup (Linux/WSL without root)
 

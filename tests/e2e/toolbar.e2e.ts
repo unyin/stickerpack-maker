@@ -1,5 +1,6 @@
 // Checklist "Toolbar, tools panel, status strip" (items 10-18).
 import { expect } from "bun:test";
+import type { Locator } from "playwright-core";
 import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
 
@@ -939,6 +940,14 @@ e2e("[SPM-93] effect sliders show their value fill and thumb as soon as their pa
   await e.toolTab("Effects");
   await e.tool("Glow").click();
   const labels = ["Radius", "Softness", "Opacity"];
+  // The thumb's and the fill's boxes against the slider's own box (one reading for every check below).
+  const geometry = (control: Locator) =>
+    control.evaluate((el) => {
+      const r = (s: string) => el.querySelector(s)!.getBoundingClientRect();
+      const t = r("[data-slot=slider-thumb]"), f = r("[data-slot=slider-range]"), root = el.getBoundingClientRect();
+      const pad = parseFloat(getComputedStyle(el.querySelector("[data-slot=slider-track]")!.parentElement!).paddingLeft);
+      return { pad, thumbW: t.width, thumbH: t.height, fillW: f.width, fillH: f.height, thumbL: t.left, thumbR: t.right, thumbC: t.left + t.width / 2, fillR: f.right, rootL: root.left, rootR: root.right };
+    });
   // Visible on first show, before any interaction: Base UI's edge alignment kept both hidden until it had
   // measured the track, which never happened for a slider mounted in a hidden tab panel (owner, 2026-12-04).
   const shown = async () => {
@@ -946,16 +955,16 @@ e2e("[SPM-93] effect sliders show their value fill and thumb as soon as their pa
       const { control } = await sliderRow(e, "Glow settings", label);
       for (const part of ["[data-slot=slider-thumb]", "[data-slot=slider-range]"])
         expect(await control.locator(part).evaluate((el) => getComputedStyle(el).visibility), `${label} ${part}`).toBe("visible");
-      const geo = await control.evaluate((el) => {
-        const r = (s: string) => el.querySelector(s)!.getBoundingClientRect();
-        const t = r("[data-slot=slider-thumb]"), f = r("[data-slot=slider-range]"), root = el.getBoundingClientRect();
-        const pad = parseFloat(getComputedStyle(el.querySelector("[data-slot=slider-track]")!.parentElement!).paddingLeft);
-        return { pad, thumbW: t.width, thumbH: t.height, fillH: f.height, thumbL: t.left, thumbR: t.right, rootL: root.left, rootR: root.right };
-      });
+      const input = control.locator("input[type=range]");
+      const value = Number(await input.inputValue());
+      const min = Number(await input.getAttribute("min"));
+      const geo = await geometry(control);
       expect(geo.pad * 2, `${label}: the track's inset is half the thumb width (slider.tsx px-2)`).toBe(geo.thumbW);
       expect(geo.thumbW, `${label}: the thumb has a box`).toBeGreaterThan(0);
       expect(geo.thumbH, `${label}: the thumb has a box`).toBeGreaterThan(0);
       expect(geo.fillH, `${label}: the fill has a box`).toBeGreaterThan(0);
+      if (value > min) expect(geo.fillW, `${label}: the value ${value} is above the minimum ${min}, so the fill has width`).toBeGreaterThan(0);
+      expect(Math.abs(geo.fillR - geo.thumbC), `${label}: the fill ends under the thumb's centre`).toBeLessThanOrEqual(1);
       expect(geo.thumbL, `${label}: the thumb lies inside the slider box`).toBeGreaterThanOrEqual(geo.rootL - 0.5);
       expect(geo.thumbR, `${label}: the thumb lies inside the slider box`).toBeLessThanOrEqual(geo.rootR + 0.5);
     }
@@ -968,11 +977,7 @@ e2e("[SPM-93] effect sliders show their value fill and thumb as soon as their pa
       await field.click();
       await field.fill(value);
       await field.press("Enter");
-      const geo = await control.evaluate((el) => {
-        const r = (s: string) => el.querySelector(s)!.getBoundingClientRect();
-        const t = r("[data-slot=slider-thumb]"), f = r("[data-slot=slider-range]"), root = el.getBoundingClientRect();
-        return { thumbL: t.left, thumbR: t.right, thumbC: t.left + t.width / 2, fillR: f.right, rootL: root.left, rootR: root.right };
-      });
+      const geo = await geometry(control);
       // the fill ends under the thumb's centre; the thumb stays inside the slider's own box, clear of the value field
       expect(Math.abs(geo.fillR - geo.thumbC)).toBeLessThanOrEqual(1);
       expect(geo.thumbL).toBeGreaterThanOrEqual(geo.rootL - 0.5);

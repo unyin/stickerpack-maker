@@ -659,8 +659,8 @@ const popupReach = (e: Ed): Promise<{ width: number; right: number; bodyRight: n
 
 // Owner rule 2026-12-02 (SPEC §6 Layout, SPM-95): a shrunken window may not clip a panel's contents. The font
 // list is a 300px popup that deliberately overlays the canvas past the 192px panel (long font names readable),
-// and the left panel's body turns into a scroll container once it spills (at the 1100x600 floor on both platforms;
-// #44, #27c run at 580 on macOS only to get a clipped Paste and a Text scroll range). The popup's containing block
+// and the left panel's body turns into a scroll container once it spills (at the 1100x600 floor too;
+// #44, #27c run at 580 on every platform to get a clipped Paste and a Text scroll range). The popup's containing block
 // lies outside that body (Picker's font root is unpositioned), so the scroller cannot cut it (SPM-107/G14).
 e2e(
   "[#27b] the Text tab at the 1100x600 window floor: the open font list is drawn whole — it ends inside the window, every part of it is hit, and its last option takes the click",
@@ -691,7 +691,7 @@ e2e(
 );
 
 e2e(
-  "[#27c] the Text tab at a height where the Text body has room to scroll (the 1100x600 floor on Linux, 1100x580 on macOS): a wheel on the panel body closes the open font list, which cannot follow its field as the body scrolls",
+  "[#27c] the Text tab at a height where the Text body has room to scroll (1100x580 on every platform; the 600 floor leaves Text no scroll range on macOS): a wheel on the panel body closes the open font list, which cannot follow its field as the body scrolls",
   async (e) => {
     await e.openImage(FIX.photo);
     await e.toolTab("Text");

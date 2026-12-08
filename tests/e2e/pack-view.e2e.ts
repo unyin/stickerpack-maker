@@ -645,6 +645,13 @@ e2e("[PV-13] deleting one sticker and several: the confirmation, its safe defaul
   // Red, green, blue, yellow: files you can tell apart.
   const { pm, ids } = await openColors(e, ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]);
   const before = await disk(pm, "colors");
+  // Each sticker's Emoji String, read from the panel's own field while it is the one selected.
+  const emojis: string[] = [];
+  for (const id of ids) {
+    await pm.tile(id).click();
+    await pm.settle(200);
+    emojis.push(await pm.emojiBox.inputValue());
+  }
   await pm.tile(ids[1]).click();
   await pm.settle(200);
   await pm.panelButton("Delete").click();
@@ -653,9 +660,10 @@ e2e("[PV-13] deleting one sticker and several: the confirmation, its safe defaul
   expect(await pm.dialogTitle()).toBe("Delete sticker #2?");
   expect(await pm.dialogBody()).toContain("The sticker and its file are deleted permanently; the stickers after it move up.");
   expect(await pm.dialogButtons()).toEqual(["Delete sticker", "Cancel"]);
-  // SPM-112 (owner 2026-12-04): the confirmation shows preview and position only, no Emoji String
-  expect(await pm.page.locator("[data-slot=dialog-content] .pm-emoji").count()).toBe(0);
-  expect(await pm.dialogBody()).not.toContain("no emoji");
+  // SPM-112 (owner 2026-12-04): the confirmation shows preview and position only, no Emoji String.
+  // The sticker really has one (read from its own field), so the absence below can fail.
+  expect(emojis[1], "the fixture sticker has an Emoji String").not.toBe("");
+  expect(await pm.dialog.innerText(), "the confirmation does not show the sticker's Emoji String").not.toContain(emojis[1]);
   expect(await pm.focusedLabel()).toBe("Cancel");
   // Esc is the safe way out: nothing is deleted.
   await pm.esc();
@@ -685,9 +693,12 @@ e2e("[PV-13] deleting one sticker and several: the confirmation, its safe defaul
   expect(await pm.dialogTitle()).toBe("Delete 2 stickers?");
   expect(await pm.dialogBody()).toContain("the pack is renumbered to fill the gaps");
   expect(await pm.dialogButtons()).toEqual(["Delete 2 stickers", "Cancel"]);
-  // SPM-112 (owner 2026-12-04): the confirmation shows preview and position only, no Emoji String
-  expect(await pm.page.locator("[data-slot=dialog-content] .pm-emoji").count()).toBe(0);
-  expect(await pm.dialogBody()).not.toContain("no emoji");
+  // SPM-112: no Emoji String of either sticker in the confirmation (both have one, so this can fail)
+  expect(emojis[0], "the fixture sticker has an Emoji String").not.toBe("");
+  expect(emojis[3], "the fixture sticker has an Emoji String").not.toBe("");
+  const bulkText = await pm.dialog.innerText();
+  expect(bulkText, "the confirmation does not show the first sticker's Emoji String").not.toContain(emojis[0]);
+  expect(bulkText, "the confirmation does not show the second sticker's Emoji String").not.toContain(emojis[3]);
   expect(await pm.focusedLabel()).toBe("Cancel");
   await pm.clickDialog("Delete 2 stickers");
   await pm.settle(400);

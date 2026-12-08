@@ -7,19 +7,20 @@
 // useToolsBodyScroll keeps true exactly while scrollHeight exceeds clientHeight.
 //
 // Both cases run at the window floor's width. The floor HEIGHT is 600 (tauri.conf.json). The first case needs the
-// left Select body to spill AND Paste to hang past its visible bottom. On Linux that happens at the 600 floor itself
-// (363px of content in a 332px body). On macOS Chromium (San Francisco metrics) Select is 344px: at 600 the body is
-// in scroll mode but scrolls only 12px and Paste (bottom 522) is fully visible above the body's visible bottom (523, inside its 1px border), so the
-// case runs at 580 (see LEFT_TOOLS_CLIP_HEIGHT), where the scroll is 32px, and then checks the real 600 floor
-// clips nothing. At 1100x600 the right panel's three tabs all fit, because their boxes give way (measured on this
+// left Select body to spill AND Paste to hang past its visible bottom, so it runs at 580 on every platform (see
+// LEFT_TOOLS_CLIP_HEIGHT): macOS Chromium (San Francisco metrics) measures Select at 344px, and at 600 the body is in
+// scroll mode but scrolls only 12px and Paste (bottom 522) is fully visible above the body's visible bottom (523, inside
+// its 1px border). At 580 the scroll is 32px and Paste hangs past it (522 against 503). Linux was not re-measured after
+// SPM-112's non-wrapping Tolerance row, so the case no longer relies on the 600 floor clipping there. The case then checks
+// that at the real 600 floor each category scrolls to its end with its last control inside the body.
+// At 1100x600 the right panel's three tabs all fit, because their boxes give way (measured on this
 // tree: the Actions box is 278.4px tall of its 545px cap, the Layers box keeps its 216px cap). The second case drops
 // the height to reach the right panel's own spill: measured thresholds on this tree, the body's client height is the
 // window height minus 268px, so Emoji (172px of content) spills below a ~440px window, Layers (109px) below a ~377px
 // window and Actions (54px) below a ~322px window. The 360px height is BELOW the production window's 600px minimum
 // (tauri.conf.json minHeight), reached only through the harness: at the floor itself the right panel's boxes give
-// way, so its body spills only below it. The case pins the scroll mechanism the owner rule describes. The production
-// window reaches that state for the LEFT panel at the floor on Linux (Paste clipped, item 44); on macOS Chromium the
-// floor scrolls by 12px without clipping Paste, and the clipped state needs the harness's 580.
+// way, so its body spills only below it. The case pins the scroll mechanism the owner rule describes. The left panel
+// reaches its scroll mode at the floor too (a 12px range on macOS Chromium), but the clipped-Paste state needs 580.
 import { expect } from "bun:test";
 import type { Locator } from "playwright-core";
 import { e2e } from "./harness/test";
@@ -27,9 +28,12 @@ import { FIX, LEFT_TOOLS_CLIP_HEIGHT, type Ed } from "./harness/editor";
 
 type BodyBox = { top: number; bottom: number; scrollTop: number; scrollHeight: number; clientHeight: number; clientWidth: number; scrollWidth: number; scroll: string | null };
 
-/** A panel body (`.editor-tools-body` inside the named aside): its box and its scroll state. */
+/** The scroll body of a panel (`.editor-tools-body` inside the named aside). */
+const bodyLoc = (e: Ed, aside: ".editor-tools" | ".editor-layers"): Locator => e.page.locator(`${aside} .editor-tools-body`);
+
+/** A panel body: its box and its scroll state. */
 const bodyOf = (e: Ed, aside: ".editor-tools" | ".editor-layers"): Promise<BodyBox> =>
-  e.page.locator(`${aside} .editor-tools-body`).evaluate((el) => {
+  bodyLoc(e, aside).evaluate((el) => {
     const r = el.getBoundingClientRect();
     return {
       top: r.top,
@@ -51,7 +55,7 @@ const boxOf = (e: Ed, sel: string | Locator) =>
   });
 
 e2e(
-  "[#44] Select tools panel at a height where Paste is clipped (the 1100x600 floor on Linux, 1100x580 on macOS): the body spills into scroll mode, Paste sits below its visible bottom until scrolled, and the click runs the real handler",
+  "[#44] Select tools panel at a height where Paste is clipped (1100x580 on every platform, where the 600 floor no longer clips Paste): the body spills into scroll mode, Paste sits below its visible bottom until scrolled, and the click runs the real handler",
   async (e) => {
     await e.openImage(FIX.photo);
     expect(await e.activeToolTab()).toBe("Select");
@@ -59,7 +63,7 @@ e2e(
     const body = await bodyOf(e, ".editor-tools");
     const bodyHeight = LEFT_TOOLS_CLIP_HEIGHT - 268;
     expect(body.clientHeight, "the body is the window height minus 268px").toBe(bodyHeight);
-    expect(body.scrollHeight, "the Select category is taller than that body (content 363px on Linux, 344px on macOS Chromium)").toBeGreaterThan(bodyHeight);
+    expect(body.scrollHeight, "the Select category is taller than that body (content 344px on macOS Chromium)").toBeGreaterThan(bodyHeight);
     expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
     expect(body.scroll, "spilling contents turn the scroll mode on").toBe("1");
     // The BODY must not overflow horizontally (the owner rule is vertical);
@@ -72,12 +76,12 @@ e2e(
     // The last control of the category: the clipboard's Paste button.
     const paste = e.btn("Paste (Ctrl+V)");
     const before = await boxOf(e, paste);
-    // SPM-112: the Tolerance row no longer wraps, so the category spills by only a few px (the body's
-    // bottom padding): Paste's box may end just inside the body's edge, but the body must still scroll.
-    expect(before.bottom, "Paste ends at or past the body's visible bottom, less its padding").toBeGreaterThan(body.bottom - 8);
+    // The body's VISIBLE bottom: inside its 1px border (as the 600-floor check below measures it).
+    const visibleBottom = await bodyLoc(e, ".editor-tools").evaluate((el) => el.getBoundingClientRect().top + el.clientTop + el.clientHeight);
+    expect(before.bottom, `Paste ends below the body's visible bottom (macOS Chromium at 580: 522 against ${visibleBottom})`).toBeGreaterThan(visibleBottom);
     expect(before.top, "…but it starts inside, so the clip is a partial one").toBeLessThan(body.bottom);
 
-    await e.page.locator(".editor-tools .editor-tools-body").evaluate((el) => void ((el as HTMLElement).scrollTop = el.scrollHeight));
+    await bodyLoc(e, ".editor-tools").evaluate((el) => void ((el as HTMLElement).scrollTop = el.scrollHeight));
     await e.settle(150);
     const scrolled = await bodyOf(e, ".editor-tools");
     expect(scrolled.scrollTop, "the body scrolled").toBeGreaterThan(0);
@@ -99,7 +103,7 @@ e2e(
     for (const tab of ["Select", "Text", "Paint", "Effects"] as const) {
       await e.toolTab(tab);
       await e.settle(150);
-      const end = await e.page.locator(".editor-tools .editor-tools-body").evaluate((el) => {
+      const end = await bodyLoc(e, ".editor-tools").evaluate((el) => {
         const body = el as HTMLElement;
         body.scrollTop = body.scrollHeight;
         const visibleBottom = body.getBoundingClientRect().top + body.clientTop + body.clientHeight;
