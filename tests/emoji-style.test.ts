@@ -6,6 +6,7 @@ import {
   EMOJI_STYLE_CHOICES,
   EMOJI_STYLE_STACKS,
   parseEmojiStyle,
+  systemEmojiLabel,
 } from "../src/emoji-style";
 
 /** The tail every style shares: keep in step with --font-emoji in styles.css. */
@@ -26,6 +27,13 @@ describe("EMOJI_STYLE_CHOICES", () => {
     for (const choice of EMOJI_STYLE_CHOICES) {
       expect(choice.label.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("systemEmojiLabel", () => {
+  test("names the platform's own emoji font", () => {
+    expect(systemEmojiLabel(true)).toBe("macOS (system Apple Color Emoji)");
+    expect(systemEmojiLabel(false)).toBe("Windows (system Segoe UI Emoji)");
   });
 });
 

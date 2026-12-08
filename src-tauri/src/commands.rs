@@ -152,18 +152,23 @@ pub fn repoint_library<R: Runtime>(
 /// the webview's FontFace can parse. Case-insensitive.
 const CUSTOM_EMOJI_FONT_EXTENSIONS: [&str; 3] = ["ttf", "otf", "woff2"];
 
-/// The cap is the engine's, not the app's: Blink — inside WebView2 —
-/// refuses a web font over 128 MiB (kMaxDecompressedSizeMb), and all JS
-/// then sees of that is an opaque "Invalid font data" with no hint of the
-/// real limit, so the app refuses such a font up front with a message
-/// naming the limit instead. The guard checks the file's size, which is
-/// exact for .ttf/.otf; a .woff2 under the cap can still decompress past
-/// kMaxDecompressedSizeMb and land on the engine's opaque refusal (woff2
-/// decoding is parked, SPEC v3 lot). The same guard covers the font
-/// library's copies once SPM-71 lands (the earlier 64 MiB cap was briefly
-/// raised to 256 MiB before being pinned to the engine's limit;
-/// .scratch/v2-path/issues/03-emoji-fonts.md, owner, 2026-11-27/28).
-const CUSTOM_EMOJI_FONT_MAX_BYTES: u64 = 128 * 1024 * 1024;
+/// The cap guards the font's trip through the app, not a single engine's
+/// refusal. It was pinned to Blink's 128 MiB web-font limit (WebView2's
+/// kMaxDecompressedSizeMb), whose only symptom in JS is an opaque "Invalid
+/// font data". The Mac's WKWebView (SPM-79) has no such limit: padded valid
+/// fonts of 16 MiB up to 1 GiB all loaded through `new FontFace(name,
+/// arrayBuffer).load()` (ADR-0005's SPM-79 amendment has the method), so the
+/// cap is now ours: the file is read whole, cached for the canvas, and sent
+/// to the webview as an ArrayBuffer, so an unbounded pick would pin memory
+/// for nothing. 512 MiB sits well above any real emoji font (Apple Color
+/// Emoji is 192 MB) and half of what was measured to load. The guard checks
+/// the file's size, exact for .ttf/.otf; a .woff2 under the cap can still
+/// decompress past what an engine accepts and land on its opaque refusal
+/// (woff2 decoding is parked, SPEC v3 lot). The same guard covers the font
+/// library's copies once SPM-71 lands (earlier caps: 64 MiB, briefly 256 MiB,
+/// then 128 MiB; .scratch/v2-path/issues/03-emoji-fonts.md, owner,
+/// 2026-11-27/28).
+const CUSTOM_EMOJI_FONT_MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Validate a picked custom emoji font path: suffix, existence, size cap.
 /// The command takes any path from the webview, so the guard (not the UI's
@@ -179,11 +184,12 @@ fn custom_emoji_font_problem(path: &str) -> Option<String> {
     }
     match fs::metadata(&p) {
         Ok(m) if m.len() > CUSTOM_EMOJI_FONT_MAX_BYTES => Some(format!(
-            "font file {path} is {} MB; the app's embedded web engine \
-             (WebView2) refuses web fonts over {} MB, so this one cannot \
-             be loaded — pick a smaller font file",
+            "font file {path} is {} MB; the app loads emoji fonts of up to {} MB \
+             (the file is held in memory and handed to the embedded web \
+             engine), so this one cannot be loaded — pick a smaller font \
+             file",
             // Ceiling for the file's size: truncating would quote a size
-            // smaller than reality — 128 MiB + 1 byte would print "128 MB",
+            // smaller than reality — the cap + 1 byte would print the cap's own "MB",
             // the very limit the message names. The limit itself is a whole
             // MiB, so plain division stays exact.
             m.len().div_ceil(1024 * 1024),
@@ -384,7 +390,8 @@ fn emoji_fonts<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &AppConfig) -> editor
                 sources.push(EmojiSource::Bytes(bytes));
             }
         }
-        // Nothing bundled: the system Segoe IS the style's font.
+        // Nothing bundled: the platform's system emoji font IS the style's
+        // font (the system tail below; "windows" is its stored name).
         EmojiStyle::Windows => {}
         EmojiStyle::Custom => {
             if let Some(path) = &cfg.custom_emoji_font_path {
@@ -400,7 +407,16 @@ fn emoji_fonts<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &AppConfig) -> editor
             }
         }
     }
-    for family in ["Segoe UI Emoji", "Noto Color Emoji"] {
+    // The platform's own emoji font first (SPM-79): Apple Color Emoji on a
+    // Mac, Segoe UI Emoji elsewhere (Windows still compiles, untested), then
+    // an installed Noto. The names are fontdb families; Apple's is a .ttc
+    // whose faces fontdb memory-maps and finds by this name.
+    let system_families: [&str; 2] = if cfg!(target_os = "macos") {
+        ["Apple Color Emoji", "Noto Color Emoji"]
+    } else {
+        ["Segoe UI Emoji", "Noto Color Emoji"]
+    };
+    for family in system_families {
         let query =
             fontdb::Query { families: &[fontdb::Family::Name(family)], ..fontdb::Query::default() };
         if let Some(id) = editor::text::system_fonts().query(&query) {
@@ -1098,28 +1114,26 @@ mod tests {
     fn custom_emoji_font_guard_passes_exactly_the_cap_and_refuses_one_byte_over() {
         let dir = tempfile::tempdir().unwrap();
         // The guard reads metadata().len() — the logical size — so set_len
-        // stands in for 128 MiB of bytes without writing them to disk.
+        // stands in for 512 MiB of bytes without writing them to disk.
         let at_cap = dir.path().join("at-cap.ttf");
         fs::File::create(&at_cap)
             .unwrap()
             .set_len(CUSTOM_EMOJI_FONT_MAX_BYTES)
             .unwrap();
-        // Exactly at the engine's limit: still loadable, so no problem.
+        // Exactly at the cap: still loadable, so no problem.
         assert_eq!(custom_emoji_font_problem(at_cap.to_str().unwrap()), None);
-        // One byte over: refused, naming the engine's 128 MB web-font
-        // limit so the message reads as the engine's known bound, not an
-        // arbitrary app cap — and quoting the file's size CEILED, never
-        // truncated: a size smaller than reality (128 MiB + 1 byte
-        // printing "128 MB", the limit itself) would contradict the
-        // refusal.
+        // One byte over: refused, naming the cap, and quoting the file's
+        // size CEILED, never truncated: a size smaller than reality
+        // (512 MiB + 1 byte printing "512 MB", the limit itself) would
+        // contradict the refusal.
         let over = dir.path().join("over.ttf");
         fs::File::create(&over)
             .unwrap()
             .set_len(CUSTOM_EMOJI_FONT_MAX_BYTES + 1)
             .unwrap();
         let problem = custom_emoji_font_problem(over.to_str().unwrap()).unwrap();
-        assert!(problem.contains("129 MB"));
-        assert!(problem.contains("128 MB"));
-        assert!(problem.contains("WebView2"));
+        assert!(problem.contains("513 MB"));
+        assert!(problem.contains("512 MB"));
+        assert!(!problem.contains("WebView2"));
     }
 }

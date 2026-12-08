@@ -18,6 +18,7 @@ import {
   getCustomEmojiFontPath,
   getEmojiStylePreference,
   parseEmojiStyle,
+  systemEmojiFont,
 } from "../emoji-style";
 import { chooseScrollMode, getScrollMode, parseScrollMode, SCROLL_MODE_CHOICES } from "../scroll-mode";
 import { confirmChoice } from "../react/app-dialog";
@@ -246,7 +247,7 @@ function EmojiCard() {
       <p className="message emoji-font-problem" role="alert" hidden={preference !== "custom"}>{problem ?? ""}</p>
       <p className="message" role="alert">{styleMessage.text}</p>
       <p className="muted">
-        How emoji are drawn everywhere in the app. Android bundles Noto Color Emoji; Windows uses the system's Segoe UI Emoji; Custom uses a font file of yours, read from where it is — a broken or deleted file falls back to Android.
+        How emoji are drawn everywhere in the app. Android bundles Noto Color Emoji; the system option uses the system's {systemEmojiFont()}; Custom uses a font file of yours, read from where it is — a broken or deleted file falls back to Android.
       </p>
     </div>
   );

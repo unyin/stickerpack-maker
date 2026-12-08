@@ -19,7 +19,9 @@ pub enum EmojiStyle {
     Android,
     /// Bundled Twemoji.
     Twemoji,
-    /// System Segoe UI Emoji; nothing bundled.
+    /// The platform's system emoji font (Apple Color Emoji on a Mac, Segoe UI
+    /// Emoji on Windows); nothing bundled. Stored as `"windows"` since
+    /// SPM-17: the value is kept so existing configs load (SPM-79).
     Windows,
     /// A local font file the user picked; the path is stored, never shipped.
     Custom,

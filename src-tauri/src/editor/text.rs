@@ -6,26 +6,25 @@
 //! Linux), looked up by family name. ab_glyph reads each glyph's outline and
 //! metrics; tiny-skia fills the outlines, anti-aliased, as one path.
 //!
-//! Since SPM-20 a character the chosen font lacks is no longer lost: it
-//! falls back per character — a fixed preference list first, then any
-//! installed face whose cmap covers it — and an emoji-presentation
-//! character is drawn IN COLOUR from the style's emoji font chain
-//! (super::emoji), never as a monochrome outline (SPEC §5). That colour is
-//! COLR layers or, since SPM-69, a bitmap emoji strike (CBDT/CBLC or PNG
-//! sbix) scaled from the strike's own pixels: both are painted into the same
-//! box, so the emoji ink the box grows for is the ink that lands. Layout stays
-//! no-shaping (SPM-9's line): lines split at '\n', left-aligned, kerned
-//! with the chosen font's `kern` table; what the emoji font ligates with
-//! plain GSUB ligatures (ZWJ sequences, flags, keycaps), we ligate, and a
-//! joiner nothing consumes draws nothing. The font size is the em size in
-//! px, as CSS `font-size`; lines are the chosen font's own line height
-//! apart (ascent + descent + line gap, CSS `line-height: normal`), and
-//! fallback and emoji glyphs scale to the same em size. The layer's **box**
-//! is the layout box (the widest line by the lines' height) grown to
-//! include any ink that overhangs it — fallback and emoji ink included —
-//! rounded out to whole pixels: the webview measures text layers by this
-//! box, so "longest side exactly 512" holds for text as it does for
-//! images.
+//! Since SPM-20 a character the chosen font lacks is no longer lost: it falls
+//! back per character — a fixed preference list first, then any installed
+//! face whose cmap covers it — and an emoji-presentation character is drawn
+//! IN COLOUR from the style's emoji font chain (super::emoji), never as a
+//! monochrome outline (SPEC §5). That colour is COLR layers or, since SPM-69,
+//! a bitmap emoji strike (CBDT/CBLC or PNG sbix) scaled from the strike's own
+//! pixels: both are painted into the same box, so the emoji ink the box grows
+//! for is the ink that lands. Layout stays no-shaping (SPM-9's line): lines
+//! split at '\n', left-aligned, kerned with the chosen font's `kern` table;
+//! emoji RUNS alone (ZWJ sequences, flags, keycaps, skin tones) are shaped,
+//! with rustybuzz (SPM-79: GSUB and AAT `morx`), and a joiner nothing
+//! consumes draws nothing. The font size is the em size in px, as CSS
+//! `font-size`; lines are the chosen font's own line height apart (ascent +
+//! descent + line gap, CSS `line-height: normal`), and fallback and emoji
+//! glyphs scale to the same em size. The layer's **box** is the layout box
+//! (the widest line by the lines' height) grown to include any ink that
+//! overhangs it — fallback and emoji ink included — rounded out to whole
+//! pixels: the webview measures text layers by this box, so "longest side
+//! exactly 512" holds for text as it does for images.
 //!
 //! Since SPM-18 an optional outline (colour, width) strokes those same
 //! monochrome outlines BEHIND the fill — round joins, the width being the
@@ -1122,8 +1121,8 @@ mod tests {
 
     #[test]
     fn emoji_runs_ligate_in_the_real_fonts() {
-        // A family emoji is ONE colour glyph in Noto (plain GSUB
-        // ligatures, no shaping), and a keycap ligates with the VS16
+        // A family emoji is ONE colour glyph in Noto (its GSUB ligatures,
+        // run through rustybuzz), and a keycap ligates with the VS16
         // dropped — Noto does not cmap-map VS16 at all, so its ligature
         // is 5 + keycap mark directly (the browser's shaper drops
         // unmapped default-ignorables the same way).
@@ -1164,6 +1163,44 @@ mod tests {
                 "{text}: the box matches the ligature"
             );
         }
+    }
+
+    /// SPM-79: Apple Color Emoji has no GSUB, so its ZWJ sequences, flags,
+    /// keycaps and skin tones are AAT `morx`; shaping the run with rustybuzz
+    /// reduces each to ONE sbix bitmap glyph. Skipped when the font is absent.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn apple_color_emoji_runs_reduce_to_one_bitmap_glyph() {
+        let sys = system_fonts();
+        let query = fontdb::Query {
+            families: &[fontdb::Family::Name("Apple Color Emoji")],
+            ..fontdb::Query::default()
+        };
+        let Some(id) = sys.query(&query) else {
+            eprintln!("Apple Color Emoji not installed; skipped");
+            return;
+        };
+        let chain = EmojiFonts::new(vec![EmojiSource::System(id)]);
+        for text in ["😀", "👨\u{200D}👩\u{200D}👧", "🇯🇵", "👍🏽", "5\u{FE0F}\u{20E3}"] {
+            let run: Vec<char> = text.chars().collect();
+            let glyphs = chain.resolve_run(sys, &run, 100.0).unwrap_or_else(|| panic!("{text:?} resolves"));
+            assert_eq!(glyphs.len(), 1, "{text:?} is one glyph");
+            assert!(glyphs[0].bitmap_ppem.is_some(), "{text:?} is an sbix bitmap glyph");
+            assert!(glyphs[0].advance > 0.0);
+        }
+        // End to end: pixels come out, and a render is quick (the 192 MB
+        // .ttc is memory-mapped by fontdb, not read per call).
+        let started = std::time::Instant::now();
+        let out = render(sys, &chain, &TextSpec {
+            text: "😀 👨\u{200D}👩\u{200D}👧 🇯🇵 👍🏽 5\u{FE0F}\u{20E3}".into(),
+            font_family: "Apple Color Emoji".into(),
+            font_size: 100.0,
+            color: "#000000".into(),
+            outline: None,
+        })
+        .unwrap();
+        eprintln!("SPM-79 emoji render: {:?}", started.elapsed());
+        assert!(out.image.pixels.chunks(4).any(|p| p[3] == 255));
     }
 
     // ---- SPM-69: bitmap emoji ----

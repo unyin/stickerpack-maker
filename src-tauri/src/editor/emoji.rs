@@ -4,12 +4,13 @@
 //!
 //! The chain mirrors the webview's font stacks (`EMOJI_STYLE_STACKS` in
 //! src/emoji-style.ts) with the style's bundled font first: Android (Noto),
-//! Twemoji, Windows (system Segoe UI Emoji) or the custom file, then the
-//! system emoji fonts behind them. A character whose glyph a chain font
-//! covers IN COLOUR is drawn from that font; an emoji font that only has a
-//! monochrome glyph is skipped for it (SPEC §5: emoji are never drawn as
-//! monochrome outlines), and if no font in the chain colour-covers the
-//! character it falls back to the text chain like any other character.
+//! Twemoji, the platform system font (Apple Color Emoji, Segoe UI Emoji) or
+//! the custom file, then the system emoji fonts behind them. A character
+//! whose glyph a chain font covers IN COLOUR is drawn from that font; an
+//! emoji font that only has a monochrome glyph is skipped for it (SPEC §5:
+//! emoji are never drawn as monochrome outlines), and if no font in the chain
+//! colour-covers the character it falls back to the text chain like any other
+//! character.
 //!
 //! Colour painting uses ttf-parser's COLR painter (v0 and v1) over
 //! tiny-skia: each layer's outline filled with its CPAL colour or gradient,
@@ -25,13 +26,13 @@
 //! look slightly soft where it tops out at 96 px (SPEC §6); SVG-in-OpenType
 //! stays unpainted (rejected, §9).
 //!
-//! Emoji runs (ZWJ sequences, flags, keycaps, skin tones) are reduced with
-//! the chain font's own plain GSUB ligature lookups — no general shaping
-//! (SPM-9's line is kept): what the emoji font ligates, we ligate. A joiner
-//! or presentation selector that nothing consumes draws nothing, the
-//! browser's default-ignorable behaviour.
+//! Emoji runs (ZWJ sequences, flags, keycaps, skin tones) are SHAPED with
+//! rustybuzz (SPM-79), and only they are: it applies the chain font's GSUB
+//! ligatures and its AAT `morx` tables (Apple Color Emoji has no GSUB) alike.
+//! Ordinary text layout stays unshaped (SPM-9's line; full shaping is parked
+//! as SPM-116). A joiner or presentation selector that nothing consumes
+//! draws nothing, the browser's default-ignorable behaviour.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use fontdb::Database;
@@ -55,7 +56,7 @@ pub enum EmojiSource {
     /// Font bytes in memory: a bundled font from the app's assets or the
     /// custom style's file read from its stored path.
     Bytes(Arc<Vec<u8>>),
-    /// A system font face (Segoe UI Emoji, an installed Noto), by fontdb id.
+    /// A system font face (Apple Color Emoji, Segoe UI Emoji, an installed Noto), by fontdb id.
     System(fontdb::ID),
 }
 
@@ -78,15 +79,17 @@ impl EmojiFonts {
         Self { sources }
     }
 
-    /// Run `work` with the source's parsed face. `None` when the source is
-    /// not loadable (an unloadable custom font, say) — the chain moves on.
-    pub(super) fn with_source<T>(&self, fonts: &Database, index: usize, work: impl FnOnce(&Face) -> T) -> Option<T> {
+    /// Run `work` with the source's face as rustybuzz's (which derefs to
+    /// ttf-parser's, so it serves painting and shaping alike). `None` when
+    /// the source is not loadable (an unloadable custom font, say) — the
+    /// chain moves on.
+    pub(super) fn with_source<T>(&self, fonts: &Database, index: usize, work: impl FnOnce(&rustybuzz::Face) -> T) -> Option<T> {
         match &self.sources[index] {
             // Bundled and custom fonts are single-face .ttf files.
-            EmojiSource::Bytes(bytes) => Face::parse(bytes, 0).ok().map(|face| work(&face)),
+            EmojiSource::Bytes(bytes) => rustybuzz::Face::from_slice(bytes, 0).map(|face| work(&face)),
             EmojiSource::System(id) => fonts
                 .with_face_data(*id, |data, index| {
-                    Face::parse(data, index).ok().map(|face| work(&face))
+                    rustybuzz::Face::from_slice(data, index).map(|face| work(&face))
                 })
                 .flatten(),
         }
@@ -100,9 +103,8 @@ impl EmojiFonts {
     /// A single character takes the first font that has a colour glyph for
     /// it. A longer run (a ZWJ sequence, a flag pair, a keycap) is resolved
     /// as a whole: the first font that covers every content character and
-    /// whose plain GSUB ligatures reduce the run, with every surviving
-    /// glyph a colour glyph, wins. Joiners a ligature does not consume
-    /// (Noto does not cmap-map VS16, say) contribute notdef and vanish.
+    /// whose shaping (GSUB or AAT morx) leaves only colour glyphs wins.
+    /// Joiners the shaping does not consume vanish.
     pub(super) fn resolve_run(&self, fonts: &Database, run: &[char], size: f32) -> Option<Vec<EmojiGlyph>> {
         for index in 0..self.sources.len() {
             // An unloadable source or a face that does not colour-cover the
@@ -155,146 +157,80 @@ pub(super) fn png_strike<'a>(
 
 /// Resolve a run against one face, or `None` when the face does not
 /// colour-cover it (see `EmojiFonts::resolve_run`).
-fn resolve_in(face: &Face, source: usize, run: &[char], size: f32) -> Option<Vec<EmojiGlyph>> {
+///
+/// The run is SHAPED with rustybuzz (SPM-79): it runs the font's GSUB
+/// ligatures (Noto, Twemoji, custom fonts) and its AAT `morx` tables (Apple
+/// Color Emoji has no GSUB at all) through one path. Only emoji runs are
+/// shaped; ordinary text layout stays unshaped (SPM-9's line, SPM-116).
+fn resolve_in(face: &rustybuzz::Face, source: usize, run: &[char], size: f32) -> Option<Vec<EmojiGlyph>> {
     let upem = face.units_per_em() as f32;
     // Advances are font units whatever the ink is, so they scale by the em.
     let em = size / upem;
     // The strike to ask for: ttf-parser picks the smallest strike at or above
     // this ppem, else the largest (SPM-69's rule for free).
     let ppem = (size.round() as u16).max(1);
-    // Glyph ids as the font sees them, each with its ignorable flag. An
-    // ignorable the font does not even cmap-map (Noto maps no VS16) is
-    // dropped up front, as the browser's shaper drops unmapped
-    // default-ignorables: the font's ligatures do not expect it as a
-    // component (Noto's keycap is 5 + mark directly), while a mapped one
-    // (Noto's ZWJ) is a real component and must stay.
-    let mut ids: Vec<(GlyphId, bool)> = Vec::with_capacity(run.len());
-    for &c in run {
-        let id = face.glyph_index(c);
-        if is_ignorable(c) && id.is_none() {
-            continue;
-        }
-        ids.push((id.unwrap_or(GlyphId(0)), is_ignorable(c)));
-    }
-    if ids.is_empty() {
+    if run.is_empty() {
         return None;
     }
-    // The run's surviving glyphs, ligature-reduced. A single glyph cannot
-    // ligate with anything: no GSUB walk.
-    let items = if ids.len() > 1 { reduce(face, &ids)? } else { vec![ids[0]] };
-    let mut glyphs = Vec::with_capacity(items.len());
-    for (id, ignorable) in items {
-        if ignorable {
-            continue; // a joiner nothing consumed: default-ignorable, vanishes
-        }
-        // Monochrome coverage in an emoji font is not emoji drawing
-        // (SPEC §5): a font that only outlines the character loses it. COLR
-        // layers are preferred — sharp at any size — and since SPM-69 a PNG
-        // bitmap strike stands in for them: the glyph's ink is then the
-        // strike's pixels, scaled from the strike rather than the em.
-        let (scale, bitmap_ppem) = if face.is_color_glyph(id) {
-            (em, None)
+    // One cluster per character (the Characters level, the cluster value is
+    // the char's index in the run), so a hidden joiner a shaped glyph does not
+    // consume keeps its own cluster and can be told from content.
+    let mut buffer = rustybuzz::UnicodeBuffer::new();
+    for (i, &c) in run.iter().enumerate() {
+        buffer.add(c, i as u32);
+    }
+    buffer.set_direction(rustybuzz::Direction::LeftToRight);
+    buffer.set_cluster_level(rustybuzz::BufferClusterLevel::Characters);
+    let shaped = rustybuzz::shape(face, &[], buffer);
+    let infos = shaped.glyph_infos();
+    let mut glyphs = Vec::with_capacity(infos.len());
+    let positions = shaped.glyph_positions();
+    for (info, position) in infos.iter().zip(positions) {
+        // The chars this glyph stands for: its cluster up to the next
+        // cluster after it (ligature clusters merge to their first char).
+        let start = info.cluster as usize;
+        let end = infos
+            .iter()
+            .map(|i| i.cluster as usize)
+            .filter(|&c| c > start)
+            .min()
+            .unwrap_or(run.len());
+        let id = GlyphId(info.glyph_id as u16);
+        let covered = &run[start.min(run.len())..end.min(run.len())];
+        // COLR layers are preferred — sharp at any size — and since SPM-69 a
+        // PNG bitmap strike stands in for them: the glyph's ink is then the
+        // strike's pixels, scaled from the strike rather than the em. A
+        // notdef or monochrome glyph has neither, so it is no colour glyph.
+        let ink = if id == GlyphId(0) {
+            None
+        } else if face.is_color_glyph(id) {
+            Some((em, None))
         } else {
-            let image = png_strike(face, id, ppem)?;
-            (size / image.pixels_per_em as f32, Some(image.pixels_per_em))
+            png_strike(face, id, ppem)
+                .map(|image| (size / image.pixels_per_em as f32, Some(image.pixels_per_em)))
         };
-        let advance = face.glyph_hor_advance(id)? as f32 * em;
+        let Some((scale, bitmap_ppem)) = ink else {
+            // A joiner or presentation selector nothing consumed vanishes,
+            // as the browser's default-ignorables do; any other uncovered
+            // or monochrome character means this font does not cover the
+            // run. Monochrome coverage in an emoji font is not emoji drawing
+            // (SPEC §5).
+            if covered.iter().all(|&c| is_ignorable(c)) {
+                continue;
+            }
+            return None;
+        };
+        // The shaper's own advance (font units, scaled like hmtx's).
+        let advance = position.x_advance as f32 * em;
         glyphs.push(EmojiGlyph { source, id, advance, scale, bitmap_ppem });
     }
     Some(glyphs)
-}
-
-/// Greedy left-to-right ligature reduction of a run's glyph sequence: at
-/// each position, the FIRST stored ligature whose components match wins,
-/// exactly as a no-shaping engine applies a plain LookupType-4. After the
-/// unmapped-ignorable pre-drop, a notdef means a real content character
-/// this font lacks, so the face does not cover the run.
-fn reduce(face: &Face, ids: &[(GlyphId, bool)]) -> Option<Vec<(GlyphId, bool)>> {
-    let mut ligatures = LigatureCache::new(face);
-    let mut out = Vec::with_capacity(ids.len());
-    let mut i = 0;
-    while i < ids.len() {
-        if let Some((lig, len)) = ligatures.ligate(&ids[i..]) {
-            out.push((lig, false));
-            i += len + 1;
-            continue;
-        }
-        if ids[i].0 == GlyphId(0) {
-            return None; // a content character this font lacks
-        }
-        out.push(ids[i]);
-        i += 1;
-    }
-    Some(out)
 }
 
 /// A run character that draws nothing when nothing consumes it: the joiner
 /// and the presentation selector (the browser's default-ignorables).
 fn is_ignorable(c: char) -> bool {
     is_zwj(c) || is_vs16(c)
-}
-
-/// Plain GSUB ligature substitutions (LookupType 4) looked up by first
-/// glyph and cached: first glyph id -> its ligatures in stored order, each
-/// as (ligature glyph, component glyph ids after the first). No features,
-/// no context: emoji fonts ligate emoji runs with plain lookups, which is
-/// the no-shaping allowance this module takes. Ligatures from notdef are
-/// skipped: no font ligates real content out of notdef.
-struct LigatureCache<'a, 'f> {
-    face: &'a Face<'f>,
-    cache: HashMap<GlyphId, Vec<(GlyphId, Vec<GlyphId>)>>,
-}
-
-impl<'a, 'f> LigatureCache<'a, 'f> {
-    fn new(face: &'a Face<'f>) -> Self {
-        Self { face, cache: HashMap::new() }
-    }
-
-    /// The first ligature at the head of `ids` (first glyph included) that
-    /// the font stores, with how many glyphs it consumes.
-    fn ligate(&mut self, ids: &[(GlyphId, bool)]) -> Option<(GlyphId, usize)> {
-        let face = self.face;
-        let set = self
-            .cache
-            .entry(ids[0].0)
-            .or_insert_with(|| ligatures_for(face, ids[0].0));
-        for (lig, components) in set {
-            let covered = ids.len() > components.len()
-                && ids[1..=components.len()].iter().map(|(g, _)| *g).eq(components.iter().copied());
-            if covered {
-                return Some((*lig, components.len()));
-            }
-        }
-        None
-    }
-}
-
-/// One first glyph's ligatures from every plain ligature lookup in the
-/// face, in stored order.
-fn ligatures_for(face: &Face, first: GlyphId) -> Vec<(GlyphId, Vec<GlyphId>)> {
-    let mut out = Vec::new();
-    let Some(gsub) = face.tables().gsub else { return out };
-    for i in 0..gsub.lookups.len() {
-        let Some(lookup) = gsub.lookups.get(i) else { continue };
-        for s in 0..lookup.subtables.len() {
-            let Some(ttf_parser::gsub::SubstitutionSubtable::Ligature(table)) =
-                lookup.subtables.get::<ttf_parser::gsub::SubstitutionSubtable>(s)
-            else {
-                continue;
-            };
-            // Coverage maps the first glyph to its ligature set.
-            let Some(set_index) = table.coverage.get(first) else { continue };
-            let Some(set) = table.ligature_sets.get(set_index) else { continue };
-            for l in 0..set.len() {
-                if let Some(lig) = set.get(l) {
-                    if lig.glyph != GlyphId(0) {
-                        out.push((lig.glyph, lig.components.into_iter().collect()));
-                    }
-                }
-            }
-        }
-    }
-    out
 }
 
 // ---- Routing predicates (the run domain) ----

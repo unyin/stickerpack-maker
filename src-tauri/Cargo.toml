@@ -47,7 +47,7 @@ fontdb = "0.24"
 ab_glyph = "0.2"
 # Emoji colour layers and fallback cmaps (SPM-20): the same version fontdb
 # already pulls in, so no extra copy — read directly here for COLR/CPAL
-# painting, GSUB emoji ligatures and cmap coverage checks.
+# painting and cmap coverage checks.
 ttf-parser = "0.25"
 # Outline and fuzzy glow (SPM-8): Euclidean distance transform and box
 # blurs. No default features: no rayon, and `image` stays as configured above.
@@ -68,6 +68,10 @@ webp = { version = "0.3", default-features = false }
 # for the Paste button. Its default `image-data` feature is what carries the
 # pixels; on Windows arboard writes both formats itself.
 arboard = "3.7"
+# Emoji RUN shaping only (SPM-79): GSUB ligatures and AAT `morx` (Apple Color
+# Emoji has no GSUB) through one path. 0.20 depends on the same ttf-parser
+# 0.25, so there is no second copy. Ordinary text layout stays unshaped.
+rustybuzz = "0.20"
 
 # Native file drag-out of the Upload list (SPM-21): CrabNebula's `drag`,
 # OLE DoDragDrop with a CF_HDROP file list on Windows (the v1 target). Not
