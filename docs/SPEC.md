@@ -18,7 +18,8 @@ dragged straight out of the app or from the explorer.
 
 ## 2. Platform and stack
 
-- Windows v1; macOS later, Linux maybe. (ADR-0001)
+- Windows v1; macOS port in progress (EPIC-11): Apple Silicon only, ad-hoc signed, not
+  notarized (owner, 2026-11-30); Linux maybe. (ADR-0001)
 - **Tauri**: Rust core (files, library, SQLite) + web-frontend canvas editor.
 - Background removal runs offline via ONNX with a one-time model download. ONNX runs in Rust
   (`ort`, ONNX Runtime linked statically) with the ISNet general-use model (ADR-0006).

@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{env, fs, process::Command};
 
 fn main() {
     limits();
@@ -9,6 +9,10 @@ fn main() {
     println!("cargo:rerun-if-changed=icons");
     let target = env::var("TARGET").unwrap_or_default();
     let msvc = target.contains("windows") && target.contains("msvc");
+    // macOS: the static ONNX Runtime needs compiler-rt (link_compiler_rt).
+    if target.contains("apple-darwin") {
+        link_compiler_rt();
+    }
     let attributes = tauri_build::Attributes::new();
     // On Windows MSVC the app manifest moves from tauri-build's resource
     // compiler to linker arguments (embed_manifest below): the resource
@@ -43,6 +47,38 @@ fn embed_manifest() {
     println!("cargo:rerun-if-changed={}", manifest.display());
     println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+}
+
+/// Link clang's compiler-rt on macOS. ONNX Runtime is linked statically, and
+/// its CoreML objects use `@available`, which compiles to calls to
+/// `__isPlatformVersionAtLeast`. That symbol lives in compiler-rt
+/// (`libclang_rt.osx.a`, in the compiler's resource dir), and rustc links
+/// with -nodefaultlibs, so nothing pulls it in: the link fails with
+/// "Undefined symbols ... ___isPlatformVersionAtLeast". Name the archive
+/// explicitly. A missing compiler or archive fails the build with a message,
+/// not with the linker's symbol error.
+fn link_compiler_rt() {
+    const CC_QUERY: &str = "cc -print-resource-dir";
+    let output = Command::new("cc")
+        .arg("-print-resource-dir")
+        .output()
+        .unwrap_or_else(|e| panic!("cannot run `{CC_QUERY}` (needed to find clang's compiler-rt): {e}"));
+    assert!(
+        output.status.success(),
+        "`{CC_QUERY}` failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let resource_dir = String::from_utf8(output.stdout)
+        .unwrap_or_else(|e| panic!("`{CC_QUERY}` printed non-UTF-8: {e}"));
+    let dir = PathBuf::from(resource_dir.trim()).join("lib/darwin");
+    let archive = dir.join("libclang_rt.osx.a");
+    assert!(
+        archive.is_file(),
+        "clang's compiler-rt archive is missing: {} (install the Xcode Command Line Tools)",
+        archive.display()
+    );
+    println!("cargo:rustc-link-search=native={}", dir.display());
+    println!("cargo:rustc-link-lib=static=clang_rt.osx");
 }
 
 /// Every sticker, thumbnail, import and text limit (SPEC §6-7) has ONE definition,
