@@ -1319,15 +1319,16 @@ pass.
     chain font that only outlines it is skipped — while plain digits and other
     text-presentation characters never leave the text font. Emoji runs (ZWJ sequences,
     flags, keycaps) are shaped with rustybuzz (SPM-79: GSUB and AAT `morx`), emoji runs only;
-    text stays unshaped (full shaping parked as SPM-116, SPM-9's line, now explicit), and a joiner nothing consumes draws
-    nothing. Known residual: below about 29 px, the installed Apple Color Emoji advances about 1 px wider per emoji in the DOM than on the canvas, likely its `trak` table (tight track, stops 0/9/16/22/29 pt), which the canvas does not apply (measured at 24 px, 25 vs 24 px; none seen at ≥64 px; follow-up SPM-120). Bitmap emoji ARE painted on the canvas (SPM-69): a custom emoji font that
+    text stays unshaped (full shaping parked as SPM-116, SPM-9's line, now explicit), and a
+    joiner nothing consumes draws nothing. Known residuals with the installed Apple Color
+    Emoji (ADR-0005, SPM-79): the canvas places it 1/8 em higher than the editing overlay,
+    where CoreText draws it; a scaled-up layer's emoji come out soft because the strike is
+    picked by the font size, not the size in the sticker (both SPM-121); and below about
+    29 px it advances about 1 px narrower than in the DOM (`trak`, SPM-120). Bitmap emoji ARE painted on the canvas (SPM-69): a custom emoji font that
     carries its colour as CBDT/CBLC bitmaps or PNG sbix draws instead of falling back to
     Noto — the strike nearest at or above the text's size is chosen (the largest when none
     is that big), decoded, scaled and composited in the same tiny-skia path as COLR layers,
-    placed by the strike's own metrics with its origin snapped to whole pixels, so a strike
-    at its own size paints 1:1 and sharp (SPM-79); the installed Apple Color Emoji sits
-    1/8 em lower than its sbix data, where CoreText draws it (ADR-0005). Above the font's
-    biggest strike emoji upscale and
+    placed by the strike's own metrics. Above the font's biggest strike emoji upscale and
     look slightly soft: the owner's font tops out at a 96 px strike, and the DOM has the
     same limit. Limits (owner decision 2026-11-24, amended by SPM-69): a custom emoji font
     the Rust parser still cannot colour-paint (woff2 bytes) renders in the DOM but the
