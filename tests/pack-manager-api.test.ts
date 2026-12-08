@@ -68,10 +68,10 @@ test("Pack Manager wrappers send the expected commands and argument keys", async
   ]);
 });
 
-test("the sticker picker filters PNG/WEBP and always returns a list", async () => {
+test("the sticker picker lists every Editor-importable format and always returns a list", async () => {
   expect(await api.pickStickerFiles(true, "Add")).toEqual(["C:\\a.png", "C:\\b.webp"]);
   expect(await api.pickStickerFiles(false, "Replace")).toEqual(["C:\\a.png"]);
-  expect(dialogOptions[0].filters).toEqual([{ name: "Stickers (PNG, WEBP)", extensions: ["png", "webp"] }]);
+  expect(dialogOptions[0].filters).toEqual([{ name: "Images", extensions: ["jpg", "jpeg", "jfif", "png", "webp"] }]);
 });
 
 test("send failures are recognised by shape", () => {

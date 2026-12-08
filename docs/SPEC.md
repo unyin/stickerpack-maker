@@ -460,7 +460,9 @@ or Settings, a long pack Title).
 
 ### Replacement rules
 - *Drop-in*: file must already be a valid sticker (PNG/WEBP, one side exactly 512 px,
-  ≤512 KB). Non-conforming files are **hard-blocked** with "open in editor / cancel".
+  ≤512 KB). Non-conforming files are **hard-blocked** with "open in editor / cancel". The Replace picker
+  lists the Editor's formats too, and a picked JPEG is hard-blocked the same way (owner,
+  2026-12-08, SPM-113).
 - *Editor*: edit the existing flattened image, or edit a new image, then save into the slot. The
   hard-blocked drop-in's "open in editor" opens the picked file with the slot as the session's
   origin, so saving offers **Replace #N in <pack>** (the default), per §6.
@@ -681,6 +683,9 @@ every sticker in order with its emoji, to copy from. All of it is owner decision
   Explorer's view order (owner decision 2026-11-21); invalid files rejected per-file with an
   "open in editor" option. Imported stickers get no emoji; empty-emoji stickers are flagged.
   A drop imports only while the Pack view is on screen; on the Editor a drop opens there (§6).
+  The picker lists the Editor's formats (PNG, JPEG, WEBP). A picked JPEG is rejected per-file
+  like a dropped one, with its reason and "open in editor". Sticker files stay PNG or WEBP,
+  added as-is, never converted (owner, 2026-12-08, SPM-113).
 - Pack-view messages that stay until dismissed (notices such as "Checked the pack folder…"
   and the import summary) have an **X** on the left as well as **Dismiss** on the right
   (owner decision 2026-11-22).

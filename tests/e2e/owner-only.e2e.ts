@@ -125,10 +125,10 @@ e2e("[O-08] every native picker asks the dialog plugin for the right filters, mu
   expect(openImage.filters).toEqual([{ name: "Images", extensions: ["jpg", "jpeg", "jfif", "png", "webp"] }]);
   expect(openImage.defaultPath, "the Editor's Open image passes no start path by design (editor/api.ts pickImageFile)").toBeUndefined();
   expect(addImages).toMatchObject({ directory: false, multiple: true, title: "Add stickers to this pack" });
-  expect(addImages.filters).toEqual([{ name: "Stickers (PNG, WEBP)", extensions: ["png", "webp"] }]);
+  expect(addImages.filters).toEqual([{ name: "Images", extensions: ["jpg", "jpeg", "jfif", "png", "webp"] }]);
   expect(addImages.defaultPath, "Add images… passes no start path by design (pack-manager/api.ts pickStickerFiles)").toBeUndefined();
   expect(replace).toMatchObject({ directory: false, multiple: false, title: "Replace sticker #1" });
-  expect(replace.filters).toEqual([{ name: "Stickers (PNG, WEBP)", extensions: ["png", "webp"] }]);
+  expect(replace.filters).toEqual([{ name: "Images", extensions: ["jpg", "jpeg", "jfif", "png", "webp"] }]);
   expect(replace.defaultPath, "Replace… passes no start path by design (pack-manager/api.ts pickStickerFiles)").toBeUndefined();
   expect(thumb).toMatchObject({ directory: false, multiple: false, title: "Choose an image for the thumbnail" });
   expect(thumb.filters).toEqual([{ name: "Images", extensions: ["jpg", "jpeg", "jfif", "png", "webp"] }]);

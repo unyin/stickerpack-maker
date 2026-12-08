@@ -3,6 +3,7 @@
 // sync with the Rust side (serde rename_all = "camelCase").
 import { invoke } from "@tauri-apps/api/core";
 import { openNativePicker } from "../dialog-seam";
+import { IMAGE_FILTER } from "../shared/import-extensions";
 
 export type PackStatus = "draft" | "live";
 export type StickerFormat = "png" | "webp";
@@ -160,16 +161,18 @@ export const revealPack = (packId: number) => invoke<void>("reveal_pack", { pack
 export const stickerImage = (stickerId: number) => invoke<ArrayBuffer>("sticker_image", { stickerId });
 export const thumbnailImage = (packId: number) => invoke<ArrayBuffer>("thumbnail_image", { packId });
 
-/** Extensions a sticker file may have (SPEC §7). */
-export const STICKER_EXTENSIONS = ["png", "webp"];
-
-/** Native picker for sticker files. Returns [] when cancelled. */
+/**
+ * Native picker for sticker files. Returns [] when cancelled. It lists every format
+ * the Editor imports, not just PNG and WEBP (SPEC §5 Bulk import, SPM-113): a picked
+ * JPEG goes through the same per-file check as a dropped one and is rejected with
+ * "Open in editor". Sticker files themselves stay PNG/WEBP (SPEC §7).
+ */
 export async function pickStickerFiles(multiple: boolean, title: string): Promise<string[]> {
   const selected = await openNativePicker({
     directory: false,
     multiple,
     title,
-    filters: [{ name: "Stickers (PNG, WEBP)", extensions: STICKER_EXTENSIONS }],
+    filters: [IMAGE_FILTER],
   });
   if (selected === null) return [];
   return Array.isArray(selected) ? (selected as string[]) : [selected as string];

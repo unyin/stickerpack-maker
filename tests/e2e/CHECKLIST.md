@@ -140,6 +140,7 @@ the Windows system menu.
 - [PV-04] Revert to Draft asks first ("Make Draft" / "Keep Live", Keep Live focused); a failed write reports the reason, keeps Live and leaves the Short Name locked. A successful retry unlocks it.
 - [PV-05] A Missing sticker: a write (deleting another sticker) reloads the view without re-scanning, so the vanished file is not flagged yet; Refresh finds it; then the tile flag, the count's warn state and its reason, the panel banner, disabled Edit and Send with the reason as the tooltip.
 - [PV-06] Add images… appends the valid file (the new file on disk matches the picked file's fingerprint), flags it as having no emoji, and lists both rejected files with their distinct reasons under "Not added".
+- [PV-06b] Add images… offers the Editor's formats ("Images": jpg, jpeg, jfif, png, webp) in the native picker; a picked JPEG adds nothing and is listed under "Not added" as `photo.jpg has an unsupported extension "jpg"; expected .png or .webp.` with Open in editor (SPM-113).
 - [PV-07] Reorder mode: the toggle and its label, a drag that moves a sticker (`reorder_sticker`), the files on disk renamed to match with their bytes intact and nothing else left, Esc exits, selection is off in the mode.
 - [PV-08] Selection: click, Ctrl+click, Shift+click and Esc pick the detail or the aggregate panel.
 - [PV-09] The Emoji String box: the live count, both warnings (empty and >20), warn-only rather than blocking, and what is stored.
@@ -156,6 +157,7 @@ the Windows system menu.
 - [PV-16] The panel's copy button copies the Emoji String, flashes green ("Copied") and restores.
 - [PV-17] Edit asks "Edit sticker #N?" with Edit / Replace… / Cancel (Cancel focused; Esc and Cancel change nothing and stay in the Pack Manager); Replace… puts a valid picked file in the slot (its bytes on disk, the position and Emoji String kept, the other files untouched); Edit opens the sticker in the Editor, whose save offers "Replace #N in <pack>".
 - [PV-18] Replace… with a file that is not a valid sticker is hard-blocked: "Not a valid sticker" names the file and the core's reason, Open in editor / Cancel with Cancel focused; Cancel replaces nothing; Open in editor opens the picked file in the Editor with the slot as its origin (the save offers "Replace #N in <pack>").
+- [PV-18b] Replace… offers the same "Images" filter; a picked JPEG is hard-blocked: "Not a valid sticker" names `photo.jpg` and `has an unsupported extension "jpg"; expected .png or .webp.`, offers Open in editor / Cancel, and Cancel leaves the pack on disk unchanged with no `replace_sticker` call (SPM-113).
 - [PV-19] The thumbnail slot's Create…/Replace… asks "Create a thumbnail?" / "Replace the thumbnail?" with From a new image… / From a copy of a sticker… / Cancel (Cancel focused, Esc changes nothing); in a pack with no stickers the copy choice is disabled with "This pack has no stickers yet"; "Copy which sticker?" offers the pack's stickers, and picking one opens that sticker's file in the Editor's Thumbnail mode (100×100, Save thumbnail).
 
 ### Upload list (`UL-…`)

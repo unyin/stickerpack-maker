@@ -1,4 +1,4 @@
-// CHECKLIST "Pack view" (PV-01..PV-19, plus the SPM-103 emoji-count leg), against the fake Library. Every test
+// CHECKLIST "Pack view" (PV-01..PV-19, with PV-06b and PV-18b, plus the SPM-103 emoji-count leg), against the fake Library. Every test
 // name starts with its id (tests/e2e/CHECKLIST.md). SPEC §5 is the reference for
 // the behaviour asserted here; the fake models the Rust contracts.
 import { expect } from "bun:test";
@@ -275,6 +275,28 @@ e2e("[PV-06] Add images… imports the valid files, reports every rejected one w
   expect(await pm.dialogButtons()).toEqual(["Close"]);
   await pm.clickDialog("Close");
   expect(await pm.page.locator("[data-slot=dialog-content]").count()).toBe(0);
+});
+
+e2e("[PV-06b] Add images… lists the Editor's formats; a picked JPEG is rejected, with Open in editor (SPM-113)", async (e) => {
+  const pm = await openCats(e);
+  await pm.run(async (b) => {
+    await b.addFile("C:\\fixtures\\photo.jpg", 512, 512, "image/jpeg");
+  }, null);
+  await e.answerDialog(["C:\\fixtures\\photo.jpg"]);
+  await pm.addImagesButton.click();
+  await pm.settle(600);
+  // The native picker offered every Editor-importable format, not just PNG and WEBP.
+  const opens = await e.backend((b: any) => b.calls.filter((c: any) => c.cmd === "plugin:dialog|open").map((c: any) => c.info.options));
+  expect(opens).toHaveLength(1);
+  expect(opens[0].filters).toEqual([{ name: "Images", extensions: ["jpg", "jpeg", "jfif", "png", "webp"] }]);
+  expect(await pm.stickerCount()).toBe("3 stickers");
+  await pm.showRejected.click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(250);
+  expect(await pm.dialogTitle()).toBe("Not added");
+  expect((await pm.page.locator(".pm-rejected-list > li").allInnerTexts()).map((t) => t.trim())).toEqual([
+    'photo.jpg has an unsupported extension "jpg"; expected .png or .webp. Open in editor',
+  ]);
 });
 
 /** A fresh pack "Colors" whose three stickers are solid red, green and blue (files you can tell apart), opened. */
@@ -883,6 +905,29 @@ e2e("[PV-18] Replace… with a file that is not a valid sticker is hard-blocked:
   expect((await e.layers()).map((l) => l.name)).toEqual(["small.png"]);
   await e.openSave();
   expect(await e.saveDialog.innerText()).toContain("Replace #2 in “Colors”");
+  expect(await callsOf(pm, "replace_sticker")).toEqual([]);
+});
+
+e2e("[PV-18b] Replace… lists the Editor's formats; a picked JPEG is hard-blocked, with Open in editor / Cancel (SPM-113)", async (e) => {
+  const { pm, ids } = await openColors(e);
+  const before = await disk(pm, "colors");
+  await pm.run(async (b) => {
+    await b.addFile("C:\\fixtures\\photo.jpg", 512, 512, "image/jpeg");
+  }, null);
+  await pm.tile(ids[1]).click();
+  await pm.settle(200);
+  await e.answerDialog(["C:\\fixtures\\photo.jpg"]);
+  await pm.panelButton("Replace…").click();
+  await pm.page.waitForSelector("[data-slot=dialog-content]");
+  await pm.settle(300);
+  const opens = await e.backend((b: any) => b.calls.filter((c: any) => c.cmd === "plugin:dialog|open").map((c: any) => c.info.options));
+  expect(opens).toHaveLength(1);
+  expect(opens[0].filters).toEqual([{ name: "Images", extensions: ["jpg", "jpeg", "jfif", "png", "webp"] }]);
+  expect(await pm.dialogTitle()).toBe("Not a valid sticker");
+  expect(await pm.dialogBody()).toContain('photo.jpg has an unsupported extension "jpg"; expected .png or .webp.');
+  expect(await pm.dialogButtons()).toEqual(["Open in editor", "Cancel"]);
+  await pm.clickDialog("Cancel");
+  expect(await disk(pm, "colors")).toEqual(before);
   expect(await callsOf(pm, "replace_sticker")).toEqual([]);
 });
 

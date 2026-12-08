@@ -20,7 +20,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { Icon } from "../../react/Icon";
-import { editorCanImport, IMPORT_EXTENSIONS } from "../../shared/import-extensions";
+import { editorCanImport, IMAGE_FILTER } from "../../shared/import-extensions";
 import { stickerOrigin, type StickerOrigin } from "../../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../../shared/thumbnail-origin";
 import { dialogOpen, openDialog } from "../../react/app-dialog";
@@ -547,7 +547,7 @@ export class PackViewStore {
       directory: false,
       multiple: false,
       title,
-      filters: [{ name: "Images", extensions: IMPORT_EXTENSIONS }],
+      filters: [IMAGE_FILTER],
     });
     return typeof selected === "string" ? selected : null;
   }

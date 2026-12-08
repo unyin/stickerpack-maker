@@ -8,7 +8,7 @@ import type { Effect, EffectResult } from "./model/effects";
 import { layerInput, textStyleOf, type CropInput, type CropPixels, type Doc, type CutResult, type LayerInput, type Point, type Rect, type TextRender, type TextStyle, type Transform } from "./model/document";
 import type { Contribution } from "./model/region";
 import type { WandMask } from "./model/wand";
-import { IMPORT_EXTENSIONS } from "../shared/import-extensions";
+import { IMAGE_FILTER } from "../shared/import-extensions";
 import type { SaveFormat, SaveOutcome, SaveTarget } from "./save";
 
 /** Extensions the Editor imports (shared with the Pack Manager). */
@@ -67,7 +67,7 @@ export async function pickImageFile(): Promise<string | null> {
     directory: false,
     multiple: false,
     title: "Choose an image to edit",
-    filters: [{ name: "Images", extensions: IMPORT_EXTENSIONS }],
+    filters: [IMAGE_FILTER],
   });
   return typeof selected === "string" ? selected : null;
 }
