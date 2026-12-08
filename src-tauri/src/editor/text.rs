@@ -6,26 +6,25 @@
 //! Linux), looked up by family name. ab_glyph reads each glyph's outline and
 //! metrics; tiny-skia fills the outlines, anti-aliased, as one path.
 //!
-//! Since SPM-20 a character the chosen font lacks is no longer lost: it
-//! falls back per character — a fixed preference list first, then any
-//! installed face whose cmap covers it — and an emoji-presentation
-//! character is drawn IN COLOUR from the style's emoji font chain
-//! (super::emoji), never as a monochrome outline (SPEC §5). That colour is
-//! COLR layers or, since SPM-69, a bitmap emoji strike (CBDT/CBLC or PNG
-//! sbix) scaled from the strike's own pixels: both are painted into the same
-//! box, so the emoji ink the box grows for is the ink that lands. Layout stays
-//! no-shaping (SPM-9's line): lines split at '\n', left-aligned, kerned
-//! with the chosen font's `kern` table; emoji RUNS alone (ZWJ sequences,
-//! flags, keycaps, skin tones) are shaped, with rustybuzz (SPM-79: GSUB and
-//! AAT `morx`), and a joiner nothing consumes draws nothing. The font size is the em size in
-//! px, as CSS `font-size`; lines are the chosen font's own line height
-//! apart (ascent + descent + line gap, CSS `line-height: normal`), and
-//! fallback and emoji glyphs scale to the same em size. The layer's **box**
-//! is the layout box (the widest line by the lines' height) grown to
-//! include any ink that overhangs it — fallback and emoji ink included —
-//! rounded out to whole pixels: the webview measures text layers by this
-//! box, so "longest side exactly 512" holds for text as it does for
-//! images.
+//! Since SPM-20 a character the chosen font lacks is no longer lost: it falls
+//! back per character — a fixed preference list first, then any installed
+//! face whose cmap covers it — and an emoji-presentation character is drawn
+//! IN COLOUR from the style's emoji font chain (super::emoji), never as a
+//! monochrome outline (SPEC §5). That colour is COLR layers or, since SPM-69,
+//! a bitmap emoji strike (CBDT/CBLC or PNG sbix) scaled from the strike's own
+//! pixels: both are painted into the same box, so the emoji ink the box grows
+//! for is the ink that lands. Layout stays no-shaping (SPM-9's line): lines
+//! split at '\n', left-aligned, kerned with the chosen font's `kern` table;
+//! emoji RUNS alone (ZWJ sequences, flags, keycaps, skin tones) are shaped,
+//! with rustybuzz (SPM-79: GSUB and AAT `morx`), and a joiner nothing
+//! consumes draws nothing. The font size is the em size in px, as CSS
+//! `font-size`; lines are the chosen font's own line height apart (ascent +
+//! descent + line gap, CSS `line-height: normal`), and fallback and emoji
+//! glyphs scale to the same em size. The layer's **box** is the layout box
+//! (the widest line by the lines' height) grown to include any ink that
+//! overhangs it — fallback and emoji ink included — rounded out to whole
+//! pixels: the webview measures text layers by this box, so "longest side
+//! exactly 512" holds for text as it does for images.
 //!
 //! Since SPM-18 an optional outline (colour, width) strokes those same
 //! monochrome outlines BEHIND the fill — round joins, the width being the

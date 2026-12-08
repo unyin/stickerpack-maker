@@ -117,7 +117,7 @@ The Consequences' "one runtime JS dependency (`konva`)" held at this decision; t
 
 ## Amendment (SPM-79: system emoji on the Mac, rustybuzz for emoji runs, the re-measured cap, 2026-12-08)
 
-**The owner now works only on an Apple Silicon Mac; Mac behaviour wins every conflict, and the Windows build must still compile.**
+**The owner now works only on an Apple Silicon Mac; the Windows re-check is dropped, and Windows only has to keep compiling in CI.**
 
 - The emoji style stored as `"windows"` is the platform's system emoji font: Apple Color Emoji on a Mac (Settings label "macOS (system Apple Color Emoji)"), Segoe UI Emoji on Windows. The stored value is unchanged so existing configs load; the label and the Rust system tail (`emoji_fonts`) pick the font by platform.
 - Apple Color Emoji (`/System/Library/Fonts/Apple Color Emoji.ttc`, 192 MB) has NO GSUB: its ZWJ sequences, flags, keycaps and skin tones are AAT `morx`, which the hand-rolled plain-GSUB ligature reduction could not apply. Emoji runs are now shaped with rustybuzz 0.20 (the release on the repo's ttf-parser 0.25, so no second copy), replacing that reduction, and only emoji runs: ordinary text layout stays unshaped (SPM-9's line; full shaping is parked as SPM-116). The contract is unchanged: a run resolves in the first chain font where every content character is covered and every surviving glyph is a colour glyph (COLR or a bitmap strike); a joiner or selector nothing consumes draws nothing. fontdb memory-maps the .ttc, so resolving does not read the file per call.

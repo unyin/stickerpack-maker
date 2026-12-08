@@ -30,9 +30,14 @@ export function isMacPlatform(): boolean {
   return typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent);
 }
 
+/** The platform's system emoji font, which the "windows" style draws with. */
+export function systemEmojiFont(mac: boolean = isMacPlatform()): string {
+  return mac ? "Apple Color Emoji" : "Segoe UI Emoji";
+}
+
 /** The "windows" style's label on this platform: it is the system emoji font. */
 export function systemEmojiLabel(mac: boolean = isMacPlatform()): string {
-  return mac ? "macOS (system Apple Color Emoji)" : "Windows (system Segoe UI Emoji)";
+  return `${mac ? "macOS" : "Windows"} (system ${systemEmojiFont(mac)})`;
 }
 
 /** The choices in display order; the settings view builds its options from this. */
@@ -117,8 +122,8 @@ async function loadCustomFace(path: string | null): Promise<void> {
   try {
     await face.load();
   } catch (err) {
-    // The web view's font engine (Chromium's OTS) rejects font FILES that
-    // Windows' own renderer accepts: repacked or scraped "good" emoji fonts
+    // The web view's font engine (Blink's OTS on Windows, WebKit on macOS)
+    // can reject font FILES that the OS's own renderer accepts: repacked or scraped "good" emoji fonts
     // commonly land here, and no webview-based app can draw them — the
     // rejection is the engine's, not a bug we can fix. The message names the
     // file and says whose refusal it is, then keeps the engine's raw reason in

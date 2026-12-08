@@ -4,12 +4,13 @@
 //!
 //! The chain mirrors the webview's font stacks (`EMOJI_STYLE_STACKS` in
 //! src/emoji-style.ts) with the style's bundled font first: Android (Noto),
-//! Twemoji, the platform system font (Apple Color Emoji, Segoe UI Emoji) or the custom file, then the
-//! system emoji fonts behind them. A character whose glyph a chain font
-//! covers IN COLOUR is drawn from that font; an emoji font that only has a
-//! monochrome glyph is skipped for it (SPEC §5: emoji are never drawn as
-//! monochrome outlines), and if no font in the chain colour-covers the
-//! character it falls back to the text chain like any other character.
+//! Twemoji, the platform system font (Apple Color Emoji, Segoe UI Emoji) or
+//! the custom file, then the system emoji fonts behind them. A character
+//! whose glyph a chain font covers IN COLOUR is drawn from that font; an
+//! emoji font that only has a monochrome glyph is skipped for it (SPEC §5:
+//! emoji are never drawn as monochrome outlines), and if no font in the chain
+//! colour-covers the character it falls back to the text chain like any other
+//! character.
 //!
 //! Colour painting uses ttf-parser's COLR painter (v0 and v1) over
 //! tiny-skia: each layer's outline filled with its CPAL colour or gradient,
@@ -78,24 +79,13 @@ impl EmojiFonts {
         Self { sources }
     }
 
-    /// Run `work` with the source's parsed face. `None` when the source is
-    /// not loadable (an unloadable custom font, say) — the chain moves on.
-    pub(super) fn with_source<T>(&self, fonts: &Database, index: usize, work: impl FnOnce(&Face) -> T) -> Option<T> {
+    /// Run `work` with the source's face as rustybuzz's (which derefs to
+    /// ttf-parser's, so it serves painting and shaping alike). `None` when
+    /// the source is not loadable (an unloadable custom font, say) — the
+    /// chain moves on.
+    pub(super) fn with_source<T>(&self, fonts: &Database, index: usize, work: impl FnOnce(&rustybuzz::Face) -> T) -> Option<T> {
         match &self.sources[index] {
             // Bundled and custom fonts are single-face .ttf files.
-            EmojiSource::Bytes(bytes) => Face::parse(bytes, 0).ok().map(|face| work(&face)),
-            EmojiSource::System(id) => fonts
-                .with_face_data(*id, |data, index| {
-                    Face::parse(data, index).ok().map(|face| work(&face))
-                })
-                .flatten(),
-        }
-    }
-
-    /// Run `work` with the source's face as rustybuzz's (which derefs to
-    /// ttf-parser's), for shaping an emoji run. `None` when not loadable.
-    fn with_shaper<T>(&self, fonts: &Database, index: usize, work: impl FnOnce(&rustybuzz::Face) -> T) -> Option<T> {
-        match &self.sources[index] {
             EmojiSource::Bytes(bytes) => rustybuzz::Face::from_slice(bytes, 0).map(|face| work(&face)),
             EmojiSource::System(id) => fonts
                 .with_face_data(*id, |data, index| {
@@ -121,7 +111,7 @@ impl EmojiFonts {
             // run yields None and the chain moves on; the first source that
             // colour-covers it wins.
             if let Some(glyphs) =
-                self.with_shaper(fonts, index, |face| resolve_in(face, index, run, size)).flatten()
+                self.with_source(fonts, index, |face| resolve_in(face, index, run, size)).flatten()
             {
                 return Some(glyphs);
             }
@@ -194,7 +184,8 @@ fn resolve_in(face: &rustybuzz::Face, source: usize, run: &[char], size: f32) ->
     let shaped = rustybuzz::shape(face, &[], buffer);
     let infos = shaped.glyph_infos();
     let mut glyphs = Vec::with_capacity(infos.len());
-    for info in infos {
+    let positions = shaped.glyph_positions();
+    for (info, position) in infos.iter().zip(positions) {
         // The chars this glyph stands for: its cluster up to the next
         // cluster after it (ligature clusters merge to their first char).
         let start = info.cluster as usize;
@@ -206,8 +197,19 @@ fn resolve_in(face: &rustybuzz::Face, source: usize, run: &[char], size: f32) ->
             .unwrap_or(run.len());
         let id = GlyphId(info.glyph_id as u16);
         let covered = &run[start.min(run.len())..end.min(run.len())];
-        let colour = id != GlyphId(0) && is_colour_glyph(face, id, ppem);
-        if !colour {
+        // COLR layers are preferred — sharp at any size — and since SPM-69 a
+        // PNG bitmap strike stands in for them: the glyph's ink is then the
+        // strike's pixels, scaled from the strike rather than the em. A
+        // notdef or monochrome glyph has neither, so it is no colour glyph.
+        let ink = if id == GlyphId(0) {
+            None
+        } else if face.is_color_glyph(id) {
+            Some((em, None))
+        } else {
+            png_strike(face, id, ppem)
+                .map(|image| (size / image.pixels_per_em as f32, Some(image.pixels_per_em)))
+        };
+        let Some((scale, bitmap_ppem)) = ink else {
             // A joiner or presentation selector nothing consumed vanishes,
             // as the browser's default-ignorables do; any other uncovered
             // or monochrome character means this font does not cover the
@@ -217,25 +219,12 @@ fn resolve_in(face: &rustybuzz::Face, source: usize, run: &[char], size: f32) ->
                 continue;
             }
             return None;
-        }
-        // COLR layers are preferred — sharp at any size — and since SPM-69 a
-        // PNG bitmap strike stands in for them: the glyph's ink is then the
-        // strike's pixels, scaled from the strike rather than the em.
-        let (scale, bitmap_ppem) = if face.is_color_glyph(id) {
-            (em, None)
-        } else {
-            let image = png_strike(face, id, ppem)?;
-            (size / image.pixels_per_em as f32, Some(image.pixels_per_em))
         };
-        let advance = face.glyph_hor_advance(id)? as f32 * em;
+        // The shaper's own advance (font units, scaled like hmtx's).
+        let advance = position.x_advance as f32 * em;
         glyphs.push(EmojiGlyph { source, id, advance, scale, bitmap_ppem });
     }
     Some(glyphs)
-}
-
-/// Whether the face paints `id` in colour: a COLR glyph or a PNG strike.
-fn is_colour_glyph(face: &Face, id: GlyphId, ppem: u16) -> bool {
-    face.is_color_glyph(id) || png_strike(face, id, ppem).is_some()
 }
 
 /// A run character that draws nothing when nothing consumes it: the joiner

@@ -405,11 +405,12 @@ or Settings, a long pack Title).
   (SPM-17, owner decisions 2026-11-21): **Android** — bundled Noto Color Emoji (SIL OFL 1.1),
   the default, covering emoji the installed Segoe UI Emoji lacks (e.g. 🫵, Unicode 15);
   **Twemoji** — bundled, artwork CC-BY 4.0 with the credit shown in Settings and the licence
-  texts shipped beside the fonts; **Windows** — the system's Segoe UI Emoji, nothing bundled;
+  texts shipped beside the fonts; **Windows** — the platform's system emoji font, nothing bundled (Segoe UI Emoji on
+  Windows; on macOS the option is labelled "macOS (system Apple Color Emoji)", SPM-79);
   **custom font file** — a user-picked .ttf/.otf/.woff2, read from where it is and never shipped;
-  a custom file that is missing, not a font, over the embedded web engine's (WebView2/Blink)
-  128 MiB web-font limit, or refused by that engine (some
-  fonts Windows itself renders are rejected inside the app — not a bug drawable around) falls
+  a custom file that is missing, not a font, over the app's own 512 MiB cap (SPM-79: it bounds
+  what is read whole and passed over IPC), or refused by the embedded web engine (some
+  fonts the OS itself renders are rejected inside the app — not a bug drawable around) falls
   back to Android with a message in Settings; the over-limit message names the limit up front,
   because the engine's own refusal is an opaque "Invalid font data" (owner decision 2026-11-27).
   The refused-by-the-engine message shows the file name only (no path): one sentence, "<file>
@@ -1317,8 +1318,8 @@ pass.
     the emoji style's font chain (the §5 setting), never as a monochrome outline — a
     chain font that only outlines it is skipped — while plain digits and other
     text-presentation characters never leave the text font. Emoji runs (ZWJ sequences,
-    flags, keycaps) apply the emoji font's own plain GSUB ligatures; there is still no
-    general shaping (SPM-9's line, now explicit), and a joiner nothing consumes draws
+    flags, keycaps) are shaped with rustybuzz (SPM-79: GSUB and AAT `morx`), emoji runs only;
+    text stays unshaped (full shaping parked as SPM-116, SPM-9's line, now explicit), and a joiner nothing consumes draws
     nothing. Bitmap emoji ARE painted on the canvas (SPM-69): a custom emoji font that
     carries its colour as CBDT/CBLC bitmaps or PNG sbix draws instead of falling back to
     Noto — the strike nearest at or above the text's size is chosen (the largest when none
@@ -1639,7 +1640,7 @@ Entries dated 2026-11-27/28 came from the v2 triage; their reasoning lives in th
   sit in a data-driven table) (SPM-15, CMT-400; owner, 2026-11-28).
 - Emoji fonts: woff2 custom fonts on the canvas (~0.5; does not serve the owner's font; owner,
   2026-11-27).
-- Emoji fonts: auto-slim at import: for a CBDT font over 128 MiB, keep the largest strike that
+- Emoji fonts: auto-slim at import: for a CBDT font over the 512 MiB cap, keep the largest strike that
   fits and store that copy (~1). The owner's one such font is already slimmed by hand with
   `.scratch/v2-path/assets/keep_strike.py`, so v2's clear over-limit message suffices (owner, 2026-11-27).
 - Bot API sync (~4–6; may slip to v4). The model is shaped for it (Draft/Live and the Short
@@ -1679,7 +1680,7 @@ lives in the map's tickets, `.scratch/v2-path/map.md`).
 - Pack Manager: bulk emoji-set: unnecessary (owner, by 2026-11-20).
 - Emoji fonts: `.ttc` emoji font support. The .ttc emoji font worth having is Apple's, whose
   ligatures (skin tones, flags, keycaps, ZWJ sequences) live only in AAT `morx`, which
-  WebView2's sanitiser (OTS) drops and the canvas does not apply; converted .ttf builds with
+  WebView2's sanitiser (OTS) drops (the canvas now applies `morx`, SPM-79); converted .ttf builds with
   GSUB cover it (owner, 2026-11-27).
 - Emoji fonts: SVG-in-OpenType emoji fonts on the canvas. COLR builds of the same artwork cover
   it; not worth an SVG renderer in the text path (owner, 2026-11-27).
