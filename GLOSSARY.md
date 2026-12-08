@@ -33,7 +33,7 @@ The 1–20 emoji assigned to a sticker, which Telegram uses for search and sugge
 _Avoid_: emoji set, tags
 
 **Emoji Style**:
-The Settings choice of which emoji font the app draws with — Android (bundled Noto), Twemoji, Windows (system Segoe), or a custom font file. Governs the DOM and, since SPM-20, text layers on the canvas too.
+The Settings choice of which emoji font the app draws with — Android (bundled Noto), Twemoji, the platform's system font (Apple Color Emoji on a Mac, Segoe UI Emoji on Windows; stored as "windows"), or a custom font file. Governs the DOM and, since SPM-20, text layers on the canvas too.
 _Avoid_: emoji theme (the theme is a separate, frontend-only preference)
 
 **Thumbnail**:

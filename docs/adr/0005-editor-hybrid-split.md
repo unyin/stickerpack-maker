@@ -114,3 +114,12 @@ tiny-skia. There is no sbix-specific painting branch (SPM-69, CMT-706). The requ
 ## Amendment (runtime JS dependencies, 2026-12-04)
 
 The Consequences' "one runtime JS dependency (`konva`)" held at this decision; the React/shadcn view layer (ADR-0010) later added its own runtime dependencies.
+
+## Amendment (SPM-79: system emoji on the Mac, rustybuzz for emoji runs, the re-measured cap, 2026-12-08)
+
+**The owner now works only on an Apple Silicon Mac; Mac behaviour wins every conflict, and the Windows build must still compile.**
+
+- The emoji style stored as `"windows"` is the platform's system emoji font: Apple Color Emoji on a Mac (Settings label "macOS (system Apple Color Emoji)"), Segoe UI Emoji on Windows. The stored value is unchanged so existing configs load; the label and the Rust system tail (`emoji_fonts`) pick the font by platform.
+- Apple Color Emoji (`/System/Library/Fonts/Apple Color Emoji.ttc`, 192 MB) has NO GSUB: its ZWJ sequences, flags, keycaps and skin tones are AAT `morx`, which the hand-rolled plain-GSUB ligature reduction could not apply. Emoji runs are now shaped with rustybuzz 0.20 (the release on the repo's ttf-parser 0.25, so no second copy), replacing that reduction, and only emoji runs: ordinary text layout stays unshaped (SPM-9's line; full shaping is parked as SPM-116). The contract is unchanged: a run resolves in the first chain font where every content character is covered and every surviving glyph is a colour glyph (COLR or a bitmap strike); a joiner or selector nothing consumes draws nothing. fontdb memory-maps the .ttc, so resolving does not read the file per call.
+- The custom-font cap is no longer Blink's 128 MiB. WKWebView accepted padded valid fonts of 16 MiB up to 1 GiB through `new FontFace(name, arrayBuffer).load()`, so the cap (`CUSTOM_EMOJI_FONT_MAX_BYTES`) is now 512 MiB and the app's own: it bounds what is read whole into memory and passed over IPC. The message no longer names WebView2.
+- The 2026-11-27 rejection of custom `.ttc` emoji fonts loses its "canvas does not apply `morx`" reason, since the canvas now shapes `morx`; the WebView2-sanitiser reason was Windows-only and the rejection itself stands and is not reopened here.

@@ -1,6 +1,8 @@
 // Emoji style (SPM-17): which emoji font the app draws with — Android (the
-// bundled Noto Color Emoji, the DEFAULT), Twemoji (bundled), Windows (system
-// Segoe UI Emoji), or the user's own font file, loaded at runtime.
+// bundled Noto Color Emoji, the DEFAULT), Twemoji (bundled), the platform's
+// system emoji font (Apple Color Emoji on a Mac, Segoe UI Emoji on Windows;
+// stored as "windows" since SPM-17, SPM-79), or the user's own font file,
+// loaded at runtime.
 //
 // The setting rides the seam the app already renders emoji through:
 // --font-emoji (styles.css). Every emoji-showing element already puts that
@@ -19,11 +21,25 @@
 import { readCustomEmojiFont, setEmojiStyle, type EmojiStyle } from "./api";
 import { errorMessage } from "./ui";
 
+/**
+ * Whether the webview runs on macOS (SPM-79). WKWebView's user agent always
+ * says "Macintosh" (even on Apple Silicon); WebView2 on Windows never does.
+ * `navigator.platform` is deprecated, so the user agent is the signal.
+ */
+export function isMacPlatform(): boolean {
+  return typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent);
+}
+
+/** The "windows" style's label on this platform: it is the system emoji font. */
+export function systemEmojiLabel(mac: boolean = isMacPlatform()): string {
+  return mac ? "macOS (system Apple Color Emoji)" : "Windows (system Segoe UI Emoji)";
+}
+
 /** The choices in display order; the settings view builds its options from this. */
 export const EMOJI_STYLE_CHOICES: readonly { value: EmojiStyle; label: string }[] = [
   { value: "android", label: "Android (bundled Noto Color Emoji)" },
   { value: "twemoji", label: "Twemoji (bundled)" },
-  { value: "windows", label: "Windows (system Segoe UI Emoji)" },
+  { value: "windows", label: systemEmojiLabel() },
   { value: "custom", label: "Custom font file…" },
 ];
 
@@ -40,6 +56,8 @@ const CUSTOM_FAMILY = "SPM Custom Emoji";
  * entry rather than to the text font — Windows would render text-default
  * emoji (☺ ❤ ✌ ...) as monochrome Symbol glyphs with the text font first
  * (owner decision, 2026-11-22). Keep in step with --font-emoji in styles.css.
+ * It is also the "windows" (system) style's whole stack: on a Mac the absent
+ * Segoe falls through to Apple Color Emoji with no change (SPM-79).
  */
 const EMOJI_FALLBACK_TAIL =
   '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", var(--font-ui)';
