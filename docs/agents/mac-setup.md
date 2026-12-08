@@ -177,6 +177,27 @@ must pass.
       the other variables.
 - [ ] `git status --short` is empty again after the tests.
 
+### Building the macOS app
+
+`src-tauri/tauri.macos.conf.json` is merged over `tauri.conf.json` on macOS only, so a
+plain build makes the macOS bundles and the Windows build is unchanged.
+
+```sh
+bun run tauri build
+```
+
+- The app lands in `src-tauri/target/release/bundle/macos/Stickerpack Maker.app`, the disk
+  image in `src-tauri/target/release/bundle/dmg/Stickerpack Maker_<version>_aarch64.dmg`.
+- Apple Silicon only (`aarch64-apple-darwin`), not universal. The minimum is macOS 11.
+- Ad-hoc signed (`signingIdentity` `-`), not notarized: the owner has no paid Apple
+  Developer Program. `codesign -dv "src-tauri/target/release/bundle/macos/Stickerpack Maker.app"` shows `Signature=adhoc`.
+- A local build is not quarantined and opens normally. A copy downloaded from elsewhere is
+  quarantined. Try to open it once, then allow it in System Settings > Privacy & Security
+  ("Open Anyway"). Or clear the flag, with the path of the downloaded app:
+  `xattr -dr com.apple.quarantine "<where you saved>/Stickerpack Maker.app"`.
+- ONNX Runtime is linked statically, so there is no dylib to ship. `build.rs` links
+  clang's compiler-rt on macOS because ONNX Runtime's CoreML code needs it.
+
 ## 8. The agents
 
 ### Mistral Vibe
