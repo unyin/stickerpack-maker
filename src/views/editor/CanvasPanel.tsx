@@ -27,7 +27,7 @@ export function CanvasPanel({
   // editText/placeTextOverlay (a silent registration). Text-edit.ts is untouched.
   useLayoutEffect(() => {
     const canvasHost = host.current!;
-    const overlay = new TextEditOverlay(canvasHost, (e) => controller.stage?.zoomAtClient(e.clientX, e.clientY, e.deltaY));
+    const overlay = new TextEditOverlay(canvasHost, (e) => controller.stage?.wheelAtClient(e));
     controller.attachTextOverlay(overlay);
     // A session ending closes the overlay WITHOUT a commit, as today: this
     // runs synchronously inside endSession, before its notify renders.

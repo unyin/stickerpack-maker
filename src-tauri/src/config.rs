@@ -1,6 +1,7 @@
 //! Persisted app configuration.
 //!
-//! Holds the configured Library path and the emoji style choice (SPM-17).
+//! Holds the configured Library path, the emoji style choice (SPM-17) and the
+//! canvas scroll choice (SPM-114).
 //! This module is deliberately free of Tauri types so it can be unit-tested
 //! with plain paths. The config file location is resolved in
 //! `lib.rs::config_file_path`.
@@ -37,6 +38,38 @@ impl EmojiStyle {
     }
 }
 
+/// What a plain scroll on the Editor canvas does (SPM-114).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScrollMode {
+    /// Guess mouse wheel versus trackpad: a wheel zooms, a trackpad pans.
+    Adaptive,
+    /// Every scroll pans; Cmd/Ctrl+scroll zooms.
+    Pan,
+    /// Every plain scroll zooms.
+    Zoom,
+}
+
+impl Default for ScrollMode {
+    /// Pan on macOS (trackpads), Zoom on Windows and any other platform (the behaviour before SPM-114).
+    fn default() -> Self {
+        if cfg!(target_os = "macos") {
+            ScrollMode::Pan
+        } else {
+            ScrollMode::Zoom
+        }
+    }
+}
+
+impl ScrollMode {
+    /// Parse the raw IPC value (bare, like `EmojiStyle::parse`).
+    /// Mirrors the value set of parseScrollMode in src/scroll-mode.ts.
+    pub fn parse(value: &str) -> Result<Self, String> {
+        serde_json::from_value(serde_json::Value::String(value.to_owned()))
+            .map_err(|_| format!("unknown scroll mode: {value}"))
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
@@ -51,6 +84,11 @@ pub struct AppConfig {
     /// from its original location; never copied into the app or the Library.
     #[serde(default)]
     pub custom_emoji_font_path: Option<PathBuf>,
+    /// What a plain scroll on the Editor canvas does (SPM-114); the platform
+    /// default when absent (Pan on macOS, Zoom on Windows and any other
+    /// platform).
+    #[serde(default)]
+    pub scroll_mode: ScrollMode,
 }
 
 impl AppConfig {
@@ -92,6 +130,7 @@ mod tests {
             library_path: Some(PathBuf::from(r"C:\Users\test\Documents\Stickerpack Library")),
             emoji_style: EmojiStyle::Custom,
             custom_emoji_font_path: Some(PathBuf::from(r"C:\Fonts\my-emoji.ttf")),
+            scroll_mode: ScrollMode::Adaptive,
         };
         cfg.save(&path).unwrap();
         assert_eq!(AppConfig::load(&path).unwrap(), cfg);
@@ -144,6 +183,38 @@ mod tests {
     }
 
     #[test]
+    fn scroll_mode_defaults_to_the_platform_when_absent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        // A config written before SPM-114 has no scrollMode: it loads with the
+        // platform default and nothing is rewritten.
+        let before = r#"{"libraryPath": "C:\\lib"}"#;
+        fs::write(&path, before).unwrap();
+        let cfg = AppConfig::load(&path).unwrap();
+        let expected = if cfg!(target_os = "macos") { ScrollMode::Pan } else { ScrollMode::Zoom };
+        assert_eq!(cfg.scroll_mode, expected);
+        assert_eq!(ScrollMode::default(), expected);
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn scroll_mode_parse_serialize_and_reject() {
+        for (text, mode) in [
+            ("adaptive", ScrollMode::Adaptive),
+            ("pan", ScrollMode::Pan),
+            ("zoom", ScrollMode::Zoom),
+        ] {
+            assert_eq!(ScrollMode::parse(text).unwrap(), mode);
+            assert_eq!(serde_json::to_string(&mode).unwrap(), format!("\"{text}\""));
+        }
+        assert!(ScrollMode::parse("scroll").is_err());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        fs::write(&path, r#"{"scrollMode": "scroll"}"#).unwrap();
+        assert!(AppConfig::load(&path).is_err()); // never silently reset
+    }
+
+    #[test]
     fn corrupt_config_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
@@ -157,10 +228,12 @@ mod tests {
             library_path: Some(PathBuf::from(r"C:\lib")),
             emoji_style: EmojiStyle::Twemoji,
             custom_emoji_font_path: None,
+            scroll_mode: ScrollMode::Pan,
         };
         let json = serde_json::to_string(&cfg).unwrap();
         assert!(json.contains("libraryPath"));
         assert!(json.contains("emojiStyle"));
+        assert!(json.contains("\"scrollMode\":\"pan\""));
         assert!(!json.contains("library_path"));
     }
 }

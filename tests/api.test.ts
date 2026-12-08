@@ -121,6 +121,11 @@ test("setEmojiStyle posts the style and the camelCase custom path (SPM-17)", asy
   });
 });
 
+test("setScrollMode posts the mode under the same command name as Rust (SPM-114)", async () => {
+  await api.setScrollMode("adaptive");
+  expect(calls[calls.length - 1]).toEqual({ cmd: "set_scroll_mode", args: { mode: "adaptive" } });
+});
+
 test("readCustomEmojiFont posts the path under the same command name as Rust (SPM-17)", async () => {
   await api.readCustomEmojiFont("C:\\Fonts\\my-emoji.ttf");
   expect(calls[calls.length - 1]).toEqual({

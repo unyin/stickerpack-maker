@@ -29,7 +29,7 @@ import type { SelectMode } from "../model/session";
 export const MIN_ZOOM = 0.05;
 export const MAX_ZOOM = 16;
 /** Zoom factor per wheel notch. */
-const ZOOM_STEP = 1.1;
+export const ZOOM_STEP = 1.1;
 
 /** How the stage shows the document: scale plus the document origin on screen. */
 export interface ViewTransform {
@@ -69,11 +69,24 @@ export function fitView(view: Size, doc: Size, margin: number): ViewTransform {
  * it. Clamped to MIN/MAX_ZOOM.
  */
 export function zoomAround(view: ViewTransform, pointer: Point, deltaY: number): ViewTransform {
-  const factor = deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
+  return scaleAround(view, pointer, deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP);
+}
+
+/**
+ * Multiply the scale by `factor` around the pointer (screen pixels): the
+ * document point under it stays under it. Clamped to MIN/MAX_ZOOM. A pinch
+ * uses this with a continuous factor (SPM-114).
+ */
+export function scaleAround(view: ViewTransform, pointer: Point, factor: number): ViewTransform {
   const scale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, view.scale * factor));
   const docX = (pointer.x - view.x) / view.scale;
   const docY = (pointer.y - view.y) / view.scale;
   return { scale, x: pointer.x - docX * scale, y: pointer.y - docY * scale };
+}
+
+/** Move the view by (dx, dy) screen pixels, scale unchanged (a trackpad scroll, SPM-114). */
+export function panBy(view: ViewTransform, dx: number, dy: number): ViewTransform {
+  return { scale: view.scale, x: view.x + dx, y: view.y + dy };
 }
 
 /**

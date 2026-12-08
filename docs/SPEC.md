@@ -955,6 +955,20 @@ pass.
   selects or moves a layer, and it triggers no browser autoscroll. It counts as a manual view
   change like a left-drag pan or wheel zoom (an automatic fit never overrides it; only Reset
   view re-fits), and the zoom readout updates.
+- **Scroll on the canvas** is a Settings choice (owner, 2026-12-08, SPM-114), and it decides
+  what "wheel zoom" means everywhere in this section: while painting, picking and the like, the
+  wheel does what the setting says. Cmd or Ctrl with a scroll zooms in every mode. **Zoom**
+  zooms on every plain scroll (shift+scroll included, as before); a trackpad's scroll then
+  zooms step by step, which is why macOS defaults to Pan. **Pan** pans on every scroll, both
+  axes, like a middle-drag. **Adaptive** guesses mouse wheel against trackpad from the event's
+  deltas: a wheel zooms, a trackpad scroll pans. It is a guess and can be wrong, and Settings
+  says so. The default is Pan on macOS and Zoom on Windows (and any other platform); a config
+  without the field gets that platform default. A pinch always zooms, in every setting,
+  smoothly and around the fingers' centre: Chromium sends it as ctrl+wheel, WebKit (the Mac) as
+  gesture events, and the page itself never magnifies. A scroll pan counts as a manual view
+  change like a middle-drag pan (an automatic fit never overrides it; only Reset view re-fits),
+  uses the same zoom limits, and the zoom readout updates. Only the canvas reads these rules;
+  the wheel over sliders and panels is unchanged.
 - **Reset view** is the only way to re-fit: it re-centres the canvas and zooms to fit it in
   the view (never above 100%), without changing the image. The view is fitted automatically
   only when an editing session opens.

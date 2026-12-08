@@ -20,7 +20,9 @@ import { beginStroke, BRUSH_SIZE, finishStroke, strokeTo, type BrushMode, type S
 import type { EditorSession } from "../model/session";
 import type { CanvasTool } from "../model/tools";
 import { TEXT_EDIT_CLASS } from "./text-edit";
-import { fitView, hexOf, panView, selectModeFor, zoomAround, type ViewTransform } from "./geometry";
+import { fitView, hexOf, panBy, panView, scaleAround, selectModeFor, zoomAround, type ViewTransform } from "./geometry";
+import { getScrollMode } from "../../scroll-mode";
+import { panDelta, pinchFactor, wheelAction, looksLikeTrackpad, TRACKPAD_RECENT_MS } from "./scroll";
 import { distance, lassoDoubleClick, lassoDrag, lassoPress, lassoPreview, lassoRelease, lassoUndo, type LassoDraft } from "./lasso";
 
 function isBrushTool(tool: CanvasTool): tool is BrushMode {
@@ -307,6 +309,26 @@ export class EditorStage {
   private readonly unsubscribe: () => void;
   /** The middle-button pan in progress, if any: the view and pointer when it began. */
   private middlePan: { view: ViewTransform; pointer: Point } | null = null;
+  /** A WebKit pinch in progress (gesturestart..gestureend): the view it began with. */
+  private pinch: { view: ViewTransform } | null = null;
+  /** When the last wheel event that looked like a trackpad's came (event time, ms). */
+  private lastTrackpadAt = -Infinity;
+  private readonly onGestureStart = (e: Event): void => {
+    e.preventDefault(); // WKWebView would magnify the whole page
+    this.pinch = { view: this.view() };
+  };
+  private readonly onGestureChange = (e: Event): void => {
+    e.preventDefault();
+    const g = this.pinch;
+    if (!g) return;
+    const ge = e as Event & { scale: number; clientX: number; clientY: number };
+    const box = this.container.getBoundingClientRect();
+    this.setHandView(scaleAround(g.view, { x: ge.clientX - box.left, y: ge.clientY - box.top }, ge.scale));
+  };
+  private readonly onGestureEnd = (e: Event): void => {
+    e.preventDefault();
+    this.pinch = null;
+  };
   private readonly onMiddleDown = (e: MouseEvent): void => this.beginMiddlePan(e);
   private readonly onMiddleMove = (e: MouseEvent): void => this.moveMiddlePan(e);
   private readonly onMiddleUp = (e: MouseEvent): void => {
@@ -381,6 +403,11 @@ export class EditorStage {
     // runs before Konva sees the press, so no layer is selected or moved.
     container.addEventListener("mousedown", this.onMiddleDown, true);
     container.addEventListener("auxclick", this.onAuxClick, true);
+    // WebKit (the macOS web view) reports a pinch as non-standard gesture
+    // events; nothing else fires them, so on other engines these never run.
+    container.addEventListener("gesturestart", this.onGestureStart);
+    container.addEventListener("gesturechange", this.onGestureChange);
+    container.addEventListener("gestureend", this.onGestureEnd);
     window.addEventListener("mousemove", this.onMiddleMove);
     window.addEventListener("mouseup", this.onMiddleUp);
     this.stage.on("wheel", (e) => this.onWheel(e));
@@ -719,6 +746,9 @@ export class EditorStage {
     window.removeEventListener("touchend", this.onRelease);
     this.container.removeEventListener("mousedown", this.onMiddleDown, true);
     this.container.removeEventListener("auxclick", this.onAuxClick, true);
+    this.container.removeEventListener("gesturestart", this.onGestureStart);
+    this.container.removeEventListener("gesturechange", this.onGestureChange);
+    this.container.removeEventListener("gestureend", this.onGestureEnd);
     window.removeEventListener("mousemove", this.onMiddleMove);
     window.removeEventListener("mouseup", this.onMiddleUp);
     this.unsubscribe();
@@ -1205,20 +1235,42 @@ export class EditorStage {
   }
 
   /**
-   * Zoom one wheel notch around a point given in client (window) px: for
-   * wheel events that land on something above the canvas, such as the text
-   * overlay, which Konva never sees.
+   * A wheel event that landed on something above the canvas, such as the
+   * text overlay, which Konva never sees: it acts as it would on the canvas.
    */
-  zoomAtClient(clientX: number, clientY: number, deltaY: number): void {
+  wheelAtClient(e: WheelEvent): void {
     const box = this.container.getBoundingClientRect();
-    this.setHandView(zoomAround(this.view(), { x: clientX - box.left, y: clientY - box.top }, deltaY));
+    this.applyWheel(e, { x: e.clientX - box.left, y: e.clientY - box.top });
   }
 
   private onWheel(e: Konva.KonvaEventObject<WheelEvent>): void {
     e.evt.preventDefault();
     const pointer = this.stage.getPointerPosition();
     if (!pointer) return;
-    this.setHandView(zoomAround(this.view(), pointer, e.evt.deltaY));
+    this.applyWheel(e.evt, pointer);
+  }
+
+  /**
+   * What the Settings choice makes of one wheel event (SPM-114): a zoom step,
+   * a pan by the event's deltas, or a smooth pinch zoom. All of them are hand
+   * moves, so an automatic fit never overrides them.
+   */
+  private applyWheel(e: WheelEvent, pointer: Point): void {
+    // A WebKit gesture (gesturestart..gestureend) owns the zoom: its ctrl/meta
+    // wheel twins would zoom a second time.
+    if (this.pinch && (e.ctrlKey || e.metaKey)) return;
+    const trackpad = looksLikeTrackpad(e, e.timeStamp - this.lastTrackpadAt < TRACKPAD_RECENT_MS);
+    if (trackpad) this.lastTrackpadAt = e.timeStamp;
+    const action = wheelAction(getScrollMode(), e, trackpad);
+    const view = this.view();
+    if (action === "pan") {
+      const d = panDelta(e);
+      this.setHandView(panBy(view, -d.x, -d.y));
+    } else if (action === "pinch") {
+      this.setHandView(scaleAround(view, pointer, pinchFactor(e.deltaY)));
+    } else {
+      this.setHandView(zoomAround(view, pointer, e.deltaY));
+    }
   }
 
   /** Bring Konva in line with the model: create, update, order, drop nodes. */

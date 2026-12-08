@@ -14,6 +14,12 @@ export type LibraryStatus = "unconfigured" | "ready" | "invalid";
 export type EmojiStyle = "android" | "twemoji" | "windows" | "custom";
 
 /**
+ * What a plain scroll on the Editor canvas does (SPM-114). Mirrors the
+ * serde-lowercase ScrollMode enum in src-tauri/src/config.rs exactly.
+ */
+export type ScrollMode = "adaptive" | "pan" | "zoom";
+
+/**
  * Library marker file name. Must stay in sync with DB_FILE_NAME in
  * src-tauri/src/library.rs — the Rust core looks for exactly this name.
  */
@@ -27,6 +33,8 @@ export interface AppState {
   emojiStyle: EmojiStyle;
   /** The stored custom emoji font path, or null; only the Custom style uses it. */
   customEmojiFontPath: string | null;
+  /** The persisted canvas scroll choice (SPM-114); the platform default when never chosen. */
+  scrollMode: ScrollMode;
 }
 
 export function getAppState(): Promise<AppState> {
@@ -59,6 +67,11 @@ export function setEmojiStyle(
   customPath?: string,
 ): Promise<AppState> {
   return invoke<AppState>("set_emoji_style", { style, customPath });
+}
+
+/** Choose what a plain scroll on the canvas does and persist it (SPM-114). */
+export function setScrollMode(mode: ScrollMode): Promise<AppState> {
+  return invoke<AppState>("set_scroll_mode", { mode });
 }
 
 /**
