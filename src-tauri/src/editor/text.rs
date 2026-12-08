@@ -214,8 +214,7 @@ struct ColourGlyph {
     id: EmojiGlyphId,
     scale: f32,
     x: f32,
-    /// The glyph's own baseline: the line's, lowered by `EmojiGlyph::drop`
-    /// for the installed Apple Color Emoji (SPM-79).
+    /// The line's baseline plus `EmojiGlyph::drop` (`EmojiFonts::baseline_drop`).
     baseline: f32,
     /// The strike's pixels per em for a bitmap glyph, `None` for a COLR one.
     bitmap_ppem: Option<u16>,
@@ -408,10 +407,6 @@ fn lay_out(
                             id: g.id,
                             scale: g.scale,
                             x: pen,
-                            // The glyph's own baseline: the line's, lowered
-                            // by the installed Apple Color Emoji's CoreText
-                            // drop (0 otherwise, SPM-79), so measuring and
-                            // painting place it where the webview does.
                             baseline: baseline + g.drop,
                             bitmap_ppem: g.bitmap_ppem,
                         });

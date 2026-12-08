@@ -22,11 +22,8 @@
 //! payloads, so one decode path serves both — the strike nearest at or above
 //! the text's size is chosen (the largest when none is that big), scaled and
 //! composited in the same tiny-skia path, top-left placed by the strike's own
-//! metrics. One exception, measured (SPM-79): CoreText draws the INSTALLED
-//! Apple Color Emoji 1/8 em lower than its sbix data says (the same bytes
-//! loaded as data draw where the data says), so a system-sourced Apple Color
-//! Emoji glyph is dropped by `APPLE_EMOJI_DROP_EM` to match the webview; see
-//! `baseline_drop`. Large emoji therefore upscale from the font's biggest strike and
+//! metrics. The installed Apple Color Emoji is drawn lower to match the
+//! webview (`EmojiFonts::baseline_drop`). Large emoji therefore upscale from the font's biggest strike and
 //! look slightly soft where it tops out at 96 px (SPEC §6); SVG-in-OpenType
 //! stays unpainted (rejected, §9).
 //!
@@ -151,9 +148,9 @@ impl EmojiFonts {
 /// The installed Apple Color Emoji's PostScript name (face 0 of its .ttc).
 const APPLE_EMOJI_POSTSCRIPT: &str = "AppleColorEmoji";
 
-/// CoreText's drop of the installed Apple Color Emoji below its sbix
-/// placement, in em: 100 of its 800 units (`EmojiFonts::baseline_drop`).
-pub(super) const APPLE_EMOJI_DROP_EM: f32 = 0.125;
+/// The installed Apple Color Emoji's drop, in em: 100 of its 800 units
+/// (`EmojiFonts::baseline_drop`).
+const APPLE_EMOJI_DROP_EM: f32 = 0.125;
 
 /// One colour glyph to draw: which chain source, which glyph, how far the
 /// pen moves and how its ink scales at the text's size.
@@ -168,9 +165,8 @@ pub(super) struct EmojiGlyph {
     /// The strike's pixels per em for a bitmap glyph, `None` for a COLR
     /// glyph: which kind of ink this is, and which strike to paint.
     pub bitmap_ppem: Option<u16>,
-    /// px the ink sits below the pen's baseline beyond the font's own
-    /// metrics (y down): the installed Apple Color Emoji's CoreText drop
-    /// (`EmojiFonts::baseline_drop`), 0 for every other glyph.
+    /// px the ink sits below the baseline beyond the font's metrics
+    /// (`EmojiFonts::baseline_drop`).
     pub drop: f32,
 }
 
@@ -332,9 +328,7 @@ pub(super) fn colour_glyph_bounds(face: &Face, id: GlyphId) -> Option<(f32, f32,
 /// `y` as its BOTTOM edge above the baseline (it converts CBDT's bearing-Y to
 /// that bound; sbix states the same edge directly, as `originOffsetY`), so
 /// `y + height` is the image's top. That is where the font's data puts the
-/// image, and where WebKit draws it for any font loaded from data; only the
-/// installed Apple Color Emoji is drawn 1/8 em lower by CoreText, a drop the
-/// caller adds from `EmojiGlyph::drop` (SPM-79, measured).
+/// image; the caller adds `EmojiGlyph::drop` (see `EmojiFonts::baseline_drop`).
 pub(super) fn bitmap_glyph_bounds(
     face: &Face,
     id: GlyphId,

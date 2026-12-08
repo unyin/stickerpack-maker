@@ -1320,7 +1320,7 @@ pass.
     text-presentation characters never leave the text font. Emoji runs (ZWJ sequences,
     flags, keycaps) are shaped with rustybuzz (SPM-79: GSUB and AAT `morx`), emoji runs only;
     text stays unshaped (full shaping parked as SPM-116, SPM-9's line, now explicit), and a joiner nothing consumes draws
-    nothing. Bitmap emoji ARE painted on the canvas (SPM-69): a custom emoji font that
+    nothing. Known residual: below about 29 px, the installed Apple Color Emoji advances about 1 px wider per emoji in the DOM than on the canvas, likely its `trak` table (tight track, stops 0/9/16/22/29 pt), which the canvas does not apply (measured at 24 px, 25 vs 24 px; none seen at ≥64 px; follow-up SPM-120). Bitmap emoji ARE painted on the canvas (SPM-69): a custom emoji font that
     carries its colour as CBDT/CBLC bitmaps or PNG sbix draws instead of falling back to
     Noto — the strike nearest at or above the text's size is chosen (the largest when none
     is that big), decoded, scaled and composited in the same tiny-skia path as COLR layers,
