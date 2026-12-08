@@ -1324,7 +1324,10 @@ pass.
     carries its colour as CBDT/CBLC bitmaps or PNG sbix draws instead of falling back to
     Noto — the strike nearest at or above the text's size is chosen (the largest when none
     is that big), decoded, scaled and composited in the same tiny-skia path as COLR layers,
-    placed by the strike's own metrics. Above the font's biggest strike emoji upscale and
+    placed by the strike's own metrics with its origin snapped to whole pixels, so a strike
+    at its own size paints 1:1 and sharp (SPM-79); the installed Apple Color Emoji sits
+    1/8 em lower than its sbix data, where CoreText draws it (ADR-0005). Above the font's
+    biggest strike emoji upscale and
     look slightly soft: the owner's font tops out at a 96 px strike, and the DOM has the
     same limit. Limits (owner decision 2026-11-24, amended by SPM-69): a custom emoji font
     the Rust parser still cannot colour-paint (woff2 bytes) renders in the DOM but the
