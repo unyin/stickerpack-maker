@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createLibrary, getDefaultLibraryPath, pickFolder } from "../api";
 import { Tip } from "../components/Tip";
+import { Button } from "../components/ui/button";
 import { errorMessage } from "../ui";
 
 /**
@@ -73,13 +74,13 @@ export function FirstRun({ onReady }: { onReady: () => void }) {
         <label className="field-label">Library folder</label>
         <code className="path">{pathText}</code>
         <div className="actions">
-          <button className="secondary" onClick={() => void chooseFolder()}>
+          <Button variant="outline" onClick={() => void chooseFolder()}>
             Choose folder…
-          </button>
+          </Button>
           <Tip text={createDisabled ? createReason : undefined}>
-            <button className="primary" disabled={createDisabled} onClick={() => void create()}>
+            <Button disabled={createDisabled} onClick={() => void create()}>
               Create Library
-            </button>
+            </Button>
           </Tip>
         </div>
         <p className="message" role="alert">

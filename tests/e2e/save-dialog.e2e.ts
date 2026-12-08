@@ -80,7 +80,7 @@ e2e("[#37i] New pack… creates a Draft inline, derives and chooses its slug, an
   await e.packField.click();
   const row = e.saveDialog.locator("[data-picker-popup=pack] [cmdk-item]", { hasText: "Sea Lions" });
   await row.waitFor();
-  expect(await row.locator(".pm-badge").innerText()).toBe("Draft");
+  expect(await row.locator(".pm-status-badge").innerText()).toBe("Draft");
   await e.page.keyboard.press("Escape");
   expect(await e.until(() => e.packItems.count(), (n) => n === 0), "Esc closes the list").toBe(0);
   expect(await e.packField.inputValue(), "Esc keeps the new pack chosen").toBe("Sea Lions");

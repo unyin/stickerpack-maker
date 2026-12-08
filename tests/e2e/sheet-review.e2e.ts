@@ -48,7 +48,7 @@ e2e("[S-01] the empty Editor: the copy, the Open image button, and the workspace
     // The numbers: both paragraphs and the button's label clear WCAG AA for text.
     expect(await textContrast(e.page, ".editor-empty p:not(.muted)"), `${theme}: the empty state's copy`).toBeGreaterThanOrEqual(4.5);
     expect(await textContrast(e.page, ".editor-empty p.muted"), `${theme}: the empty state's muted copy`).toBeGreaterThanOrEqual(4.5);
-    const openButton = await colors(e.page, ".editor-empty button.primary");
+    const openButton = await colors(e.page, ".editor-empty button");
     expect(contrast(openButton.color, openButton.background), `${theme}: the Open image label`).toBeGreaterThanOrEqual(4.5);
   }
 });
@@ -141,7 +141,7 @@ e2e("[S-03] the Editor at its 1100px floor: the top row's ten buttons stay on on
   await e.btn("Close").click();
   await e.page.waitForSelector(".editor-empty:not([hidden])");
   expect(await e.page.locator(".editor-workspace").getAttribute("hidden")).not.toBe(null);
-  expect(inside(await box(e.page.locator(".editor-empty button.primary")), view)).toBe(true);
+  expect(inside(await box(e.page.locator(".editor-empty button")), view)).toBe(true);
 });
 
 e2e("[S-04] the Pack list with mixed states, in both themes: the badge matrix, the aligned columns, the row thumbnails, and the badges' contrast", async (e) => {
@@ -515,7 +515,7 @@ e2e(
         open: async () => {
           await emptyEditor();
           await e.answerDialog(FIX.huge);
-          await e.page.locator(".editor-empty:not([hidden]) button.primary").click();
+          await e.page.locator(".editor-empty:not([hidden]) button").click();
           await wait("Image too large");
         },
         close: cancel,

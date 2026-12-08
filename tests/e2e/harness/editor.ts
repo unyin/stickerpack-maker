@@ -8,23 +8,23 @@ import { ACTIVE_TAB } from "./index";
 
 /**
  * The viewport height at which the LEFT tools content is clipped (items 44, 27c): Paste sits below the body's visible
- * bottom and the Text tab has a scroll range. The floor is 600 (tauri.conf.json), the body is the window height minus
- * 268px (a shorter window gives a shorter body, so more of the content is clipped), and the scroll mode is panel-wide
- * (SPM-102): on if ANY reachable category spills. Measured content heights: Select 363px on Linux and 344px on macOS
- * Chromium (San Francisco is tighter than Linux's `system-ui` fallback); Text 329px on macOS.
+ * bottom and the Text tab has a scroll range. It is 580 on every platform. The real floor is 600 (tauri.conf.json), but
+ * the body is the window height minus 268px, so 580 gives a 312px body, and the scroll mode is panel-wide (SPM-102):
+ * on if ANY reachable category spills.
  *
- * At 600 on Linux the body is 332px, so Select spills by 31px and Paste hangs past the visible bottom. At 600 on macOS
- * Chromium the body is also 332px and is in scroll mode (Select's 344px spills), but only by 12px: Paste's bottom
- * (522) is still above the body's visible bottom (524), so it is fully visible without scrolling, and Text (329px)
- * has no scroll range at all (max scrollTop 0). [#44] needs Paste clipped and [#27c] needs a body that can scroll
- * back up, so on macOS they run at 580: a 312px body, where Select scrolls by 32px and Text by 17px. The assertions
- * are unchanged.
+ * Why not 600: macOS Chromium (San Francisco metrics) measures Select at 344px, Text at 329px. At 600 the body is 332px
+ * and in scroll mode, but only by a 12px spill: Paste's bottom (522) is still above the body's visible bottom (523,
+ * inside its 1px border), so Paste is fully visible, and Text has no scroll range (max scrollTop 0). At 580 (312px
+ * body) Select scrolls 32px, Paste's bottom (522) lies below the visible bottom (503), and Text scrolls 17px. Linux's
+ * fallback font is wider than San Francisco, so Select there is expected to be at least 344px and 580 to clip Paste
+ * too (Linux was not re-measured after SPM-112's non-wrapping Tolerance row; its older 363px figure is from before
+ * that change).
  *
- * The macOS figures are Chromium-on-mac measurements. The owner's real app renders in Tauri's WKWebView, so they do
- * not prove the real window's layout at 600. On macOS the tests run at 580, below tauri.conf.json's minHeight 600,
- * only to reach the clipped state; [#44] separately checks that nothing is clipped at the real 600 floor.
+ * The figures are Chromium measurements; the owner's real app renders in Tauri's WKWebView, so they do not prove the
+ * real window's layout at 600. The clipped-state tests run at 580, below tauri.conf.json's minHeight 600, only to
+ * reach the clipped state; [#44] separately scrolls each category to its end at the real 600 floor.
  */
-export const LEFT_TOOLS_CLIP_HEIGHT = process.platform === "darwin" ? 580 : 600;
+export const LEFT_TOOLS_CLIP_HEIGHT = 580;
 
 export const FIX = {
   photo: "C:\\fixtures\\photo.png", // 300x200
@@ -238,7 +238,7 @@ export class Ed {
   // ---- sessions ----
   async openImage(path: string, opts: { dialogs?: boolean } = {}): Promise<void> {
     await this.answerDialog(path);
-    await this.page.locator(".editor-empty:not([hidden]) button.primary, .editor-toolbar button:has-text('Open image')").first().click();
+    await this.page.locator(".editor-empty:not([hidden]) button, .editor-toolbar button:has-text('Open image')").first().click();
     if (opts.dialogs) return;
     await this.page.waitForSelector(".editor-workspace:not([hidden]) .editor-layers-list li", { state: "attached" });
     await this.page.waitForSelector(".editor-workspace:not([hidden])");
@@ -394,10 +394,10 @@ export class Ed {
   }
   /** The visible, disabled buttons of the Editor view with their titles. */
   async disabledButtons(): Promise<{ text: string; title: string }[]> {
-    return this.page.$$eval("section.editor button:disabled", (bs) =>
+    return this.page.$$eval("section.editor button:disabled, section.editor button[aria-disabled=true]", (bs) =>
       bs
         .filter((b) => (b as HTMLElement).offsetParent !== null)
-        .map((b) => ({ text: (b.textContent ?? "").trim(), title: b.getAttribute("title") ?? "" })),
+        .map((b) => ({ text: (b.textContent ?? "").trim(), title: b.getAttribute("title") ?? b.getAttribute("data-tooltip") ?? "" })),
     );
   }
   async pressKey(key: string): Promise<void> {

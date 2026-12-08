@@ -3,24 +3,24 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:ring-3 focus-visible:ring-ring enabled:active:not-aria-[haspopup]:translate-y-px disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:ring-3 focus-visible:ring-ring not-data-disabled:active:not-aria-[haspopup]:translate-y-px disabled:opacity-50 data-disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: "border-accent-ink bg-primary text-primary-foreground enabled:hover:bg-[var(--accent-hover)]",
+        default: "border-accent-ink bg-primary text-primary-foreground not-data-disabled:hover:bg-[var(--accent-hover)]",
         /* aria-pressed paints a pressed toggle (the Editor's Guide and its tool
            buttons): the accent-ink boundary and label, the state look the app
            carried in editor.css until SPM-56. */
         outline:
-          "border-input bg-card enabled:hover:bg-background aria-expanded:bg-background aria-pressed:border-accent-ink aria-pressed:text-accent-ink",
+          "border-input bg-card not-data-disabled:hover:bg-background aria-expanded:bg-background aria-pressed:border-accent-ink aria-pressed:text-accent-ink",
         secondary:
-          "bg-secondary text-secondary-foreground enabled:hover:bg-background aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
+          "bg-secondary text-secondary-foreground not-data-disabled:hover:bg-background aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:
-          "enabled:hover:bg-muted enabled:hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
+          "not-data-disabled:hover:bg-muted not-data-disabled:hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
         destructive: "tone-danger tone-surface",
         success: "tone-success tone-surface",
         link: "text-accent-ink underline underline-offset-4",
-        leaf: "justify-start border-border bg-background text-muted-foreground enabled:hover:text-foreground aria-selected:bg-secondary aria-selected:text-secondary-foreground aria-selected:font-semibold",
+        leaf: "justify-start border-border bg-background text-muted-foreground not-data-disabled:hover:text-foreground aria-selected:bg-secondary aria-selected:text-secondary-foreground aria-selected:font-semibold",
       },
       size: {
         default:
@@ -42,6 +42,10 @@ const buttonVariants = cva(
         "icon-sm":
           "size-8 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-10",
+        /* A link inside running text (the in-message links): no padding or
+           fixed height, the surrounding text's size inherited (the base
+           inline-flex and border still apply). */
+        inline: "h-auto p-0 text-[length:inherit]",
       },
     },
     defaultVariants: {

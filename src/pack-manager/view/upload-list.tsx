@@ -69,7 +69,7 @@ export async function openUploadList(view: PackView, previews: Previews, host: U
   // below measures the rendered list, in this function and not in an effect
   // (unlike the panels' fit).
   const list = handle.dialog.querySelector<HTMLElement>(".ul-list")!;
-  const firstOpen = list.querySelector<HTMLElement>(".ul-open:not(:disabled)");
+  const firstOpen = list.querySelector<HTMLElement>(".ul-open:not(:disabled):not([aria-disabled='true'])");
   (firstOpen ?? handle.buttons.get("close"))?.focus({ preventScroll: true });
   list.scrollTop = 0;
 

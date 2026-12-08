@@ -25,7 +25,7 @@ Every e2e test's name starts with its checklist id, so a failure names the item 
 | `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
 | `S-NN` | The Sheet-reviewed items' measurable halves (WCAG contrast, bounds, columns, copy) | `sheet-review.e2e.ts` | `S-01`–`S-11` |
 | `O-NN` | The Owner-only items' automatable halves (the recorded commands' arguments, the app's wiring, the DOM state that follows) | `owner-only.e2e.ts` | `O-01`, `O-05`, `O-06`, `O-08`–`O-13`, `O-15`, `O-17` |
-| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts` + `tests/window-config.test.ts`, `pack-view.e2e.ts` | `SPM-94`, `SPM-98`, `SPM-102`, `SPM-103`, `SPM-108` |
+| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts` + `tests/window-config.test.ts`, `pack-view.e2e.ts`, `pack-list.e2e.ts`, `toolbar.e2e.ts` | `SPM-93`, `SPM-94`, `SPM-98`, `SPM-102`, `SPM-103`, `SPM-108`, `SPM-112` |
 
 The three buckets are: **Automated** (a running test asserts it), **Sheet-reviewed** (the screenshot
 sheet shows it and a running test measures its numbers), and **Owner-only on the real platform** (the
@@ -81,7 +81,7 @@ names them and says what stays manual and why.
 26. [#26] Edit a Thumbnail session on Actions. Close requires “Unsaved changes”; Discard empties the Editor. Open another Thumbnail: still on Actions.
 27. [#27] No text selected: set font size, colour, outline: a new text starts with them (no outline by default, SPM-18). (The native colour dialog is `O-04`.)
    - [#27b] At the 1100×600 window floor, with the panel body in its scroll mode (`data-scroll="1"`), the Text tab's open font list keeps its 300 px width past the panel's edge, ends inside the window, no ancestor covers its edges, and its last option takes the click.
-   - [#27c] At a height where the Text body has room to scroll (the 1100×600 floor on Linux, 1100×580 on macOS), with the panel body in its scroll mode, a mouse wheel on the panel body scrolls it (the font field moves) and closes the open font list.
+   - [#27c] At a height where the Text body has room to scroll (1100×580 on every platform; the 600 floor leaves Text no scroll range on macOS), with the panel body in its scroll mode, a mouse wheel on the panel body scrolls it (the font field moves) and closes the open font list.
    - [#27d] At the 1100×600 window floor, with the panel body in its scroll mode and more installed fonts than the list shows, the picker lists families in case-insensitive name order. A mouse wheel inside scrolls the list, the font field does not move, and the list stays open with its options showing.
 28. [#28] Both eyedroppers pick; the font picker opens and selects.
 29. [#29] Size and Outline width fields commit on Enter / leaving the field, not per keystroke; a refused entry (e.g. Size 5000) reverts to the current value (SPM-91).
@@ -108,7 +108,7 @@ names them and says what stays manual and why.
 41. [#41] Save as WEBP once: the next save dialog starts on WEBP. (The real encoding is `O-05`.)
 42. [#42] Text-heavy session: open image, add text, type, pick a font in the Picker, change colour via eyedropper, move the text layer, undo through each step, save. The page half is scripted, each step asserted; "feels exactly as before" is the owner's (`O-07`).
 43. [#43] Fast Refresh: in a running dev session with an Editor session open, edit a .tsx under `src/views/editor/` (change a label): it hot-swaps without losing the session.
-44. [#44] Select tools panel at a height where Paste is clipped (the 1100x600 floor on Linux, 1100x580 on macOS) (SPM-95, owner rule 2026-12-02: a shrunk window may not clip a panel's contents): the body spills into scroll mode; the last control (Paste) sits below the visible bottom, scrolls into view, and its click runs the real handler (the headless no-image-on-clipboard message); the top row keeps its one line and its spacer keeps slack; at the real 1100x600 floor (every platform) each of Select/Text/Paint/Effects, scrolled to its end, shows its lowest control fully inside the body.
+44. [#44] Select tools panel at a height where Paste is clipped (1100x580 on every platform: on macOS Chromium the 600 floor no longer clips Paste, measured as a 12px spill at 600 with Paste visible, Linux not re-measured after SPM-112) (SPM-95, owner rule 2026-12-02: a shrunk window may not clip a panel's contents): the body spills into scroll mode; the last control (Paste) sits below the visible bottom (strictly: macOS 522 against 503 at 580), scrolls into view, and its click runs the real handler (the headless no-image-on-clipboard message); the top row keeps its one line and its spacer keeps slack; at the real 1100x600 floor (every platform) each of Select/Text/Paint/Effects, scrolled to its end, shows its lowest control fully inside the body.
 45. [#45] Right panel: at the 1100x600 floor nothing spills (the Layers/Actions boxes give way, the scroll mode stays off); shrunk to 1100x360, the Layers action grid's bottom row and the Emoji box are clipped and scroll into view; the bottom-most control (the Emoji box) takes its click (the Layers cells are disabled in the harness, so reachability is what is checked).
 
 Item 5's page half is automated as `[#5 bonus]` in `owner-only.e2e.ts` (the Editor marks a bare Alt
@@ -150,7 +150,7 @@ the Windows system menu.
 - [PV-12c] Send to pack… whose append cannot be saved reports the core's reason ("…; nothing was changed") in the dialog, and the target is unchanged.
 - [PV-12d] Move whose source deletion cannot commit reports that originals were kept, with the original rows and files in place and the copy at the target's end.
 - [PV-12e] Move whose target append commits but cannot place a copy reports saved copies and kept originals. The target holds the staged bytes until the Pack list recovers it; opening the target then shows the new sticker and the final filename.
-- [PV-13] Deleting one sticker and several: the confirmation (Cancel the safe default for both, Esc deletes nothing), the renumbering of the rows and of the files on disk, and the notice.
+- [PV-13] Deleting one sticker and several: the confirmation (Cancel the safe default for both, Esc deletes nothing), the renumbering of the rows and of the files on disk, and the notice; the confirmations show previews and positions, never a sticker's Emoji String (SPM-112, owner 2026-12-04; the stickers have one, read from the panel's field).
 - [PV-14] Over 120 stickers: the count warns with the reason and the pack is not ready to go live.
 - [PV-15] The thumbnail slot: empty, present, deleted (with its confirmation) and Missing.
 - [PV-16] The panel's copy button copies the Emoji String, flashes green ("Copied") and restores.
@@ -208,6 +208,8 @@ the Windows system menu.
 - [SPM-98] Enter picks the highlighted pack: the field shows its Title, the list closes, Save enables.
 - [SPM-98] One line per pack in the four old columns, a long Title ellipsizes, the list is the field's width; the cells are each pack's own Title, Short Name, sticker count and Draft/Live badge.
 - [SPM-98] The font picker (the same Picker): arrow keys move its one highlight, its entries are one line.
+- [SPM-112] The picker's rows: Draft and Live badge text is centred in the pill, badges and right-aligned counts line up for both statuses.
+- [SPM-112] The Pack list's Draft and Live badge text is centred in its pill, both pills one width.
 - [SPM-102] The pack picker's rows are flush with the dropdown's sides (SPEC §2): row edges equal the list's inner edges, which equal the popup's inner frame; every row's computed border-radius is 0; the popup clips to its own rounded corners; the highlighted row carries exactly one inset bar, 3 px of the theme's accent ink on its left edge, and a row that is not highlighted carries none.
 - [SPM-102] The font picker (the same Picker) has the same flush, square rows.
 
@@ -237,6 +239,11 @@ the Windows system menu.
 `pack-view.e2e.ts` (SPM-103/SPM-104, the shared emoji-count fixture through the real page):
 
 - [SPM-103] The pack view's live "N / 20" counter agrees with every case in `src/shared/emoji-count-cases.json` — the same fixture the Rust core (`library/stickers.rs`) and the model layer (`tests/emoji-count.test.ts`) run — so the browser's grapheme segmentation (U+FEFF, U+0085, ZWJ families, flags, skin tones included) cannot drift from either.
+
+`toolbar.e2e.ts` (SPM-93, the effect sliders; SPM-112, number fields):
+
+- [SPM-93] The Glow settings' sliders (Radius, Softness, Opacity) show their thumb and fill as soon as the panel opens, and again after a tab switch: both visible, the track's inset half the thumb width, the fill ending under the thumb's centre (within 1px) and wider than 0 when the value is above the minimum; at min and max the thumb stays inside the slider's box and clear of the value field.
+- [SPM-112] A number field's unit (Tolerance %, Brush px) stays on the input's line, right of the input.
 
 ### Native core and command contract (unit tests)
 

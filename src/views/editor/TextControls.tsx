@@ -16,6 +16,7 @@
 // the swatches the native colour input the Editor's pickers use (SPEC §2).
 import { memo, useLayoutEffect, useRef, type RefObject } from "react";
 import { Button } from "../../components/ui/button";
+import { ColorSwatch } from "../../components/ui/color-swatch";
 import { Input } from "../../components/ui/input";
 import { editorController as controller } from "../../editor/app/editor-controller";
 import { Tip } from "../../components/Tip";
@@ -272,7 +273,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
           afterStyleChange(fontPicker.current!);
         }}
       />
-      <label className="editor-field editor-field-indent" onClick={keepEditOnLabelClick(fontSizeInput)}>
+      <label className="editor-field editor-field-indent editor-field-nowrap" onClick={keepEditOnLabelClick(fontSizeInput)}>
         {"Size "}
         <Tip
           text={blockedTitle(
@@ -298,10 +299,9 @@ export const TextControls = memo(function TextControls({ section }: { section: R
       <div className="editor-field editor-field-indent">
         <span className="editor-cap">Text colour</span>
         <Tip text={blockedTitle(textColourStem, textReason, `${textColourStem} — The colour of ${target}`)}>
-          <input
+          <ColorSwatch
             ref={colorInput}
             className="editor-color-input"
-            type="color"
             defaultValue={initial.current.color}
             aria-label={textColourStem}
             disabled={disabled}
@@ -312,10 +312,9 @@ export const TextControls = memo(function TextControls({ section }: { section: R
       <div className="editor-field editor-field-indent">
         <span className="editor-cap">Outline colour</span>
         <Tip text={blockedTitle(textOutlineColourStem, textReason, `${textOutlineColourStem} — The outline colour of ${target}`)}>
-          <input
+          <ColorSwatch
             ref={outlineColorInput}
             className="editor-color-input"
-            type="color"
             defaultValue={initial.current.outline?.color ?? DEFAULT_OUTLINE_COLOR}
             aria-label={textOutlineColourStem}
             disabled={disabled}
@@ -323,7 +322,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
         </Tip>
         <ImperativeNode node={outlineEyedropper} />
       </div>
-      <label className="editor-field editor-field-indent" onClick={keepEditOnLabelClick(outlineWidthInput)}>
+      <label className="editor-field editor-field-indent editor-field-nowrap" onClick={keepEditOnLabelClick(outlineWidthInput)}>
         {"Outline "}
         <Tip
           text={blockedTitle(

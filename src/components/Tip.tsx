@@ -20,6 +20,7 @@
 // cases, so the markup tests can find the tip either way.
 import { cloneElement, useRef, type ReactElement, type ReactNode } from "react";
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
+import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipProvider } from "./ui/tooltip";
 
 /** Hover delay before a tooltip opens, in ms (parked decision CMT-837). */
@@ -51,10 +52,14 @@ export function Tip({ text, children }: TipProps) {
   // stays, `disabled` only suppresses the popup, and the native title rides
   // the child while it is disabled. cloneElement keeps the child's own props.
   const disabled = children.props.disabled === true;
-  const target = cloneElement(children, disabled ? { title: text, "data-tooltip": text } : {});
+  const styled = disabled && children.type === Button;
+  const target = cloneElement(
+    children,
+    styled ? ({ focusableWhenDisabled: true } as object) : disabled ? { title: text, "data-tooltip": text } : {},
+  );
   return (
     <Tooltip
-      disabled={disabled}
+      disabled={disabled && !styled}
       actionsRef={actions}
       // Open on hover only: a focused text field must not keep a popup up over
       // its neighbours, and a focused control has a visible focus ring instead.

@@ -187,7 +187,7 @@ e2e("[#38b] even WEBP too large: the give-up question; Maybe I can fix it return
 
 e2e("[#38c] the import cap question: an image over 2000 px offers Scale to fit or Cancel", async (e) => {
   await e.answerDialog(FIX.huge);
-  await e.page.locator(".editor-empty button.primary").click();
+  await e.page.locator(".editor-empty button").click();
   const dlg = e.page.locator("[data-slot=dialog-content]");
   await dlg.waitFor();
   expect(await dlg.locator("h2").innerText()).toBe("Image too large");
@@ -196,7 +196,7 @@ e2e("[#38c] the import cap question: an image over 2000 px offers Scale to fit o
   await e.settle(300);
   expect((await e.layers()).length).toBe(0);
   await e.answerDialog(FIX.huge);
-  await e.page.locator(".editor-empty button.primary").click();
+  await e.page.locator(".editor-empty button").click();
   await dlg.waitFor();
   await dlg.locator("button:has-text('Scale to fit')").click();
   await e.page.waitForSelector(".editor-workspace:not([hidden])");
