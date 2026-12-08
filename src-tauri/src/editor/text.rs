@@ -214,6 +214,8 @@ struct ColourGlyph {
     id: EmojiGlyphId,
     scale: f32,
     x: f32,
+    /// The glyph's own baseline: the line's, lowered by `EmojiGlyph::drop`
+    /// for the installed Apple Color Emoji (SPM-79).
     baseline: f32,
     /// The strike's pixels per em for a bitmap glyph, `None` for a COLR one.
     bitmap_ppem: Option<u16>,
@@ -406,7 +408,11 @@ fn lay_out(
                             id: g.id,
                             scale: g.scale,
                             x: pen,
-                            baseline,
+                            // The glyph's own baseline: the line's, lowered
+                            // by the installed Apple Color Emoji's CoreText
+                            // drop (0 otherwise, SPM-79), so measuring and
+                            // painting place it where the webview does.
+                            baseline: baseline + g.drop,
                             bitmap_ppem: g.bitmap_ppem,
                         });
                         pen += g.advance;
@@ -1201,6 +1207,99 @@ mod tests {
         .unwrap();
         eprintln!("SPM-79 emoji render: {:?}", started.elapsed());
         assert!(out.image.pixels.chunks(4).any(|p| p[3] == 255));
+    }
+
+    /// SPM-79: the installed Apple Color Emoji lands where WebKit draws it —
+    /// 1/8 em below its sbix placement, CoreText's drop for the system font
+    /// (`EmojiFonts::baseline_drop`). The expected boxes are WebKit's own,
+    /// measured in a WKWebView on macOS 27.2: a canvas `measureText`'s
+    /// actual-bounding-box ascent and descent for `"Apple Color Emoji"` (the
+    /// image's box; CoreText's glyph bounds agree, and DOM text inks the
+    /// same rows). The same .ttc loaded as BYTES keeps the data's placement,
+    /// as WebKit does for an `@font-face` copy, and its painted ink sits 1/8
+    /// em higher. Skipped when the font is absent.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn apple_color_emoji_sits_where_webkit_draws_it() {
+        let sys = system_fonts();
+        let query = fontdb::Query {
+            families: &[fontdb::Family::Name("Apple Color Emoji")],
+            ..fontdb::Query::default()
+        };
+        let Some(id) = sys.query(&query) else {
+            eprintln!("Apple Color Emoji not installed; skipped");
+            return;
+        };
+        let system = EmojiFonts::new(vec![EmojiSource::System(id)]);
+        let path = match sys.face(id).map(|f| &f.source) {
+            Some(fontdb::Source::File(p)) | Some(fontdb::Source::SharedFile(p, _)) => p.clone(),
+            _ => panic!("Apple Color Emoji is a file"),
+        };
+        let bytes = std::sync::Arc::new(std::fs::read(path).unwrap());
+        let data = EmojiFonts::new(vec![EmojiSource::Bytes(bytes)]);
+        // The laid-out image box: px above and below the pen's baseline.
+        let image_box = |chain: &EmojiFonts, run: &[char], size: f32| {
+            let g = chain.resolve_run(sys, run, size).unwrap()[0];
+            let (_, y0, _, y1) = chain
+                .with_source(sys, 0, |face| bitmap_glyph_bounds(face, g.id, g.bitmap_ppem.unwrap()))
+                .flatten()
+                .unwrap();
+            (y1 * g.scale - g.drop, g.drop - y0 * g.scale)
+        };
+        // The painted ink's alpha-weighted mean row, in box px.
+        let ink_row = |chain: &EmojiFonts, text: &str, size: f32| {
+            let out = render(sys, chain, &TextSpec {
+                text: text.into(),
+                font_family: "Apple Color Emoji".into(),
+                font_size: size,
+                color: "#000000".into(),
+                outline: None,
+            })
+            .unwrap();
+            let (mut sum, mut weight) = (0f64, 0f64);
+            for (i, p) in out.image.pixels.chunks(4).enumerate() {
+                let y = (i as u32 / out.image.width) as f64 + 0.5;
+                sum += y * f64::from(p[3]);
+                weight += f64::from(p[3]);
+            }
+            (sum / weight) as f32 - out.metrics.origin_y
+        };
+        let flag = "\u{1F1EB}\u{1F1F7}";
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        let keycap = "1\u{FE0F}\u{20E3}";
+        // (text, size, WebKit's box above the baseline, WebKit's box below)
+        for (text, size, above, below) in [
+            ("😀", 24.0, 21.0, 3.0),
+            ("😀", 64.0, 56.0, 8.0),
+            ("😀", 100.0, 87.5, 12.5),
+            ("😀", 200.0, 175.0, 25.0),
+            (flag, 100.0, 87.5, 12.5),
+            (family, 100.0, 87.5, 12.5),
+            (keycap, 100.0, 87.5, 12.5),
+            (keycap, 200.0, 175.0, 25.0),
+        ] {
+            let run: Vec<char> = text.chars().collect();
+            assert_eq!(image_box(&system, &run, size), (above, below), "{text:?} at {size}: WebKit's box");
+            assert_eq!(image_box(&data, &run, size), (size, 0.0), "{text:?} at {size}: as bytes, the data's box");
+            let drop = ink_row(&system, text, size) - ink_row(&data, text, size);
+            assert!((drop - size / 8.0).abs() < 0.25, "{text:?} at {size}: painted {drop} px lower, not 1/8 em");
+        }
+    }
+
+    /// The drop is the installed Apple Color Emoji's alone: a bitmap font
+    /// served as a SYSTEM source under any other name keeps its strike
+    /// metrics exactly as the same font served as bytes does.
+    #[test]
+    fn only_the_installed_apple_emoji_is_dropped() {
+        let mut db = fonts();
+        db.load_font_data(emoji_bitmap_test_font::bytes());
+        let id = db.faces().last().unwrap().id;
+        let system = EmojiFonts::new(vec![EmojiSource::System(id)]);
+        let glyphs = system.resolve_run(&db, &['😀'], 32.0).unwrap();
+        assert_eq!((glyphs[0].bitmap_ppem, glyphs[0].drop), (Some(32), 0.0));
+        let a = render(&db, &system, &spec("😀", 32.0)).unwrap();
+        let b = render(&db, &bitmap_chain(), &spec("😀", 32.0)).unwrap();
+        assert_eq!((a.image, a.metrics), (b.image, b.metrics));
     }
 
     // ---- SPM-69: bitmap emoji ----

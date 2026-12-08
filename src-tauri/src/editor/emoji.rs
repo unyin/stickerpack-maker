@@ -22,7 +22,11 @@
 //! payloads, so one decode path serves both — the strike nearest at or above
 //! the text's size is chosen (the largest when none is that big), scaled and
 //! composited in the same tiny-skia path, top-left placed by the strike's own
-//! metrics. Large emoji therefore upscale from the font's biggest strike and
+//! metrics. One exception, measured (SPM-79): CoreText draws the INSTALLED
+//! Apple Color Emoji 1/8 em lower than its sbix data says (the same bytes
+//! loaded as data draw where the data says), so a system-sourced Apple Color
+//! Emoji glyph is dropped by `APPLE_EMOJI_DROP_EM` to match the webview; see
+//! `baseline_drop`. Large emoji therefore upscale from the font's biggest strike and
 //! look slightly soft where it tops out at 96 px (SPEC §6); SVG-in-OpenType
 //! stays unpainted (rejected, §9).
 //!
@@ -110,15 +114,46 @@ impl EmojiFonts {
             // An unloadable source or a face that does not colour-cover the
             // run yields None and the chain moves on; the first source that
             // colour-covers it wins.
+            let drop = self.baseline_drop(fonts, index) * size;
             if let Some(glyphs) =
-                self.with_source(fonts, index, |face| resolve_in(face, index, run, size)).flatten()
+                self.with_source(fonts, index, |face| resolve_in(face, index, run, size, drop)).flatten()
             {
                 return Some(glyphs);
             }
         }
         None
     }
+
+    /// How far below the baseline the webview draws this source's BITMAP
+    /// glyphs, in em (y down), on top of what the font's own strike metrics
+    /// say: `APPLE_EMOJI_DROP_EM` for the installed Apple Color Emoji, 0 for
+    /// everything else.
+    ///
+    /// Measured on macOS 27.2 (SPM-79): CoreText, and so WebKit's DOM text and
+    /// canvas alike, draws every glyph of the system-installed Apple Color
+    /// Emoji exactly 1/8 em lower than its sbix data places it (24, 64, 100
+    /// and 200 px; single emoji, flags, ZWJ sequences and keycaps alike). It
+    /// is not in the font's tables: the same .ttc loaded from data, or a
+    /// subset of it served by `@font-face`, draws where the data says. So the
+    /// drop is keyed on the SYSTEM source alone; a custom style file (bytes)
+    /// draws where its data says on both sides, as do CBDT and COLR fonts.
+    fn baseline_drop(&self, fonts: &Database, index: usize) -> f32 {
+        match &self.sources[index] {
+            EmojiSource::System(id) => match fonts.face(*id) {
+                Some(face) if face.post_script_name == APPLE_EMOJI_POSTSCRIPT => APPLE_EMOJI_DROP_EM,
+                _ => 0.0,
+            },
+            EmojiSource::Bytes(_) => 0.0,
+        }
+    }
 }
+
+/// The installed Apple Color Emoji's PostScript name (face 0 of its .ttc).
+const APPLE_EMOJI_POSTSCRIPT: &str = "AppleColorEmoji";
+
+/// CoreText's drop of the installed Apple Color Emoji below its sbix
+/// placement, in em: 100 of its 800 units (`EmojiFonts::baseline_drop`).
+pub(super) const APPLE_EMOJI_DROP_EM: f32 = 0.125;
 
 /// One colour glyph to draw: which chain source, which glyph, how far the
 /// pen moves and how its ink scales at the text's size.
@@ -133,6 +168,10 @@ pub(super) struct EmojiGlyph {
     /// The strike's pixels per em for a bitmap glyph, `None` for a COLR
     /// glyph: which kind of ink this is, and which strike to paint.
     pub bitmap_ppem: Option<u16>,
+    /// px the ink sits below the pen's baseline beyond the font's own
+    /// metrics (y down): the installed Apple Color Emoji's CoreText drop
+    /// (`EmojiFonts::baseline_drop`), 0 for every other glyph.
+    pub drop: f32,
 }
 
 /// The PNG bitmap strike `glyph_raster_image` selects for `id` at `ppem`, or
@@ -162,7 +201,15 @@ pub(super) fn png_strike<'a>(
 /// ligatures (Noto, Twemoji, custom fonts) and its AAT `morx` tables (Apple
 /// Color Emoji has no GSUB at all) through one path. Only emoji runs are
 /// shaped; ordinary text layout stays unshaped (SPM-9's line, SPM-116).
-fn resolve_in(face: &rustybuzz::Face, source: usize, run: &[char], size: f32) -> Option<Vec<EmojiGlyph>> {
+/// `drop` is the source's bitmap baseline drop in px (`baseline_drop`); a
+/// COLR glyph never takes it.
+fn resolve_in(
+    face: &rustybuzz::Face,
+    source: usize,
+    run: &[char],
+    size: f32,
+    drop: f32,
+) -> Option<Vec<EmojiGlyph>> {
     let upem = face.units_per_em() as f32;
     // Advances are font units whatever the ink is, so they scale by the em.
     let em = size / upem;
@@ -222,7 +269,8 @@ fn resolve_in(face: &rustybuzz::Face, source: usize, run: &[char], size: f32) ->
         };
         // The shaper's own advance (font units, scaled like hmtx's).
         let advance = position.x_advance as f32 * em;
-        glyphs.push(EmojiGlyph { source, id, advance, scale, bitmap_ppem });
+        let drop = if bitmap_ppem.is_some() { drop } else { 0.0 };
+        glyphs.push(EmojiGlyph { source, id, advance, scale, bitmap_ppem, drop });
     }
     Some(glyphs)
 }
@@ -283,7 +331,10 @@ pub(super) fn colour_glyph_bounds(face: &Face, id: GlyphId) -> Option<(f32, f32,
 /// ttf-parser reports `x` as the image's left edge from the pen origin and
 /// `y` as its BOTTOM edge above the baseline (it converts CBDT's bearing-Y to
 /// that bound; sbix states the same edge directly, as `originOffsetY`), so
-/// `y + height` is the image's top.
+/// `y + height` is the image's top. That is where the font's data puts the
+/// image, and where WebKit draws it for any font loaded from data; only the
+/// installed Apple Color Emoji is drawn 1/8 em lower by CoreText, a drop the
+/// caller adds from `EmojiGlyph::drop` (SPM-79, measured).
 pub(super) fn bitmap_glyph_bounds(
     face: &Face,
     id: GlyphId,
