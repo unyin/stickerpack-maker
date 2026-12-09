@@ -1671,6 +1671,27 @@ Entries dated 2026-11-27/28 came from the v2 triage; their reasoning lives in th
   (owner, 2026-11-27).
 - A macOS port of the app (until now only §1's "Windows v1; macOS later" and ADR-0001; Linux
   stays ADR-0001's "maybe") (owner, 2026-11-28).
+- Apple AI options on macOS: parked as v3, not folded into v2, to avoid feature creep (owner,
+  2026-12-09). The research, measurements, comparison sheet and sources are in
+  `.scratch/apple-ai/research.md`; re-check the APIs when a v3 plan picks one up.
+  - Background removal through Apple Vision subject lifting (macOS 14+): about 12 ms instead
+    of ISNet's ~620 ms, no 179 MB download, cleaner on most of the test photos; it finds no
+    subject more readily. Open: drawings and anime art untested; ISNet kept as a fallback
+    or dropped on macOS; raising the macOS minimum from 11 to 14. If ISNet stays, its Core ML
+    backend cut it to 130–280 ms.
+  - Tap-to-segment (macOS 27): select an object by a click, box or scribble and refine it with
+    include/exclude points, for when Remove background finds nothing or the wrong subject.
+  - Pick one subject among several: click the subject to keep (macOS 14+, from the same
+    Vision result as background removal).
+  - Emoji suggestions: Apple's on-device language model looks at the sticker and proposes its
+    Emoji String, maybe pack titles (macOS 27 image input; only where Apple Intelligence is
+    on, so always optional).
+  - Image Playground: generate a new image as a sticker source (Apple's system sheet; needs
+    Apple Intelligence).
+  - AI upscaling of small sources to 512 px (VideoToolbox super-resolution, macOS 26;
+    prototype first).
+  - Low value, listed for completeness: text recognition on meme captions, translation,
+    Writing Tools in text fields, pasting a Genmoji as an image layer.
 
 ### v4 parking lot
 - Editor: a "deep fry" tool: colour filters, grain, noise and the like in one go (owner,
