@@ -1467,15 +1467,16 @@ pass.
   with the same existence check, opening another image from the Pack Manager asks the
   same, and a session without an origin (a plain file) never warns.
 - **Closing the window and quitting the app** ask the same question while the Editor has unsaved
-  changes (SPM-115, owner 2026-12-09): the window's close button, Alt+F4 and the taskbar's Close
-  on Windows, and on macOS the red close button, Cmd+Q, the app menu's Quit and the Dock's Quit —
-  every way out. The same shared dialog with the same wording (Discard / Keep editing, Keep
-  editing the default, Esc); **Discard** closes the window or quits at once, without a second
-  question, **Keep editing** and Esc leave the app running with the session, its edits and its
-  undo trail intact. With no unsaved changes the window closes and the app quits at once, as it
-  always did. The question appears over whichever screen is showing: a session survives switching
-  tabs, so quitting from the Pack Manager discards it just the same. A save is never started from
-  this question — it offers exactly the two choices the Editor's own Close offers.
+  changes (SPM-115, owner 2026-12-08; Windows included, owner 2026-12-09): the window's close
+  button, Alt+F4 and the taskbar's Close on Windows, and on macOS the red close button, Cmd+Q, the
+  app menu's Quit and the Dock's Quit — every way out. The same shared dialog with the same wording
+  (Discard / Keep editing, Keep editing the default, Esc); **Discard** closes the window or quits at
+  once, without a second question, **Keep editing** and Esc leave the app running with the session,
+  its edits and its undo trail intact. With no unsaved changes the window closes and the app quits
+  at once, as it always did. The question appears over whichever screen is showing: a session
+  survives switching tabs, so quitting from the Pack Manager discards it just the same. A save is
+  never started from this question — it offers exactly the two choices the Editor's own Close
+  offers.
 - Thumbnail mode is the same editor with a canvas that starts at 100×100 (instead of
   512×512) and the thumbnail constraint set. Sizing tools 1, 2 and 4 take their side from
   the active constraint set: in Thumbnail mode they are **Fit in 100**, **Cover 100** and

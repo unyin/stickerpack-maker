@@ -32,6 +32,14 @@ with the app's existing Unsaved changes dialog.**
   so a double Cmd+Q asks once; Discard both performs the request and forgets the unsaved flag, so a
   close request raised during the teardown passes instead of asking again (no close loop). Keep
   editing clears the slot only, so the next attempt asks again.
+- **The window is brought forward before the question, and a held request can be repeated.** A quit
+  can arrive with the window minimised or the app hidden (Dock > Quit, Cmd+Q after Cmd+H), so the
+  hold un-minimises, shows and focuses the main window first — the question is the webview's, and it
+  can only be answered where it can be seen. The slot is also releasable from both ends: a request
+  that arrives while the question is up is re-announced rather than swallowed (the front end ignores
+  the repeat while its own question shows, so still one dialog), and a clean flag — what a reloaded
+  page reports at boot — drops the slot, so a question the page never saw cannot leave the app
+  impossible to close or quit.
 
 ## Rejected alternatives
 
@@ -53,12 +61,19 @@ with the app's existing Unsaved changes dialog.**
 ## Consequences
 
 - One unsafe, macOS-only method swap in the app (`src-tauri/src/quit_commands.rs`, `objc2`, already in
-  the tree through tao). Its plumbing — that `terminate:` is found on `NSApplication` and an IMP swaps
-  in and out — is unit-tested on macOS; that a real Cmd+Q is held, and still quits once discarded, is
-  the owner's check.
+  the tree through tao). Only the lookup and the swap are unit-tested on macOS (`terminate:` is found
+  on `NSApplication`, and an IMP swaps in and back); the install-twice guard, the fall-through to
+  AppKit's own implementation, and whether a real Cmd+Q is held and still quits once discarded are
+  not, and rest on the owner's check of the running app.
 - The mirror is one IPC call per unsaved-cleanness change, not per edit.
 - Quitting through the guard runs `AppHandle::exit(0)` for the quit path, so AppKit's own
   `applicationWillTerminate:` does not run in that case; nothing in the app depends on it.
-- A clean session whose origin sticker is gone still gets no quit question: SPEC §6's guard covers
-  unsaved changes, and the gone-origin question stays the Editor's Close. Filed as a parked
-  decision in the task's notes (`.agent-notes/SPM-115.md`), not as behaviour.
+- **Parked, as built pending the owner's decision: quitting does not ask the gone-origin question.**
+  Closing the Editor asks "Sticker no longer exists" when a clean session's origin was deleted,
+  because closing discards the only remaining copy. Quitting discards that copy just the same, but
+  the quit guard asks about unsaved changes only. The alternative — the quit asking both questions,
+  at worst one after the other — is a small follow-up if the owner wants parity.
+- **Parked, as built pending the owner's decision: the quit question has no Save button.** It is the
+  app's existing Unsaved changes question, unchanged, so it offers Discard / Keep editing (Keep
+  editing the default, Esc); quitting cannot save. The alternative — a "Save, then quit" button — is
+  new dialog design (and a save that can fail under a half-closed app) and was not built.
