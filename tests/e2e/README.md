@@ -42,6 +42,15 @@ Playwright starts headless Chromium with `--hide-scrollbars`, so in the default 
 takes no width. A test about a scrollbar's width (SPM-102) passes `classicScrollbars: true` to `e2e()`
 and runs in a second Chromium without that flag, where scrollbars take 15px as they do in WebView2.
 
+### The Mac must not sleep mid-run (SPM-122)
+
+A system idle-sleep freezes Chromium and bun together, and whichever test straddles it times out ("element
+was detached", a locator that never appears, a test over its 90 s cap, "execution context was destroyed"
+after Vite's socket drops). The Mac idle-sleeps on battery two minutes after the display goes off, and a
+`caffeinate` held by an agent session lapses after a few minutes. `tools/agents/e2e-worktree.sh` therefore
+holds `caffeinate -i -w <its pid>` for the whole run: run e2e only through it. `pmset -g log` shows a sleep
+as "Entering Sleep state" / "Wake" lines; compare them with the run's time span when a test times out.
+
 ### S-02's reference images
 
 `[S-02]` compares the stage's painted pixels against `tests/e2e/s02-stage-{light,dark}.png`, two
