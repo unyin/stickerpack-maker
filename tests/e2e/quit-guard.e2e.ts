@@ -4,11 +4,13 @@
 // that do (the red close button, Alt+F4 and the taskbar's close; macOS's
 // Cmd+Q, the app menu's Quit and the Dock's Quit) are not events a page can
 // send. So what is tested here is the front end's half only: the answer it
-// sends to a held request, the flag it keeps Rust's copy of, and a held
-// request raised under the Editor's own unsaved-changes question, which joins
-// that question instead of opening a second copy of it. Whether a
-// real close or quit is held, and still closes and quits once discarded, is
-// the native hook's and is covered by the owner's Mac check.
+// sends to a held request, the flag it keeps Rust's copy of, its report that
+// the question it asks is on screen (what makes a second Cmd+Q a Discard), and
+// a held request raised under the Editor's own unsaved-changes question, which
+// joins that question instead of opening a second copy of it. Whether a
+// real close or quit is held, still closes and quits once discarded, and quits
+// on a second Cmd+Q, is the native hook's and is covered by the owner's Mac
+// check.
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
@@ -27,6 +29,20 @@ function answers(e: Ed): Promise<boolean[]> {
 /** The flags the page has reported to Rust, in order. */
 function flags(e: Ed): Promise<boolean[]> {
   return e.backend((b) => b.calls.filter((c: any) => c.cmd === "quit_guard_set_dirty").map((c: any) => c.info.dirty));
+}
+
+/** How many times the page has told Rust its question is on screen. */
+function shown(e: Ed): Promise<number> {
+  return e.backend((b) => b.calls.filter((c: any) => c.cmd === "quit_guard_shown").length);
+}
+
+/** The page's guard traffic in order, without the command prefix. */
+function guardTraffic(e: Ed): Promise<string[]> {
+  return e.backend((b) =>
+    b.calls
+      .filter((c: any) => c.cmd.startsWith("quit_guard_"))
+      .map((c: any) => c.cmd.slice("quit_guard_".length)),
+  );
 }
 
 const QUESTION = "The editor has unsaved changes. Do you want to discard these or continue editing?";
@@ -50,18 +66,24 @@ e2e("[SPM-115] a held close with unsaved changes asks the app's own question: Ke
   // A second request while the question shows asks nothing more and answers nothing.
   await request(e);
   expect(await dlg.count(), "one question at a time").toBe(1);
+  expect(await shown(e), "and the page does not report a second question on screen").toBe(1);
 
   // ---- Keep editing: the app stays, the session untouched ----
   await dlg.locator("button:has-text('Keep editing')").click();
   await e.settle(250);
   expect(await dlg.count(), "the question closed").toBe(0);
   expect(await answers(e), "and Rust is told to stay").toEqual([false]);
+  expect(
+    await guardTraffic(e),
+    "the page reported the flag at boot and the edit, then the question on screen, then the answer — in that order",
+  ).toEqual(["set_dirty", "set_dirty", "shown", "answer"]);
   expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "the session is still open").toBe(1);
   expect(await e.dirty(), "still unsaved").toBe(true);
 
   // ---- Discard: the close goes through, once ----
   await request(e);
   await dlg.waitFor();
+  expect(await shown(e), "the second question is reported on screen too").toBe(2);
   await dlg.locator("button:has-text('Discard')").click();
   await e.settle(250);
   expect(await answers(e), "Discard lets it through").toEqual([false, true]);
@@ -77,6 +99,7 @@ e2e("[SPM-115] a held quit asks the same question, and Esc (the safe choice) kee
   await request(e);
   await dlg.waitFor();
   expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
+  expect(await shown(e), "a held quit reports its question on screen the same way").toBe(1);
   await e.page.keyboard.press("Escape");
   await e.until(() => dlg.count(), (n) => n === 0);
   await e.settle(150);
@@ -105,6 +128,10 @@ e2e("[SPM-115] a held quit joins the Editor's own unsaved-changes question: one 
   await request(e);
   expect(await dlg.count(), "still exactly one question").toBe(1);
   expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
+  expect(
+    await shown(e),
+    "the joined question is already on screen, so the page reports it at once",
+  ).toBe(1);
 
   // ---- Keep editing: every asker gets "keep" — the Editor stays, the quit is dropped ----
   await dlg.locator("button:has-text('Keep editing')").click();

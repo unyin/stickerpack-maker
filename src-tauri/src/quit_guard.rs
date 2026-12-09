@@ -13,6 +13,13 @@
 //! - `pending` — what is waiting for the front end's answer, at most one
 //!   request at a time, so a second Cmd+Q while the question is up asks
 //!   nothing more and no second dialog appears.
+//! - `shown` — whether the page has reported that the question for the
+//!   pending request is on screen (`quit_guard_shown`). It is what makes a
+//!   second quit press a Discard, and nothing else: the owner's rule is that
+//!   pressing Cmd+Q again under the quit's own question quits at once. Before
+//!   the report a press is only another request, because a page that lost its
+//!   question must be told again — never have the session quitted under it
+//!   unseen.
 //!
 //! Tauri-free and unit-tested; `crate::quit_commands` wires it to the event
 //! loop, the commands and the macOS quit hook.
@@ -69,6 +76,10 @@ pub enum Hold {
     /// one (the wiring still tells the front end about it, so a request the
     /// page never saw is repeated by the user's next press).
     AlreadyAsking,
+    /// The user pressed quit again while the quit's own question was on
+    /// screen: perform it now, exactly as Discard does — the slot is cleared
+    /// and nothing is unsaved any more, so there is nothing left to ask.
+    Discard,
 }
 
 /// The guard's state, shared by the event loop's close handler, the macOS quit
@@ -76,6 +87,7 @@ pub enum Hold {
 pub struct QuitGuard {
     dirty: AtomicBool,
     pending: AtomicU8,
+    shown: AtomicBool,
 }
 
 impl QuitGuard {
@@ -83,6 +95,7 @@ impl QuitGuard {
         Self {
             dirty: AtomicBool::new(false),
             pending: AtomicU8::new(NONE),
+            shown: AtomicBool::new(false),
         }
     }
 
@@ -95,13 +108,36 @@ impl QuitGuard {
     /// slot is not a dead end: once the Editor is dirty again the next request
     /// is held and re-announced, which tells a page that never saw the question
     /// to ask it.
+    ///
+    /// The shown mark goes with every report, because a report is the running
+    /// page's own word and the mark was the last page's: a page that reloaded
+    /// under the question reports its flag with nothing on screen, and the
+    /// press after it must ask again rather than quit unseen. A save under the
+    /// question clears the mark too, which costs nothing — the session it
+    /// leaves is clean, so the next quit passes wherever the mark stands.
     pub fn set_dirty(&self, dirty: bool) {
         self.dirty.store(dirty, Ordering::SeqCst);
+        self.shown.store(false, Ordering::SeqCst);
     }
 
     /// Whether the Editor has unsaved changes right now.
     pub fn dirty(&self) -> bool {
         self.dirty.load(Ordering::SeqCst)
+    }
+
+    /// The page's report that the question for the pending request is on
+    /// screen. Only then can a second quit press mean Discard. Nothing
+    /// waiting, nothing shown: the mark describes the slot, so a report that
+    /// lands after the slot cleared sets nothing.
+    pub fn set_shown(&self) {
+        if self.pending().is_some() {
+            self.shown.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Whether the pending request's question is on screen.
+    pub fn shown(&self) -> bool {
+        self.shown.load(Ordering::SeqCst)
     }
 
     /// Hold this request for the front end's answer, or let it through.
@@ -117,14 +153,36 @@ impl QuitGuard {
         // its own, so one question is up at a time and the second request
         // cannot slip past it. The wiring repeats the announcement instead, so
         // a page that never saw the first one still gets told.
-        let first = self
-            .pending
-            .compare_exchange(NONE, path.code(), Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok();
-        if first {
-            Hold::Ask
-        } else {
-            Hold::AlreadyAsking
+        match self.pending() {
+            None => {
+                // One request takes the slot, even if two arrive together.
+                let taken = self
+                    .pending
+                    .compare_exchange(NONE, path.code(), Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok();
+                if !taken {
+                    return Hold::AlreadyAsking;
+                }
+                self.shown.store(false, Ordering::SeqCst);
+                Hold::Ask
+            }
+            // A quit joining a held close's question is the FIRST quit press,
+            // and it takes the slot over: a quit ends everything a close would
+            // (the accepted answer exits, window and all), so the question on
+            // screen now ends in a quit, and the press after it discards.
+            Some(QuitPath::Close) if path == QuitPath::Quit => {
+                self.pending.store(QuitPath::Quit.code(), Ordering::SeqCst);
+                Hold::AlreadyAsking
+            }
+            // The owner's second press (2026-12-09): the quit's own question is
+            // on screen and the user asks to quit again — that is Discard, at
+            // once (the answer clears the slot and the flag, so the teardown's
+            // own close passes and nothing asks a second time).
+            Some(QuitPath::Quit) if path == QuitPath::Quit && self.shown() => {
+                self.answer(true);
+                Hold::Discard
+            }
+            Some(_) => Hold::AlreadyAsking,
         }
     }
 
@@ -136,9 +194,12 @@ impl QuitGuard {
     /// The front end's answer. `proceed` — Discard — returns the request to
     /// perform and clears it (nothing is unsaved any more); `stay` — Keep
     /// editing — returns None and only clears the slot, so the next attempt
-    /// asks again. A stale answer (nothing pending) returns None too.
+    /// asks again. A stale answer (nothing pending) returns None too. Either
+    /// way the slot is gone, so the question it was asking about is not on
+    /// screen any more, and its shown mark goes with it.
     pub fn answer(&self, proceed: bool) -> Option<QuitPath> {
         let waiting = QuitPath::from_code(self.pending.swap(NONE, Ordering::SeqCst));
+        self.shown.store(false, Ordering::SeqCst);
         if !proceed {
             return None;
         }
@@ -179,7 +240,11 @@ mod tests {
             Hold::AlreadyAsking,
             "nor does a quit while the close question is up — held, not let through"
         );
-        assert_eq!(guard.pending(), Some(QuitPath::Close), "the first request is the one asked about");
+        assert_eq!(
+            guard.pending(),
+            Some(QuitPath::Quit),
+            "and that quit takes the question over: what it ends in is a quit"
+        );
     }
 
     #[test]
@@ -263,6 +328,95 @@ mod tests {
             guard.begin(QuitPath::Quit),
             Hold::AlreadyAsking,
             "held, not let through — and the wiring re-announces it, so a fresh page asks"
+        );
+    }
+
+    #[test]
+    fn a_second_quit_under_the_question_quits() {
+        // The owner's rule (2026-12-09): the quit's question is up and Cmd+Q
+        // comes again — Discard, at once, with nothing more asked.
+        let guard = QuitGuard::new();
+        guard.set_dirty(true);
+        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask, "the first press asks");
+        assert_eq!(
+            guard.begin(QuitPath::Quit),
+            Hold::AlreadyAsking,
+            "before the page reports the question on screen, a press just re-announces it"
+        );
+        guard.set_shown();
+        assert_eq!(guard.begin(QuitPath::Quit), Hold::Discard, "now the second press quits");
+        assert!(!guard.dirty(), "as Discard does: nothing is unsaved any more");
+        assert_eq!(guard.pending(), None, "and the slot is clear");
+        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "so the teardown's own close passes");
+    }
+
+    #[test]
+    fn a_quit_under_the_closes_question_is_the_first_press() {
+        // The red button's question is up and Cmd+Q arrives: one quit is
+        // joining it, not a second press — held, and the slot taken over, so
+        // the answer's exit closes the window too. The next press discards.
+        let guard = QuitGuard::new();
+        guard.set_dirty(true);
+        assert_eq!(guard.begin(QuitPath::Close), Hold::Ask);
+        guard.set_shown();
+        assert_eq!(
+            guard.begin(QuitPath::Quit),
+            Hold::AlreadyAsking,
+            "the first quit press under a close's question asks nothing newer"
+        );
+        assert_eq!(guard.pending(), Some(QuitPath::Quit), "and the question on screen now ends in a quit");
+        assert_eq!(guard.begin(QuitPath::Quit), Hold::Discard, "so the press after it quits");
+        assert!(!guard.dirty());
+    }
+
+    #[test]
+    fn a_second_close_under_the_question_is_held() {
+        // A close is not upgraded and never discarded: the red button pressed
+        // again under the question changes nothing (it is not a way to quit).
+        let guard = QuitGuard::new();
+        guard.set_dirty(true);
+        assert_eq!(guard.begin(QuitPath::Close), Hold::Ask);
+        guard.set_shown();
+        assert_eq!(guard.begin(QuitPath::Close), Hold::AlreadyAsking);
+        assert_eq!(guard.pending(), Some(QuitPath::Close), "the same close is still the one asked about");
+        assert!(guard.shown(), "and its question is still on screen");
+    }
+
+    #[test]
+    fn the_shown_mark_lives_with_the_slot() {
+        let guard = QuitGuard::new();
+        guard.set_dirty(true);
+        guard.set_shown();
+        assert!(!guard.shown(), "nothing is waiting, so nothing can be shown");
+        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        guard.set_shown();
+        assert_eq!(guard.answer(false), None, "keep editing");
+        assert_eq!(guard.pending(), None);
+        assert!(!guard.shown(), "its question is gone with it");
+        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask, "the next press asks again");
+        assert_eq!(
+            guard.begin(QuitPath::Quit),
+            Hold::AlreadyAsking,
+            "and is not a discard: the question it asks has not been shown yet"
+        );
+    }
+
+    #[test]
+    fn a_page_that_reports_its_flag_again_has_nothing_on_screen() {
+        // The page can reload under the question; the fresh page reports the
+        // flag it starts from, and the mark of the page that is gone must not
+        // survive it — the next quit press has to be asked, not quitted unseen.
+        let guard = QuitGuard::new();
+        guard.set_dirty(true);
+        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        guard.set_shown();
+        guard.set_dirty(false);
+        assert!(!guard.shown(), "the reloaded page showed nothing");
+        guard.set_dirty(true);
+        assert_eq!(
+            guard.begin(QuitPath::Quit),
+            Hold::AlreadyAsking,
+            "held and re-announced, so the new page asks — never discarded unseen"
         );
     }
 

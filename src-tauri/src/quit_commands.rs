@@ -15,6 +15,11 @@
 //! `AppHandle::exit(0)` — the same shutdown, from the app rather than from
 //! AppKit. A "keep editing" answer does nothing, so the app stays open with
 //! the session untouched.
+//!
+//! Once the page reports the held question on screen (`quit_guard_shown`), a
+//! second quit press is the user's Discard and quits at once, asking nothing
+//! more (owner 2026-12-09); the autorepeats of a held-down Cmd+Q are not
+//! presses and are ignored.
 
 use crate::quit_guard::{Hold, QuitGuard, QuitPath};
 use tauri::{AppHandle, Emitter, Manager};
@@ -50,7 +55,9 @@ fn raise_main_window(app: &AppHandle) {
 /// another one is held as well — never let through — and re-announced, because
 /// that press is the user asking again and may be the one that repairs a
 /// request the page never saw (it ignores the repeat while its own question is
-/// up, so one question stays up).
+/// up, so one question stays up). A quit pressed again under its own question
+/// once the page reported it on screen is performed here instead, as Discard
+/// performs it.
 fn hold(guard: &QuitGuard, app: &AppHandle, path: QuitPath) -> bool {
     match guard.begin(path) {
         Hold::Through => false,
@@ -58,6 +65,34 @@ fn hold(guard: &QuitGuard, app: &AppHandle, path: QuitPath) -> bool {
             raise_main_window(app);
             let _ = app.emit(QUIT_REQUESTED_EVENT, ());
             true
+        }
+        Hold::Discard => {
+            // A quit under the quit's question (only a quit can be discarded
+            // this way: a second close is held), so this is the owner's
+            // "Cmd+Q again quits" — the accepted answer's own quit, with no
+            // question and nothing left waiting.
+            let _ = perform(app, QuitPath::Quit);
+            true
+        }
+    }
+}
+
+/// Perform an accepted request: the window closes, or the app quits.
+fn perform(app: &AppHandle, path: QuitPath) -> Result<(), String> {
+    match path {
+        // destroy() closes without another CloseRequested: the session is gone
+        // and the app exits as it does when the last window closes.
+        QuitPath::Close => {
+            let window = app
+                .get_webview_window(MAIN_WINDOW)
+                .ok_or("the main window is already gone")?;
+            window
+                .destroy()
+                .map_err(|e| format!("cannot close the window: {e}"))
+        }
+        QuitPath::Quit => {
+            app.exit(0);
+            Ok(())
         }
     }
 }
@@ -98,22 +133,16 @@ pub fn quit_guard_answer(
     let Some(path) = guard.answer(proceed) else {
         return Ok(());
     };
-    match path {
-        // destroy() closes without another CloseRequested: the session is gone
-        // and the app exits as it does when the last window closes.
-        QuitPath::Close => {
-            let window = app
-                .get_webview_window(MAIN_WINDOW)
-                .ok_or("the main window is already gone")?;
-            window
-                .destroy()
-                .map_err(|e| format!("cannot close the window: {e}"))
-        }
-        QuitPath::Quit => {
-            app.exit(0);
-            Ok(())
-        }
-    }
+    perform(&app, path)
+}
+
+/// The page's report that the held request's question is on screen
+/// (src/quit-guard.ts). From that moment the owner's second Cmd+Q is a Discard;
+/// until then a quit press only re-announces the request, so a page that lost
+/// its question is asked again rather than have the session quitted unseen.
+#[tauri::command]
+pub fn quit_guard_shown(guard: tauri::State<'_, QuitGuard>) {
+    guard.set_shown();
 }
 
 /// Hold a macOS quit (Cmd+Q, the app menu's Quit, the Dock's Quit) before
@@ -130,7 +159,7 @@ pub fn install_quit_hook(app: &AppHandle) {
 mod macos {
     use super::*;
     use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
-    use objc2::sel;
+    use objc2::{msg_send, sel};
     use std::mem;
     use std::sync::OnceLock;
 
@@ -168,10 +197,39 @@ mod macos {
         }
     }
 
+    /// Whether AppKit is delivering an autorepeat of a held-down key: the
+    /// application's current event is a key down whose `isARepeat` is YES.
+    /// Holding Cmd+Q down sends `terminate:` once per repeat, and a repeat is
+    /// not another press of the user's. No current event (a Dock or app-menu
+    /// click) and any event that is not a key down are real presses.
+    unsafe fn key_is_repeating(this: *mut AnyObject) -> bool {
+        /// `NSEventTypeKeyDown`, spelled out so no AppKit bindings come with
+        /// the swap (objc2-app-kit's `NSEventType::KeyDown` is 10).
+        const KEY_DOWN: usize = 10;
+        // SAFETY: `this` is the NSApplication AppKit sent `terminate:` to;
+        // `-currentEvent` returns the event it is dispatching (or nil), and
+        // every NSEvent answers `-type` and `-isARepeat`.
+        unsafe {
+            let event: *mut AnyObject = msg_send![this, currentEvent];
+            if event.is_null() {
+                return false;
+            }
+            let kind: usize = msg_send![event, type];
+            let repeat: bool = msg_send![event, isARepeat];
+            kind == KEY_DOWN && repeat
+        }
+    }
+
     /// AppKit's `terminate:` replaced: with unsaved changes the quit is held
     /// (the front end is asked, and the app stays open meanwhile); otherwise,
     /// and once the user discarded, AppKit's own implementation runs.
     unsafe extern "C-unwind" fn guarded_terminate(this: *mut AnyObject, cmd: Sel) {
+        // Holding Cmd+Q down autorepeats, and every repeat arrives here as
+        // another quit request: swallowed whole, so a held key asks one
+        // question and quits nothing. Only the press itself is a request.
+        if unsafe { key_is_repeating(this) } {
+            return;
+        }
         if let Some(app) = APP.get() {
             if let Some(guard) = app.try_state::<QuitGuard>() {
                 if hold(&guard, app, QuitPath::Quit) {

@@ -15,7 +15,10 @@
 // - answers a held request (`spm://quit-requested`) with the app's existing
 //   unsaved-changes question — the one Close and the Pack Manager's open use —
 //   and reports the answer (`quit_guard_answer`): Discard closes or quits,
-//   Keep editing and Esc leave the app open.
+//   Keep editing and Esc leave the app open;
+// - tells Rust when that question is on screen (`quit_guard_shown`), because
+//   from then on a second Cmd+Q is the owner's Discard: it quits at once, with
+//   nothing more asked (owner 2026-12-09).
 //
 // Installed once at app boot (src/main.ts), before the shell renders: the
 // Editor's controller is module state, so the flag follows a session whether
@@ -37,6 +40,16 @@ export function setQuitGuardDirty(dirty: boolean): Promise<void> {
 /** Answer a held close or quit: true closes/quits, false keeps the app open. */
 export function answerQuitGuard(proceed: boolean): Promise<void> {
   return invoke<void>("quit_guard_answer", { proceed });
+}
+
+/**
+ * Tell Rust the question for its held request is on screen. From then on a
+ * second quit press is the user's Discard and quits at once (owner
+ * 2026-12-09); before it, a press is only another request, so a page that
+ * never showed a question is asked again rather than quitted unseen.
+ */
+export function quitGuardShown(): Promise<void> {
+  return invoke<void>("quit_guard_shown");
 }
 
 /** What the guard asks of the app: the one question it shows. */
@@ -82,7 +95,13 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
       // image, the Pack Manager's open), confirmDiscard joins that question
       // instead of opening a second copy: the answer the owner gives there
       // answers both askers (SPM-115, owner 2026-12-09).
-      const discard = await ports.confirmDiscard();
+      const question = ports.confirmDiscard();
+      // It is on screen as this returns — a new question is painted
+      // synchronously (openDialog's flushSync), and a joined one was already
+      // up — so Rust may count the owner's next Cmd+Q as a Discard from here.
+      // Sent (and awaited) before the answer is, so the two cannot cross.
+      await quitGuardShown().catch(() => {});
+      const discard = await question;
       await answerQuitGuard(discard).catch(() => {});
     } finally {
       asking = false;
