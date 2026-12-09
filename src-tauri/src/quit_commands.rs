@@ -30,7 +30,7 @@ pub const QUIT_REQUESTED_EVENT: &str = "spm://quit-requested";
 
 /// The event's payload: whether the request the front end is being asked about
 /// is a quit. Only a quit can be discarded by asking again, so the page's
-/// question says so under its Discard button (owner 2026-12-09).
+/// question says so under its buttons (owner 2026-12-09).
 #[derive(Clone, Copy, serde::Serialize)]
 struct QuitRequested {
     quit: bool,
@@ -193,6 +193,13 @@ mod macos {
     /// AppKit's own `terminate:`, to call when the request is let through.
     static ORIGINAL: OnceLock<Imp> = OnceLock::new();
 
+    /// `NSEventTypeKeyDown`, spelled out so no AppKit bindings come with the
+    /// swap (objc2-app-kit's `NSEventType::KeyDown` is 10).
+    const KEY_DOWN: usize = 10;
+    /// `NSEventModifierFlagCommand` (`1 << 20`), spelled out for the same
+    /// reason.
+    const MODIFIER_COMMAND: usize = 1 << 20;
+
     pub fn install(app: &AppHandle) {
         let _ = APP.set(app.clone());
         // SAFETY: NSApplication is registered (the window exists at setup
@@ -220,28 +227,35 @@ mod macos {
     }
 
     /// Whether AppKit is delivering an autorepeat of Cmd+Q itself: the
-    /// application's current event is a key down, it is a repeat, Command is
-    /// among its modifiers, and the character it types (modifiers ignored) is
-    /// "q". Holding Cmd+Q down sends `terminate:` once per repeat, and a repeat
-    /// is not another press of the user's. Everything else is a press: no
-    /// current event (a Dock or app-menu click), another key held down while
-    /// Quit is chosen from a menu, or a key down that is not Cmd+Q.
+    /// application's current event is one (see `repeat_of_quit_key`). Holding
+    /// Cmd+Q down sends `terminate:` once per repeat, and a repeat is not
+    /// another press of the user's.
     unsafe fn quit_key_is_repeating(this: *mut AnyObject) -> bool {
-        /// `NSEventTypeKeyDown`, spelled out so no AppKit bindings come with
-        /// the swap (objc2-app-kit's `NSEventType::KeyDown` is 10).
-        const KEY_DOWN: usize = 10;
-        /// `NSEventModifierFlagCommand` (`1 << 20`), spelled out for the same
-        /// reason.
-        const MODIFIER_COMMAND: usize = 1 << 20;
-        // SAFETY: `this` is the NSApplication AppKit sent `terminate:` to;
-        // `-currentEvent` returns the event it is dispatching (or nil), and a
-        // key-down NSEvent answers `-type`, `-isARepeat`, `-modifierFlags` and
-        // `-charactersIgnoringModifiers` (an NSString, nil when there is none).
+        // SAFETY: `this` is the NSApplication AppKit sent `terminate:` to, and
+        // `-currentEvent` returns the event it is dispatching (or nil).
         unsafe {
             let event: *mut AnyObject = msg_send![this, currentEvent];
             if event.is_null() {
                 return false;
             }
+            repeat_of_quit_key(event)
+        }
+    }
+
+    /// Whether `event` is an autorepeat of Cmd+Q: a key down, a repeat, Command
+    /// among its modifiers, and the character it types (modifiers ignored) is
+    /// "q". Everything else is a press: another key held down while Quit is
+    /// chosen from a menu, or a key down that is not Cmd+Q. Takes the event
+    /// rather than asking AppKit, so a built one can be handed in.
+    ///
+    /// # Safety
+    ///
+    /// `event` must be a non-nil `NSEvent`.
+    unsafe fn repeat_of_quit_key(event: *mut AnyObject) -> bool {
+        // SAFETY: a key-down NSEvent answers `-type`, `-isARepeat`,
+        // `-modifierFlags` and `-charactersIgnoringModifiers` (an NSString, nil
+        // when there is none), and `event` is non-nil (the caller says so).
+        unsafe {
             let kind: usize = msg_send![event, type];
             let repeat: bool = msg_send![event, isARepeat];
             if kind != KEY_DOWN || !repeat {
@@ -267,8 +281,11 @@ mod macos {
             if length != 1 {
                 return false;
             }
-            let first: usize = msg_send![lowercased, characterAtIndex: 0usize];
-            first == usize::from(b'q')
+            // `-characterAtIndex:` returns a `unichar`, which is 16 bits: the
+            // send must say so, or objc2's encoding check fails it (and the
+            // upper half of the register is the callee's, not ours).
+            let first: u16 = msg_send![lowercased, characterAtIndex: 0usize];
+            first == u16::from(b'q')
         }
     }
 
@@ -300,6 +317,95 @@ mod macos {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use objc2::encode::{Encode, Encoding};
+        use std::ffi::CString;
+
+        /// `NSPoint` (a `CGPoint`), spelled out so handing AppKit one needs no
+        /// AppKit or Foundation bindings.
+        #[repr(C)]
+        #[allow(dead_code)] // written here, read by AppKit
+        struct CGPoint {
+            x: f64,
+            y: f64,
+        }
+
+        // SAFETY: `repr(C)` over two doubles is `CGPoint`'s layout and
+        // `@encode(CGPoint)` on a 64-bit target.
+        unsafe impl Encode for CGPoint {
+            const ENCODING: Encoding = Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]);
+        }
+
+        /// An AppKit class the runtime has registered by now.
+        fn class(name: &std::ffi::CStr) -> &'static AnyClass {
+            AnyClass::get(name).expect("the AppKit class is registered once AppKit is loaded")
+        }
+
+        /// A key-down `NSEvent` as AppKit builds one
+        /// (`+keyEventWithType:location:…`), with no dispatch and no window:
+        /// what the key types is both its characters and its
+        /// characters-ignoring-modifiers.
+        unsafe fn key_event(characters: &str, repeat: bool, command: bool) -> *mut AnyObject {
+            let typed = CString::new(characters).expect("no NUL in a fixture");
+            // SAFETY: an NSString from a valid C string, then an event from it;
+            // NSEvent is registered by AppKit, which is loaded with the binary.
+            unsafe {
+                let string: *mut AnyObject =
+                    msg_send![class(c"NSString"), stringWithUTF8String: typed.as_ptr()];
+                msg_send![
+                    class(c"NSEvent"),
+                    keyEventWithType: KEY_DOWN,
+                    location: CGPoint { x: 0.0, y: 0.0 },
+                    modifierFlags: if command { MODIFIER_COMMAND } else { 0 },
+                    timestamp: 0.0f64,
+                    windowNumber: 0isize,
+                    context: std::ptr::null_mut::<AnyObject>(),
+                    characters: string,
+                    charactersIgnoringModifiers: string,
+                    isARepeat: repeat,
+                    keyCode: 12u16,
+                ]
+            }
+        }
+
+        /// The hook swallows a held Cmd+Q and nothing else: the autorepeat is
+        /// what makes `terminate:` arrive again without the user pressing
+        /// anything, and a repeating key of another kind (or Q without Command)
+        /// is a press that came with a quit of its own.
+        #[test]
+        fn only_a_held_cmd_q_is_a_repeat() {
+            // SAFETY: every event below is built by AppKit itself and only
+            // read back by the predicate.
+            unsafe {
+                assert!(
+                    repeat_of_quit_key(key_event("q", true, true)),
+                    "a held Cmd+Q: the answer must be one question and one quit, not one per repeat"
+                );
+                assert!(
+                    !repeat_of_quit_key(key_event("q", false, true)),
+                    "the press itself is a request"
+                );
+                assert!(
+                    !repeat_of_quit_key(key_event("a", true, true)),
+                    "another key autorepeating under Command"
+                );
+                assert!(
+                    !repeat_of_quit_key(key_event("a", true, false)),
+                    "another key autorepeating without Command"
+                );
+                assert!(
+                    !repeat_of_quit_key(key_event("q", true, false)),
+                    "q autorepeating without Command"
+                );
+                assert!(
+                    !repeat_of_quit_key(key_event("\u{7f}", true, true)),
+                    "a repeating Delete under Command"
+                );
+                assert!(
+                    repeat_of_quit_key(key_event("Q", true, true)),
+                    "Cmd+Shift+Q types a capital Q, and is still the quit key"
+                );
+            }
+        }
 
         /// The one part of the hook a unit test can prove without driving the
         /// app: `terminate:` is where it is looked for on `NSApplication`, and

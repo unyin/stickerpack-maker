@@ -65,8 +65,9 @@ impl QuitPath {
 const NONE: u8 = 0;
 
 /// What a close or quit request asks of the app (QuitGuard::begin): let it
-/// through, hold it and ask the front end, or hold it because the front end is
-/// already being asked about an earlier request.
+/// through, hold it and ask the front end, hold it because the front end is
+/// already being asked about an earlier request, or perform it here because the
+/// user pressed quit again under its own question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
     /// Nothing is unsaved: the request goes through now.
