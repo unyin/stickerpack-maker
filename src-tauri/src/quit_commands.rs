@@ -11,6 +11,14 @@
 //! Which event each way out sends, and why `terminate:` is the only place a
 //! macOS quit can be held, is in ADR-0012 (`docs/adr/0012-close-quit-guard.md`).
 //!
+//! On macOS the quit cannot wait on the page in the first place: AppKit offers
+//! a Cmd+Q to the key window before the menu, and the web view takes it and
+//! passes it to the page, so a page stuck in a script would swallow the quit
+//! and the guard would never see the press (SPM-115 Mac check row 11). So
+//! `-[NSApplication sendEvent:]` is swapped too, to hand a Cmd+Q key down to
+//! the main menu before anything else sees it; the menu's Quit action is
+//! `terminate:`, so every press arrives at the hook below.
+//!
 //! Holding `terminate:` means the answer arrives later, from the webview: the
 //! user's Discard runs `quit_guard_answer`, whose quit path calls
 //! `AppHandle::exit(0)` — the same shutdown, from the app rather than from
@@ -214,14 +222,17 @@ pub fn quit_guard_page_loaded(guard: tauri::State<'_, QuitGuard>) {
 
 /// Hold a macOS quit (Cmd+Q, the app menu's Quit, the Dock's Quit) before
 /// AppKit terminates the app, and let it through again once the user answered
-/// Discard. Called once from `run()`'s setup, after the window exists.
+/// Discard — and give a Cmd+Q key down to the menu before the page sees it, so
+/// the hook is reached even while the page is stuck. Called once from `run()`'s
+/// setup, after the window exists.
 #[cfg(target_os = "macos")]
 pub fn install_quit_hook(app: &AppHandle) {
     macos::install(app);
 }
 
-/// The `-[NSApplication terminate:]` hook. Nothing calls it on any other
-/// platform: Windows needs none (a Windows quit is its window's close).
+/// The `-[NSApplication terminate:]` and `-[NSApplication sendEvent:]` hooks.
+/// Nothing calls them on any other platform: Windows needs none (a Windows
+/// quit is its window's close, and its keys never go through a webview first).
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
@@ -232,11 +243,15 @@ mod macos {
 
     /// The signature AppKit sends: `- (void)terminate:(nullable id)sender`.
     type TerminateFn = unsafe extern "C-unwind" fn(*mut AnyObject, Sel);
+    /// The signature AppKit sends: `- (void)sendEvent:(NSEvent *)event`.
+    type SendEventFn = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject);
 
     /// The app handle the hook answers through, set before the swap.
     static APP: OnceLock<AppHandle> = OnceLock::new();
     /// AppKit's own `terminate:`, to call when the request is let through.
     static ORIGINAL: OnceLock<Imp> = OnceLock::new();
+    /// AppKit's own `sendEvent:`, which dispatches everything but a Cmd+Q.
+    static ORIGINAL_SEND_EVENT: OnceLock<Imp> = OnceLock::new();
 
     /// `NSEventTypeKeyDown`, spelled out so no AppKit bindings come with the
     /// swap (objc2-app-kit's `NSEventType::KeyDown` is 10).
@@ -248,26 +263,36 @@ mod macos {
     pub fn install(app: &AppHandle) {
         let _ = APP.set(app.clone());
         // SAFETY: NSApplication is registered (the window exists at setup
-        // time), `terminate:` is declared on NSApplication itself (AppKit's
-        // NSApplication.h), and `guarded_terminate` reproduces the method's
-        // signature and keeps AppKit's own implementation in ORIGINAL, so the
-        // swap changes WHEN the quit happens, never what it does.
+        // time), `terminate:` and `sendEvent:` are both declared on
+        // NSApplication itself (AppKit's NSApplication.h), and the two
+        // replacements reproduce their signatures and keep AppKit's own
+        // implementations in ORIGINAL and ORIGINAL_SEND_EVENT, so the swaps
+        // change WHEN a quit happens and WHERE a Cmd+Q is offered, never what
+        // either does.
         unsafe {
             let Some(class) = AnyClass::get(c"NSApplication") else {
                 eprintln!("quit guard: NSApplication is not registered, so app quits are unguarded");
                 return;
             };
-            let Some(method) = class.instance_method(sel!(terminate:)) else {
+            let Some(terminate) = class.instance_method(sel!(terminate:)) else {
                 eprintln!("quit guard: NSApplication has no terminate:, so app quits are unguarded");
                 return;
             };
-            let original = method.implementation();
-            if ORIGINAL.set(original).is_err() {
+            let Some(send_event) = class.instance_method(sel!(sendEvent:)) else {
+                eprintln!("quit guard: NSApplication has no sendEvent:, so Cmd+Q waits on the page");
+                return;
+            };
+            if ORIGINAL.set(terminate.implementation()).is_err() {
                 eprintln!("quit guard: the quit hook is already installed; not swapping again");
                 return; // installed already: one swap per run
             }
-            let guarded: Imp = mem::transmute::<TerminateFn, Imp>(guarded_terminate);
-            method.set_implementation(guarded);
+            // Both originals are in hand before either method is swapped, so no
+            // event can meet a hook whose other half is still AppKit's.
+            let _ = ORIGINAL_SEND_EVENT.set(send_event.implementation());
+            let guarded_terminate: Imp = mem::transmute::<TerminateFn, Imp>(guarded_terminate);
+            let guarded_send_event: Imp = mem::transmute::<SendEventFn, Imp>(guarded_send_event);
+            terminate.set_implementation(guarded_terminate);
+            send_event.set_implementation(guarded_send_event);
         }
     }
 
@@ -287,29 +312,28 @@ mod macos {
         }
     }
 
-    /// Whether `event` is an autorepeat of Cmd+Q: a key down, a repeat, Command
-    /// among its modifiers, and the character it types (modifiers ignored) is
-    /// "q". Everything else is a press: another key held down while Quit is
-    /// chosen from a menu, or a key down that is not Cmd+Q. Takes the event
-    /// rather than asking AppKit, so a built one can be handed in.
+    /// Whether `event` is a Cmd+Q key down: a key down, Command among its
+    /// modifiers, and the character it types (its modifiers ignored) is "q".
+    /// Both the press and its autorepeats answer here; `is_autorepeat` tells
+    /// them apart. Everything else is none of the hook's business: another key
+    /// held down under Command, a key down that is not Cmd+Q, or an event of
+    /// any other kind at all.
     ///
     /// # Safety
     ///
     /// `event` must be a non-nil `NSEvent`.
-    unsafe fn repeat_of_quit_key(event: *mut AnyObject) -> bool {
-        // SAFETY: a key-down NSEvent answers `-type`, `-isARepeat`,
-        // `-modifierFlags` and `-charactersIgnoringModifiers` (an NSString, nil
-        // when there is none), and `event` is non-nil (the caller says so).
+    unsafe fn is_quit_key(event: *mut AnyObject) -> bool {
+        // SAFETY: a key-down NSEvent answers `-type`, `-modifierFlags` and
+        // `-charactersIgnoringModifiers` (an NSString, nil when there is none),
+        // and `event` is non-nil (the caller says so).
         unsafe {
-            // The type first: `-isARepeat` is only for key events, and AppKit
-            // raises an exception for any other (a menu click's mouse event, the
-            // Dock's quit), which unwinds out of `terminate:` and drops the quit.
+            // The type first, always: the selectors below are key events', and
+            // AppKit raises an exception for the rest (a menu click's mouse
+            // event, the Dock's quit) — the raise used to unwind out of
+            // `terminate:` and drop the quit, for every menu and Dock Quit
+            // there was (fixed in 3d6df85, SPM-115 Mac check rows 3, 5 and 7).
             let kind: usize = msg_send![event, type];
             if kind != KEY_DOWN {
-                return false;
-            }
-            let repeat: bool = msg_send![event, isARepeat];
-            if !repeat {
                 return false;
             }
             let modifiers: usize = msg_send![event, modifierFlags];
@@ -340,14 +364,90 @@ mod macos {
         }
     }
 
+    /// Whether `event` is an autorepeat, a key held down rather than pressed:
+    /// `-isARepeat` is a key event's alone (AppKit raises for any other), so the
+    /// caller must already have established that it is one — `is_quit_key`
+    /// does, before it returns true.
+    ///
+    /// # Safety
+    ///
+    /// `event` must be a non-nil key-down `NSEvent`.
+    unsafe fn is_autorepeat(event: *mut AnyObject) -> bool {
+        // SAFETY: a key-down NSEvent answers `-isARepeat`.
+        unsafe {
+            let repeat: bool = msg_send![event, isARepeat];
+            repeat
+        }
+    }
+
+    /// Whether `event` is an autorepeat of Cmd+Q: not another press of the
+    /// user's. Takes the event rather than asking AppKit, so a built one can be
+    /// handed in.
+    ///
+    /// # Safety
+    ///
+    /// `event` must be a non-nil `NSEvent`.
+    unsafe fn repeat_of_quit_key(event: *mut AnyObject) -> bool {
+        // SAFETY: `is_quit_key` only answers true for a key down, which is what
+        // `is_autorepeat` needs.
+        unsafe { is_quit_key(event) && is_autorepeat(event) }
+    }
+
+    /// AppKit's `sendEvent:` replaced: a Cmd+Q key down is offered to the main
+    /// menu before anything else sees it, so the quit never waits on the web
+    /// view. AppKit's own order offers a Command key down to the key window
+    /// first (`-[NSWindow performKeyEquivalent:]`), the web view claims it and
+    /// forwards it to its web content process, and re-offers it to the menu
+    /// only once the page says it did not handle it — a page stuck in a script
+    /// never answers, so the menu never saw the key and the quit never happened
+    /// (SPM-115 Mac check row 11). The menu is the app menu's own path: its
+    /// items must be enabled, and Quit's action is `terminate:`, which the
+    /// other half of this hook guards.
+    ///
+    /// Only a Cmd+Q key down is touched; every other event, and a Cmd+Q the
+    /// menu did not take, goes straight to AppKit in its own order. An
+    /// autorepeat of Cmd+Q is dropped here rather than offered anywhere —
+    /// holding the key down is one press (owner 2026-12-09), and dropping it at
+    /// the key event keeps that rule independent of which event a menu action
+    /// would see as `-currentEvent`.
+    unsafe extern "C-unwind" fn guarded_send_event(this: *mut AnyObject, cmd: Sel, event: *mut AnyObject) {
+        if !event.is_null() && unsafe { is_quit_key(event) } {
+            if unsafe { is_autorepeat(event) } {
+                return;
+            }
+            // SAFETY: `this` is the NSApplication AppKit sent the event to,
+            // `-mainMenu` answers its main menu (nil when there is none), and
+            // `-performKeyEquivalent:` answers whether the menu took the event
+            // as one of its items' key equivalents.
+            unsafe {
+                let menu: *mut AnyObject = msg_send![this, mainMenu];
+                if !menu.is_null() {
+                    let taken: bool = msg_send![menu, performKeyEquivalent: event];
+                    if taken {
+                        return;
+                    }
+                }
+            }
+        }
+        // SAFETY: ORIGINAL_SEND_EVENT holds AppKit's `-sendEvent:` for exactly
+        // this call shape; it is set before the swap above.
+        if let Some(original) = ORIGINAL_SEND_EVENT.get() {
+            let original: SendEventFn = unsafe { mem::transmute::<Imp, SendEventFn>(*original) };
+            unsafe { original(this, cmd, event) };
+        }
+    }
+
     /// AppKit's `terminate:` replaced: while there is something to ask about
     /// the quit is held (the front end is asked, and the app stays open
     /// meanwhile); otherwise, and once the user discarded, AppKit's own
     /// implementation runs.
     unsafe extern "C-unwind" fn guarded_terminate(this: *mut AnyObject, cmd: Sel) {
-        // Holding Cmd+Q down autorepeats, and every repeat arrives here as
-        // another quit request: swallowed whole, so a held key asks one
-        // question and quits nothing. Only the press itself is a request.
+        // Holding Cmd+Q down autorepeats, and a repeat that still reaches here
+        // — the menu's key equivalent is handled without a key event of ours
+        // being dispatched, e.g. while a menu tracks — is not another request:
+        // swallowed whole, so a held key asks one question and quits nothing.
+        // Only the press itself is a request. (The autorepeats that do come
+        // through `sendEvent:` are dropped there, before the menu is asked.)
         if unsafe { quit_key_is_repeating(this) } {
             return;
         }
@@ -459,6 +559,50 @@ mod macos {
             }
         }
 
+        /// A mouse-down `NSEvent` as AppKit builds one
+        /// (`+mouseEventWithType:location:…`): the other kind of event that has
+        /// ever reached the hook — a menu item's click, and the shape the old
+        /// `-isARepeat`-first check raised on.
+        unsafe fn mouse_event(command: bool) -> *mut AnyObject {
+            // SAFETY: NSEvent is registered by AppKit, which is loaded with the
+            // binary, and the arguments are the plain values it takes.
+            unsafe {
+                msg_send![
+                    class(c"NSEvent"),
+                    mouseEventWithType: 1usize, // NSEventTypeLeftMouseDown
+                    location: CGPoint { x: 0.0, y: 0.0 },
+                    modifierFlags: if command { MODIFIER_COMMAND } else { 0 },
+                    timestamp: 0.0f64,
+                    windowNumber: 0isize,
+                    context: std::ptr::null_mut::<AnyObject>(),
+                    eventNumber: 0isize,
+                    clickCount: 1isize,
+                    pressure: 1.0f32,
+                ]
+            }
+        }
+
+        /// The predicates read the event's type before anything else, and only
+        /// a Cmd+Q key down is the quit key: every other event — a menu click's
+        /// mouse-down with Command held above all — answers "not mine" without
+        /// being asked a key-only question (AppKit raises for those, and the
+        /// raise drops the quit it was called for).
+        #[test]
+        fn nothing_but_a_cmd_q_key_down_is_the_quit_key() {
+            // SAFETY: every event below is built by AppKit itself and only
+            // read back by the predicates.
+            unsafe {
+                assert!(is_quit_key(key_event("q", false, true)), "the press");
+                assert!(is_quit_key(key_event("q", true, true)), "its autorepeats");
+                assert!(is_quit_key(key_event("Q", false, true)), "Shift+Cmd+Q types Q");
+                assert!(!is_quit_key(key_event("q", false, false)), "Q without Command");
+                assert!(!is_quit_key(key_event("a", false, true)), "another key under Command");
+                assert!(!is_quit_key(mouse_event(true)), "a mouse event, Command held or not");
+                assert!(!is_quit_key(mouse_event(false)), "a mouse event, Command held or not");
+                assert!(!repeat_of_quit_key(mouse_event(true)), "and it is no repeat either");
+            }
+        }
+
         /// The one part of the hook a unit test can prove without driving the
         /// app: `terminate:` is where it is looked for on `NSApplication`, and
         /// an IMP swaps in and back. A stand-in implementation does the swap,
@@ -483,6 +627,39 @@ mod macos {
                 let original = method.implementation();
                 let stand_in: Imp =
                     mem::transmute::<TerminateFn, Imp>(stand_in as TerminateFn);
+                let replaced = method.set_implementation(stand_in);
+                assert!(
+                    std::ptr::fn_addr_eq(replaced, original),
+                    "the swap returns the implementation it replaced"
+                );
+                let restored = method.set_implementation(original);
+                assert!(
+                    std::ptr::fn_addr_eq(restored, stand_in),
+                    "and puts AppKit's own back"
+                );
+            }
+        }
+
+        /// The same for the other half of the hook: `sendEvent:` is where it is
+        /// looked for on `NSApplication`, and an IMP swaps in and back. What
+        /// the swap is FOR — a Cmd+Q reaching the menu before the page, on a
+        /// page that never answers — is not provable here: it needs the real
+        /// app, and is the owner's Mac check's (row 11), like the rest.
+        #[test]
+        fn send_event_is_where_the_hook_swaps_it() {
+            unsafe extern "C-unwind" fn stand_in(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {}
+
+            // SAFETY: class and method lookup only; the swap is undone before
+            // the test ends, and this process dispatches no event through it.
+            unsafe {
+                let class = AnyClass::get(c"NSApplication")
+                    .expect("NSApplication is registered once AppKit is loaded");
+                let method = class
+                    .instance_method(sel!(sendEvent:))
+                    .expect("sendEvent: is declared on NSApplication");
+                let original = method.implementation();
+                let stand_in: Imp =
+                    mem::transmute::<SendEventFn, Imp>(stand_in as SendEventFn);
                 let replaced = method.set_implementation(stand_in);
                 assert!(
                     std::ptr::fn_addr_eq(replaced, original),
