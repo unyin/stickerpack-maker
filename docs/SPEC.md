@@ -1470,10 +1470,13 @@ pass.
   clean session's origin sticker is gone (SPM-115, owner 2026-12-08; the gone-origin question and
   Windows, owner 2026-12-09): the window's close button, Alt+F4 and the taskbar's Close on Windows,
   and on macOS the red close button, Cmd+Q, the app menu's Quit and the Dock's Quit — every way out.
-  The same shared dialog with the same wording (Discard / Keep editing, Keep editing the default,
-  Esc); **Discard** closes the window or quits at once, without a second question, **Keep editing**
-  and Esc leave the app running with the session, its edits and its undo trail intact. **A clean
-  session whose origin sticker no longer exists** is asked too (owner 2026-12-09), in exactly the
+  On macOS a Cmd+Q reaches the app menu before the web view sees it (owner 2026-12-09): a page stuck
+  in a script cannot swallow the press, so the quit is held and asked about exactly as it is on a
+  live page, and the key's autorepeats are still one press. The same shared dialog with the same
+  wording (Discard / Keep editing, Keep editing the default, Esc); **Discard** closes the window or
+  quits at once, without a second question, **Keep editing** and Esc leave the app running with the
+  session, its edits and its undo trail intact. **A clean session whose origin sticker no longer
+  exists** is asked too (owner 2026-12-09), in exactly the
   cases the Editor's own Close asks: the same "Sticker no longer exists" question, **Close anyway**
   / **Keep editing** (Keep editing the default), because closing or quitting discards the last copy
   of the image — a dirty session gets the unsaved-changes question only, and a plain file or a
@@ -1490,12 +1493,13 @@ pass.
   editing shortcuts do nothing (owner 2026-12-09), so the session cannot change under a question
   being answered about it: undo, redo, the tool keys, Cut, Delete, a pasted image and Esc all do
   nothing there — the Esc that closes a dialog is the dialog's own and does not reach the canvas —
-  while Ctrl+S still saves, and a key typed into a field inside the dialog is untouched. Another
-  question being open (a save, Settings) changes nothing: this one still shows above it. A save is
-  never started from this question — it offers exactly the two choices the Editor's own Close
-  offers, and no Save button (owner 2026-12-09: a Save from here could overwrite an existing sticker
-  by accident). **A second close or quit while the question is
-  on screen counts as Discard** (owner 2026-12-09): it performs the held request exactly as Discard
+  while Ctrl+S still saves — whichever way the question was raised (owner 2026-12-09) — and a key
+  typed into a field inside the dialog is untouched. Another question being open (a save, Settings)
+  changes nothing: this one still shows above it. A save is never started from this question — it
+  offers exactly the two choices the Editor's own Close offers, and no Save button (owner
+  2026-12-09: a Save from here could overwrite an existing sticker by accident). **A second close or
+  quit while the question is on screen counts as Discard** (owner 2026-12-09): it performs the held
+  request exactly as Discard
   does — a held close closes the window and the app exits, a held quit exits — without asking again,
   and whichever of the two questions is up. Every way in counts: the red close button, Cmd+W and
   Window > Close, the red X, Alt+F4 and the taskbar's Close, and Cmd+Q or Quit chosen again from the

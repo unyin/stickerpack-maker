@@ -23,6 +23,21 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   point. The guard therefore swaps `NSApplication`'s `terminate:` implementation for its own (an
   `objc2` method swap, `quit_commands::macos`), holds the quit while there is something to ask about,
   and calls AppKit's own implementation — kept from before the swap — once the user discards.
+- **A Cmd+Q is offered to the app menu before the page can take it** (owner 2026-12-09, after the
+  Mac check). AppKit's own order gives a Command key down to the key window first
+  (`-[NSWindow performKeyEquivalent:]`), and WKWebView claims it and forwards it to the web content
+  process, re-offering it to the menu only once the page says it did not handle it. A page stuck in a
+  script never answers, so the menu never saw a Cmd+Q and `terminate:` was never sent: Cmd+Q did
+  nothing, however often it was pressed, and neither the guard nor the 2 s fallback ever got a press.
+  So the guard swaps `-[NSApplication sendEvent:]` too, and hands a Cmd+Q key down to
+  `[[NSApp mainMenu] performKeyEquivalent:]` first: taken, the event is finished; not taken, AppKit's
+  own `sendEvent:` runs as it always did. No other event is touched. Going through the menu keeps
+  AppKit's own rules — an item that is disabled or fails validation does not fire — and its Quit
+  action is `terminate:`, so every press lands in the guarded hook. tao runs the app as `TaoApp`, its
+  own `NSApplication` subclass, whose `sendEvent:` override handles Command key-*ups* itself and
+  passes everything else to `super`; the swap is on that path, after tao's own work, and affects no
+  event tao handles itself. The Dock's Quit and the app menu's Quit are an Apple event and a menu
+  action, never a key event, so they never went through the page in the first place.
 - **The flag must be in Rust because a macOS quit cannot wait.** `terminate:` either quits or does
   not, in the same call, so there is no room to ask a webview first: the webview pushes
   `quit_guard_set_guarded` on every change, and Rust decides synchronously. The flag means "a close
@@ -64,7 +79,12 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   (`dialogOpen()` in the Editor's keydown ladder and its paste handler) undo, redo, the tool keys,
   Cut, Delete, a pasted image and the Editor's own Esc all do nothing, and Ctrl+S is the one
   exception — a save under the question is allowed, and its own half of the rule (the Discard that
-  follows still performs the request) is above. A key typed into a field inside the dialog is left
+  follows still performs the request) is above. It is allowed whichever way the question was raised
+  (owner 2026-12-09, after the Mac check): the Close that raises it is itself a busy `run` command,
+  so the busy it holds while it waits would otherwise refuse the save — the Ctrl+S path runs the save
+  outside that bracket, through `saveUnderDialog` and the save's own one-at-a-time mark, so a save
+  under a Close's question opens the Save dialog above it exactly as it does under a quit's, and a
+  second Ctrl+S opens no second one. A key typed into a field inside the dialog is left
   alone, as it is anywhere else. The Esc that dismisses a dialog is no exception either: the dialog
   consumes it — it does not reach the Editor's listener at all — and the ladder additionally drops an
   Esc another handler has already taken, so the Esc that closed the question cannot clear the
@@ -99,12 +119,17 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
     discard of a question nothing has shown. The new page is not re-announced the request either —
     with no session yet it answers `proceed` at once, which would quit the app during boot — so the
     first guarded press on that page takes a fresh slot and is asked there.
-  - **A key repeat is not a press.** Holding Cmd+Q down sends `terminate:` once per autorepeat, so
-    the swapped hook asks AppKit for the current event and swallows it only when it is a key down
-    that is a repeat, carries the Command modifier and types "q" (`-[NSEvent modifierFlags]` and
-    `-[NSEvent charactersIgnoringModifiers]`, both through `objc2`'s `msg_send`; no new crate).
-    Every other event is a press: no current event (a Dock or app-menu click), another key
-    autorepeating while Quit is chosen from a menu, or a key down that is not Cmd+Q.
+  - **A key repeat is not a press.** Holding Cmd+Q down autorepeats, and only the press itself is a
+    request. The `sendEvent:` hook drops a repeating Cmd+Q key down before the menu is offered
+    anything, and the `terminate:` hook keeps its own check for a repeat that arrives without that
+    event: it asks AppKit for the current event and swallows it only when it is a key down that is a
+    repeat, carries the Command modifier and types "q" (`-[NSEvent isARepeat]`,
+    `-[NSEvent modifierFlags]` and `-[NSEvent charactersIgnoringModifiers]`, all through `objc2`'s
+    `msg_send`; no new crate). Every other event is a press: no current event (a Dock or app-menu
+    click), another key autorepeating while Quit is chosen from a menu, or a key down that is not
+    Cmd+Q. An event's type is always read before any key-only selector is sent to it — AppKit raises
+    for the rest, and a raise thrown before the type was checked once dropped every Dock and app-menu
+    Quit (owner's Mac check, rows 3, 5 and 7).
 - **The shown mark belongs to the slot, and goes with it.** It is set only while a request is
   waiting, cleared when the slot clears (an answer, the discard above, or a freshly loaded page's
   boot report — `quit_guard_page_loaded`), and that boot report drops the request itself with the
@@ -161,20 +186,23 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
 
 ## Consequences
 
-- One unsafe, macOS-only method swap in the app (`src-tauri/src/quit_commands.rs`, `objc2`, already in
-  the tree through tao). Only the lookup and the swap are unit-tested on macOS (`terminate:` is found
-  on `NSApplication`, and an IMP swaps in and back); the install-twice guard, the fall-through to
-  AppKit's own implementation, and whether a real Cmd+Q is held and still quits once discarded are
-  not, and rest on the owner's check of the running app.
+- Two unsafe, macOS-only method swaps in the app (`src-tauri/src/quit_commands.rs`, `objc2`, already in
+  the tree through tao): `terminate:` and `sendEvent:`. Only the lookups and the swaps are unit-tested
+  on macOS (both methods are found on `NSApplication`, and an IMP swaps in and back), plus the
+  predicates that decide what an event is; the install-once guard, the fall-throughs to AppKit's own
+  implementations, and whether a real Cmd+Q — on a live page and on a page stuck in a script — is held
+  and still quits once discarded are not, and rest on the owner's check of the running app.
+  A Cmd+Q under a native modal panel (the open/save panels the app raises) is offered to the menu the
+  same way; AppKit's own item validation decides, as it does for AppKit's route.
 - **The second-press rule is decided in Rust and unit-tested there** (`QuitGuard::begin`, given the
   caller's `Instant` so the tests need no sleeping: a second close or quit under a shown question
   performs the held request; before the mark a press is held, and so is a quit that joins a held
   close's question; at `SHOWN_GRACE` without a report it performs the held request; a page-loaded
   report drops the request, its mark and its clock; a slot that clears takes its mark and clock with
   it; a flag report under the question does not clear the mark, a page-loaded report does). What no test here reaches
-  is the host side of it: the autorepeat filter reads the live `NSEvent` AppKit is dispatching, and
-  the `terminate:` call that carries a real second Cmd+Q cannot be sent from a page, so the owner's
-  Mac check is the proof for both. A page-side test does cover what it can see: the page-loaded
+  is the host side of it: the autorepeat filter and the menu offer act on the live `NSEvent` AppKit is
+  dispatching, and the `terminate:` call that carries a real second Cmd+Q cannot be sent from a page,
+  so the owner's Mac check is the proof for both. A page-side test does cover what it can see: the page-loaded
   report at boot, the shown report once the question is up (before the answer), and the shown report
   at once when the question was already open.
 - The mirror is one IPC call per change of the held flag — unsaved changes, or a session that
