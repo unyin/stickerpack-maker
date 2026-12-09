@@ -9,13 +9,19 @@
 // holds the request, asks here, and performs it when told to.
 //
 // What this module does:
-// - keeps Rust's copy of "the Editor has unsaved changes" current: one flag on
-//   every change (`quit_guard_set_dirty`), so a clean app closes and quits with
-//   no question and no IPC at all;
-// - answers a held request (`spm://quit-requested`) with the app's existing
-//   unsaved-changes question — the one Close and the Pack Manager's open use —
-//   and reports the answer (`quit_guard_answer`): Discard closes or quits,
-//   Keep editing and Esc leave the app open;
+// - keeps Rust's copy of "a close or quit must be asked about" current: one
+//   flag on every change (`quit_guard_set_guarded`) — set while the Editor has
+//   unsaved changes or a CLEAN session edits an origin sticker, whose image may
+//   be gone from the Library by now — so a session with nothing to ask about
+//   closes and quits with no question and no IPC at all;
+// - answers a held request (`spm://quit-requested`) with the very question the
+//   Editor's own Close asks (owner 2026-12-09): the app's existing
+//   unsaved-changes question when the session is dirty, otherwise, for a clean
+//   session whose origin sticker no longer exists, "Sticker no longer exists"
+//   — closing or quitting discards that copy just the same — and, with nothing
+//   gone, straight through with no question at all. It reports the answer
+//   (`quit_guard_answer`): Discard (Close anyway) closes or quits, Keep editing
+//   and Esc leave the app open;
 // - tells Rust when that question is on screen (`quit_guard_shown`), because
 //   from then on a second Cmd+Q is the owner's Discard: it quits at once, with
 //   nothing more asked (owner 2026-12-09), and — once at boot — that this page
@@ -29,7 +35,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { editorController } from "./editor/app/editor-controller";
-import { quitGuardDirty, quitGuardOutcome, quitQuestionShowsNote } from "./quit-guard-model";
+import { originGoneCloseWarning } from "./editor/save";
+import { originNow } from "./editor/view/save-dialog";
+import { quitGuardGuarded, quitGuardOutcome, quitQuestionShowsNote } from "./quit-guard-model";
 import { setQuitNoteVisible } from "./shared/quit-note";
 
 /** The event Rust sends when a close or quit is held (quit_commands.rs). */
@@ -44,9 +52,9 @@ export interface QuitRequested {
   readonly quit: boolean;
 }
 
-/** Tell the Rust side whether the Editor has unsaved changes. */
-export function setQuitGuardDirty(dirty: boolean): Promise<void> {
-  return invoke<void>("quit_guard_set_dirty", { dirty });
+/** Tell the Rust side whether a close or quit must be asked about. */
+export function setQuitGuardGuarded(guarded: boolean): Promise<void> {
+  return invoke<void>("quit_guard_set_guarded", { guarded });
 }
 
 /** Answer a held close or quit: true closes/quits, false keeps the app open. */
@@ -75,20 +83,40 @@ export function quitGuardPageLoaded(): Promise<void> {
   return invoke<void>("quit_guard_page_loaded");
 }
 
-/** What the guard asks of the app: the one question it shows. */
+/**
+ * The app's two questions, as the guard asks them: the Editor's own, from
+ * src/views/editor.ts, where their wording lives (and where both are shared,
+ * so a question already up is joined rather than stacked).
+ */
 export interface QuitGuardPorts {
-  /** The Editor's unsaved-changes question (src/views/editor.ts, the app's own). */
+  /** The Editor's unsaved-changes question. */
   confirmDiscard(): Promise<boolean>;
+  /** The clean session's question when its origin sticker is gone ("Sticker no longer exists"). */
+  confirmCloseOriginGone(): Promise<boolean>;
 }
 
 /** The last flag Rust was told, so a notify that changed nothing sends nothing. */
 let reported: boolean | null = null;
 
-function reportDirty(): void {
-  const dirty = quitGuardDirty(editorController.session);
-  if (dirty === reported) return;
-  reported = dirty;
-  void setQuitGuardDirty(dirty).catch(() => {});
+/**
+ * Whether the clean session in front of us has lost its origin sticker: the
+ * same lookup and the same rule the Editor's Close applies before it throws
+ * the last copy of the image away (`originNow` and `originGoneCloseWarning`,
+ * from the save dialog and the save rules), so a close and a quit can never
+ * disagree about whether the question is due. A session without an origin (a
+ * plain file, and every Thumbnail mode session, whose origin is a pack) never
+ * asks.
+ */
+async function originIsGone(): Promise<boolean> {
+  const origin = editorController.origin;
+  return origin !== null && originGoneCloseWarning(origin, await originNow(origin));
+}
+
+function reportGuarded(): void {
+  const guarded = quitGuardGuarded(editorController.session, editorController.origin);
+  if (guarded === reported) return;
+  reported = guarded;
+  void setQuitGuardGuarded(guarded).catch(() => {});
 }
 
 /**
@@ -102,7 +130,14 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
   let asking = false;
 
   async function handleRequest(held: QuitRequested): Promise<void> {
-    const outcome = quitGuardOutcome(quitGuardDirty(editorController.session), asking);
+    // The decision the Editor's Close makes, from the session in front of us:
+    // unsaved changes ask their own question; a clean session asks about its
+    // origin sticker, which may have been deleted from the Library since it
+    // was opened. The lookup is the Editor's (originIsGone), and it is skipped
+    // while a question is already up, which decides as an ignore anyway.
+    const dirty = editorController.session?.isDirty === true;
+    const gone = !dirty && !asking && (await originIsGone());
+    const outcome = quitGuardOutcome(dirty, asking, gone);
     // The note under the buttons describes the question on screen, so it follows
     // the request Rust is holding even when this one joins an open question
     // rather than raising it: a quit arriving under the Editor's question, or
@@ -111,20 +146,22 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
     setQuitNoteVisible(quitQuestionShowsNote(held, outcome));
     if (outcome.kind === "ignore") return;
     if (outcome.kind === "proceed") {
-      // Nothing to lose (the changes were saved, discarded, or never made):
-      // no question, straight to the close or quit the user asked for.
+      // Nothing to lose (the changes were saved, discarded or never made, and
+      // an origin sticker that is still there needs no warning): no question,
+      // straight to the close or quit the user asked for.
       await answerQuitGuard(true).catch(() => {});
       return;
     }
     asking = true;
     try {
-      // The question's own answer: Discard lets the close or quit happen,
-      // Keep editing (its safe default) and Esc keep the app open. If the
-      // Editor's own question is already up (its Close, opening another
-      // image, the Pack Manager's open), confirmDiscard joins that question
+      // The question's own answer: Discard (Close anyway) lets the close or
+      // quit happen, Keep editing (its safe default) and Esc keep the app
+      // open. If the Editor's own question is already up (its Close, opening
+      // another image, the Pack Manager's open), the port joins that question
       // instead of opening a second copy: the answer the owner gives there
       // answers both askers (SPM-115, owner 2026-12-09).
-      const question = ports.confirmDiscard();
+      const question =
+        outcome.kind === "askGoneOrigin" ? ports.confirmCloseOriginGone() : ports.confirmDiscard();
       // It is on screen as this returns — a new question is painted
       // synchronously (openDialog's flushSync), and a joined one was already
       // up — so Rust may count the owner's next Cmd+Q as a Discard from here.
@@ -143,7 +180,7 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
   // This page is the running one from here: whatever the page it replaced left
   // on screen is gone, so Rust drops the mark before the flag is reported.
   void quitGuardPageLoaded().catch(() => {});
-  editorController.subscribe(reportDirty);
-  reportDirty();
+  editorController.subscribe(reportGuarded);
+  reportGuarded();
   void listen<QuitRequested | null>(QUIT_REQUESTED_EVENT, (event) => void handleRequest(event.payload ?? { quit: false })).catch(() => {});
 }

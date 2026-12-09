@@ -1,4 +1,4 @@
-// SPM-115: the unsaved-changes guard on window close and app quit (SPEC §6).
+// SPM-115: the close/quit guard on window close and app quit (SPEC §6).
 //
 // A page cannot close its own window or quit the app, and the native events
 // that do (the red close button, Alt+F4 and the taskbar's close; macOS's
@@ -6,11 +6,13 @@
 // send. So what is tested here is the front end's half only: the answer it
 // sends to a held request, the flag it keeps Rust's copy of, its report that
 // the question it asks is on screen (what makes a second Cmd+Q a Discard), the
-// note under the buttons that says so, and a held request raised under the Editor's
-// own unsaved-changes question, which joins that question instead of opening a
-// second copy of it. Whether a real close or quit is held, still closes and
-// quits once discarded, and quits on a second Cmd+Q, is the native hook's and is
-// covered by the owner's Mac check.
+// note under the buttons that says so, the two questions it decides between
+// (unsaved changes, and a clean session whose origin sticker is gone — the
+// same pair the Editor's own Close asks), and a held request raised under the
+// Editor's own unsaved-changes question, which joins that question instead of
+// opening a second copy of it. Whether a real close or quit is held, still
+// closes and quits once discarded, and quits on a second Cmd+Q, is the native
+// hook's and is covered by the owner's Mac check.
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
@@ -36,9 +38,9 @@ function answers(e: Ed): Promise<boolean[]> {
   return e.backend((b) => b.calls.filter((c: any) => c.cmd === "quit_guard_answer").map((c: any) => c.info.proceed));
 }
 
-/** The flags the page has reported to Rust, in order. */
+/** The flags the page has reported to Rust, in order: held, or not held at all. */
 function flags(e: Ed): Promise<boolean[]> {
-  return e.backend((b) => b.calls.filter((c: any) => c.cmd === "quit_guard_set_dirty").map((c: any) => c.info.dirty));
+  return e.backend((b) => b.calls.filter((c: any) => c.cmd === "quit_guard_set_guarded").map((c: any) => c.info.guarded));
 }
 
 /** How many times the page has told Rust its question is on screen. */
@@ -56,6 +58,23 @@ function guardTraffic(e: Ed): Promise<string[]> {
 }
 
 const QUESTION = "The editor has unsaved changes. Do you want to discard these or continue editing?";
+/** The gone-origin question's body (src/views/editor.ts, the owner's copy). */
+const GONE_QUESTION =
+  "The sticker this session was editing is no longer in the Library. Closing the editor discards this copy of the image.";
+
+/**
+ * Open the first sticker of `pack` with Edit, in the Pack Manager, and — when
+ * `delete` is set — delete that sticker behind the app's back, as the sheet's
+ * gone-origin slot does. Leaves a CLEAN session whose origin sticker is gone,
+ * or still there.
+ */
+async function editFirstSticker(e: Ed, pack: string, erase: boolean): Promise<void> {
+  const pm = new Pm(e);
+  await e.openPack(pack);
+  const id = await pm.run((b, title: string) => b.stickerIds(b.packs.find((p: any) => p.title === title).id)[0], pack);
+  await e.editSticker(id);
+  if (erase) await pm.run((b, sid: number) => b.deleteSticker(sid), id);
+}
 
 e2e("[SPM-115] a held close with unsaved changes asks the app's own question: Keep editing answers stay, Discard answers proceed", async (e) => {
   await e.openImage(FIX.square);
@@ -87,7 +106,7 @@ e2e("[SPM-115] a held close with unsaved changes asks the app's own question: Ke
   expect(
     await guardTraffic(e),
     "the page reported itself loaded, then the flag at boot and the edit, then the question on screen, then the answer — in that order",
-  ).toEqual(["page_loaded", "set_dirty", "set_dirty", "shown", "answer"]);
+  ).toEqual(["page_loaded", "set_guarded", "set_guarded", "shown", "answer"]);
   expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "the session is still open").toBe(1);
   expect(await e.dirty(), "still unsaved").toBe(true);
 
@@ -227,9 +246,71 @@ e2e("[SPM-115] nothing unsaved: a held close or quit is answered at once, with n
   expect(await answers(e)).toEqual([true, true]);
 });
 
-e2e("[SPM-115] the Editor's flag reaches Rust: unsaved after an edit, clean after the save and after Close", async (e) => {
+e2e("[SPM-115] a clean session whose origin sticker is gone: a held close or quit asks \"Sticker no longer exists\", Keep editing answers stay, Close anyway answers proceed", async (e) => {
+  const dlg = e.page.locator("[data-slot=dialog-content]");
+  await editFirstSticker(e, "Cats", true);
+  expect(await e.dirty(), "the session was never edited").toBe(false);
+  expect(
+    await flags(e),
+    "but it edits a real sticker, so it is held: only the Library can say the sticker went",
+  ).toEqual([false, true]);
+
+  // ---- A held quit: the Editor's own gone-origin question, word for word ----
+  await request(e, true);
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText(), "the gone-origin question, not the unsaved-changes one").toBe(
+    "Sticker no longer exists",
+  );
+  expect(await dlg.locator("p").first().innerText()).toBe(GONE_QUESTION);
+  expect((await dlg.locator("button").allInnerTexts()).map((t) => t.trim()), "Close anyway first, Keep editing the default").toEqual([
+    "Close anyway",
+    "Keep editing",
+  ]);
+  expect(await note(e).innerText(), "the quit's question promises the second press").toBe(
+    "Press ⌘Q a second time to quit",
+  );
+  expect(await shown(e), "and it reports the question on screen").toBe(1);
+
+  // ---- Keep editing: the app stays, the session with it ----
+  await dlg.locator("button:has-text('Keep editing')").click();
+  await e.settle(250);
+  expect(await dlg.count(), "the question closed").toBe(0);
+  expect(await answers(e), "Rust is told to stay").toEqual([false]);
+  expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "the session is still open").toBe(1);
+
+  // ---- A held close: the same question, and no note (a close has no second press) ----
+  await request(e);
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText(), "the red button asks it too").toBe("Sticker no longer exists");
+  expect(await note(e).count(), "a close's question promises nothing about a second press").toBe(0);
+  await dlg.locator("button:has-text('Keep editing')").click();
+  await e.settle(250);
+  expect(await answers(e)).toEqual([false, false]);
+
+  // ---- Close anyway: the quit goes through, once ----
+  await request(e, true);
+  await dlg.waitFor();
+  await dlg.locator("button:has-text('Close anyway')").click();
+  await e.settle(250);
+  expect(await answers(e), "Close anyway lets the quit through").toEqual([false, false, true]);
+  expect(await dlg.count(), "with no second question after it").toBe(0);
+});
+
+e2e("[SPM-115] a clean session whose origin sticker is still there is answered at once, with no question", async (e) => {
+  const dlg = e.page.locator("[data-slot=dialog-content]");
+  await editFirstSticker(e, "Cats", false);
+  expect(await e.dirty()).toBe(false);
+  expect(await flags(e), "a clean origin session is held: the Library is asked when the request comes").toEqual([false, true]);
+
+  await request(e, true);
+  expect(await e.until(() => answers(e), (a) => a.length === 1), "answered at once").toEqual([true]);
+  expect(await dlg.count(), "and no question at all: the sticker is still there").toBe(0);
+  expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "the session stays open").toBe(1);
+});
+
+e2e("[SPM-115] the held flag reaches Rust: guarded after an edit, still guarded by a saved origin, unguarded once Close ends the session", async (e) => {
   await e.openImage(FIX.square);
-  expect(await flags(e), "a clean start, reported once").toEqual([false]);
+  expect(await flags(e), "nothing to ask about, reported once").toEqual([false]);
   await e.dragDoc([256, 256], [262, 258]);
   expect(await flags(e), "the edit is reported").toEqual([false, true]);
 
@@ -237,12 +318,15 @@ e2e("[SPM-115] the Editor's flag reaches Rust: unsaved after an edit, clean afte
   await e.pickPack("Cats");
   await e.pressSave();
   expect(await e.dirty(), "the save clears the unsaved changes").toBe(false);
-  expect(await flags(e), "and the save is reported too").toEqual([false, true, false]);
+  // The save also makes the session edit the sticker it just wrote, so the flag
+  // stays up: that sticker may be deleted before the session is closed, and
+  // only the Library can say. Nothing changed, so nothing was reported.
+  expect(await flags(e), "a session that now edits a real sticker is still held").toEqual([false, true]);
 
   await e.dragDoc([256, 256], [266, 262]);
   await e.btn("Close").click();
   await e.page.locator("[data-slot=dialog-content] button:has-text('Discard')").click();
   await e.page.waitForSelector(".editor-empty:not([hidden])");
   await e.settle(150);
-  expect(await flags(e), "Close is no session, so no unsaved changes").toEqual([false, true, false, true, false]);
+  expect(await flags(e), "Close leaves no session, so nothing to ask about").toEqual([false, true, false]);
 });

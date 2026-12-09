@@ -1,15 +1,19 @@
-//! The unsaved-changes guard on window close and app quit (SPM-115, SPEC §6).
+//! The close/quit guard on window close and app quit (SPM-115, SPEC §6).
 //!
-//! One session may hold unsaved changes, and until this module nothing held a
-//! close or a quit: the window went away and the work with it. The guard is
-//! three facts and one decision:
+//! One session can be lost by leaving the app, and until this module nothing
+//! held a close or a quit: the window went away and the work with it. The guard
+//! is three facts and one decision:
 //!
-//! - `dirty` — the webview's copy of the Editor's unsaved-changes flag, sent
-//!   on every change (`quit_guard_set_dirty`). Rust has to know it
-//!   SYNCHRONOUSLY, because the macOS quit request cannot wait for an answer
-//!   (see `crate::quit_commands`): `-[NSApplication terminate:]` quits in the
-//!   same call, so a guest that has to be asked first must be held before the
-//!   question can even be shown.
+//! - `guarded` — the webview's word that a close or quit must be asked about
+//!   first, sent on every change (`quit_guard_set_guarded`). It covers both
+//!   questions the Editor's own Close asks: unsaved changes, and a CLEAN
+//!   session whose origin sticker may have been deleted from the Library since
+//!   it was opened (that existence check is asynchronous and against the
+//!   Library, so the page makes it when the request comes — never mirrored
+//!   here). Rust has to know the flag SYNCHRONOUSLY, because the macOS quit
+//!   request cannot wait for an answer (see `crate::quit_commands`):
+//!   `-[NSApplication terminate:]` quits in the same call, so a request that
+//!   has to be asked about must be held before the question can even be shown.
 //! - `pending` — what is waiting for the front end's answer, at most one
 //!   request at a time, so a second Cmd+Q while the question is up asks
 //!   nothing more and no second dialog appears.
@@ -25,11 +29,11 @@
 //! Tauri-free and unit-tested; `crate::quit_commands` wires it to the event
 //! loop, the commands and the macOS quit hook.
 //!
-//! The answer that lets the request through also clears `dirty`: the user has
-//! just said the changes may be discarded, so nothing is unsaved any more, and
-//! a request that arrives during the teardown passes instead of asking again
-//! (no close loop). A "keep editing" answer clears `pending` only, so the next
-//! attempt asks again.
+//! The answer that lets the request through also clears `guarded`: the user has
+//! just said the app may go (the changes discarded, or a gone origin's last
+//! copy given up), so nothing is left to ask about, and a request that arrives
+//! during the teardown passes instead of asking again (no close loop). A "keep
+//! editing" answer clears `pending` only, so the next attempt asks again.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
@@ -70,9 +74,9 @@ const NONE: u8 = 0;
 /// user pressed quit again under its own question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
-    /// Nothing is unsaved: the request goes through now.
+    /// Nothing to ask about: the request goes through now.
     Through,
-    /// Unsaved changes and no question up: hold it and ask.
+    /// Something to ask about and no question up: hold it and ask.
     Ask,
     /// A question is already up: hold this one too, without asking a second
     /// one (the wiring still tells the front end about it, so a request the
@@ -80,14 +84,14 @@ pub enum Hold {
     AlreadyAsking,
     /// The user pressed quit again while the quit's own question was on
     /// screen: perform it now, exactly as Discard does — the slot is cleared
-    /// and nothing is unsaved any more, so there is nothing left to ask.
+    /// and nothing is left to ask about, so there is nothing more to ask.
     Discard,
 }
 
 /// The guard's state, shared by the event loop's close handler, the macOS quit
-/// hook and the two commands. Managed once in `run()`.
+/// hook and the commands. Managed once in `run()`.
 pub struct QuitGuard {
-    dirty: AtomicBool,
+    guarded: AtomicBool,
     pending: AtomicU8,
     shown: AtomicBool,
 }
@@ -95,27 +99,31 @@ pub struct QuitGuard {
 impl QuitGuard {
     pub const fn new() -> Self {
         Self {
-            dirty: AtomicBool::new(false),
+            guarded: AtomicBool::new(false),
             pending: AtomicU8::new(NONE),
             shown: AtomicBool::new(false),
         }
     }
 
-    /// The Editor's unsaved-changes flag, as the webview last reported it.
+    /// The webview's word on whether a close or quit must be asked about:
+    /// unsaved changes, or a clean session that edits an origin sticker which
+    /// may have been deleted since. The page decides, because the second half
+    /// needs the Library; here it is one flag.
+    ///
     /// Nothing else: the flag can change under a question that is still on
     /// screen (a save finishing above it, the undo after that save), and the
     /// question keeps the answer the user is about to give, so neither the slot
     /// nor the mark goes with it — a save that lands under the dialog leaves
-    /// its Discard performing the request the user asked for (nothing is
-    /// unsaved by then, so closing or quitting is exactly what a clean app
-    /// does), and an edit after it leaves the second press a Discard.
+    /// its Discard performing the request the user asked for (nothing is left
+    /// to ask about by then, so closing or quitting is exactly what a guardless
+    /// app does), and an edit after it leaves the second press a Discard.
     ///
-    /// A stale slot is not a dead end either: while the app is clean a request
-    /// passes anyway (`begin`), and once the Editor is dirty again the next
-    /// request is held and re-announced, which tells a page that never saw the
-    /// question to ask it.
-    pub fn set_dirty(&self, dirty: bool) {
-        self.dirty.store(dirty, Ordering::SeqCst);
+    /// A stale slot is not a dead end either: while the app has nothing to be
+    /// asked about a request passes anyway (`begin`), and once it is guarded
+    /// again the next request is held and re-announced, which tells a page that
+    /// never saw the question to ask it.
+    pub fn set_guarded(&self, guarded: bool) {
+        self.guarded.store(guarded, Ordering::SeqCst);
     }
 
     /// A freshly loaded page is reporting in: whatever mark the page it
@@ -129,9 +137,9 @@ impl QuitGuard {
         self.shown.store(false, Ordering::SeqCst);
     }
 
-    /// Whether the Editor has unsaved changes right now.
-    pub fn dirty(&self) -> bool {
-        self.dirty.load(Ordering::SeqCst)
+    /// Whether a close or quit must be asked about right now.
+    pub fn guarded(&self) -> bool {
+        self.guarded.load(Ordering::SeqCst)
     }
 
     /// The page's report that the question for the pending request is on
@@ -151,12 +159,13 @@ impl QuitGuard {
 
     /// What to do with a close or quit request: hold it and ask the front end,
     /// hold it because the front end is already being asked, let it through
-    /// (nothing is unsaved), or — a quit under its own question that the page
-    /// reported on screen — perform it here, as Discard performs it.
+    /// (there is nothing to ask about), or — a quit under its own question that
+    /// the page reported on screen — perform it here, as Discard performs it.
     pub fn begin(&self, path: QuitPath) -> Hold {
-        if !self.dirty() {
-            // The clean app's close and quit behave exactly as they did before
-            // the guard existed: at once, with nothing asked.
+        if !self.guarded() {
+            // A session with nothing to ask about — nothing unsaved, and no
+            // origin sticker to lose — closes and quits exactly as it did
+            // before the guard existed: at once, with nothing asked.
             return Hold::Through;
         }
         // At most one request is asked about. A second one is held — never let
@@ -204,7 +213,7 @@ impl QuitGuard {
     }
 
     /// The front end's answer. `proceed` — Discard — returns the request to
-    /// perform and clears it (nothing is unsaved any more); `stay` — Keep
+    /// perform and clears it (nothing is left to ask about); `stay` — Keep
     /// editing — returns None and only clears the slot, so the next attempt
     /// asks again. A stale answer (nothing pending) returns None too. Either
     /// way the slot is gone, so the question it was asking about is not on
@@ -216,7 +225,7 @@ impl QuitGuard {
             return None;
         }
         if waiting.is_some() {
-            self.set_dirty(false);
+            self.set_guarded(false);
         }
         waiting
     }
@@ -233,17 +242,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_clean_editor_never_holds_a_request() {
+    fn nothing_to_ask_about_never_holds_a_request() {
         let guard = QuitGuard::new();
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "no unsaved changes: close straight away");
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Through, "no unsaved changes: quit straight away");
+        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "nothing to ask about: close straight away");
+        assert_eq!(guard.begin(QuitPath::Quit), Hold::Through, "nothing to ask about: quit straight away");
         assert_eq!(guard.pending(), None, "and nothing was announced");
     }
 
     #[test]
-    fn unsaved_changes_hold_the_request_and_ask_once() {
+    fn a_guarded_session_holds_the_request_and_asks_once() {
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Close), Hold::Ask, "the window's close is held and asked");
         assert_eq!(guard.pending(), Some(QuitPath::Close));
         assert_eq!(guard.begin(QuitPath::Close), Hold::AlreadyAsking, "a second close asks nothing more");
@@ -260,23 +269,23 @@ mod tests {
     }
 
     #[test]
-    fn keep_editing_clears_the_question_and_stays_dirty() {
+    fn keep_editing_clears_the_question_and_stays_guarded() {
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
         assert_eq!(guard.answer(false), None, "keep editing: nothing to perform");
         assert_eq!(guard.pending(), None);
-        assert!(guard.dirty(), "the changes are still unsaved");
+        assert!(guard.guarded(), "there is still something to ask about");
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask, "and the next attempt asks again");
     }
 
     #[test]
-    fn discard_performs_the_request_and_leaves_nothing_unsaved() {
+    fn discard_performs_the_request_and_leaves_nothing_to_ask_about() {
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
         assert_eq!(guard.answer(true), Some(QuitPath::Quit), "the quit the user accepted");
-        assert!(!guard.dirty(), "the changes were discarded");
+        assert!(!guard.guarded(), "the user let the app go");
         assert_eq!(
             guard.begin(QuitPath::Close),
             Hold::Through,
@@ -287,55 +296,55 @@ mod tests {
     #[test]
     fn a_stale_answer_performs_nothing() {
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert_eq!(guard.answer(true), None, "no question was up");
-        assert!(guard.dirty(), "and the flag it never owned is untouched");
+        assert!(guard.guarded(), "and the flag it never owned is untouched");
     }
 
     #[test]
     fn the_flag_follows_the_editor() {
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
-        guard.set_dirty(false);
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "a saved session closes at once");
-        guard.set_dirty(true);
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Ask, "an edit afterwards is guarded again");
+        guard.set_guarded(true);
+        guard.set_guarded(false);
+        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "nothing to ask about: close at once");
+        guard.set_guarded(true);
+        assert_eq!(guard.begin(QuitPath::Close), Hold::Ask, "guarded again: asked again");
     }
 
     #[test]
     fn a_save_under_the_question_still_lets_its_discard_through() {
         // The save can finish while the question is up (its dialog opens over
-        // it), and the page then reports clean under the dialog. The slot is
-        // kept, so the Discard the user picks next still does what it says:
-        // with nothing unsaved, closing or quitting is the clean app's own
-        // behaviour.
+        // it), and the page then reports its new flag under the dialog. The
+        // slot is kept, so the Discard the user picks next still does what it
+        // says: with nothing left to ask about, closing or quitting is the
+        // unguarded app's own behaviour.
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
-        guard.set_dirty(false);
+        guard.set_guarded(false);
         assert_eq!(
             guard.pending(),
             Some(QuitPath::Quit),
             "the question is still the one being answered"
         );
         assert_eq!(guard.answer(true), Some(QuitPath::Quit), "so its Discard still quits");
-        assert!(!guard.dirty());
+        assert!(!guard.guarded());
     }
 
     #[test]
-    fn a_lost_question_is_still_announced_once_the_editor_is_dirty_again() {
+    fn a_lost_question_is_still_announced_once_the_editor_is_guarded_again() {
         // The page can be reloaded under the question (or the web content
         // process killed), leaving Rust holding a slot the new page never saw.
-        // The clean flag that fresh page reports does not release it, so the
-        // slot is stale rather than gone — but that is no dead end: while the
-        // app is clean a request passes anyway, and the first edit after the
-        // reload is held again and re-announced, so the new page asks.
+        // The flag that fresh page reports does not release it, so the slot is
+        // stale rather than gone — but that is no dead end: with nothing to ask
+        // about a request passes anyway, and the first edit after the reload is
+        // held again and re-announced, so the new page asks.
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
-        guard.set_dirty(false);
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "nothing unsaved: close straight away");
-        guard.set_dirty(true);
+        guard.set_guarded(false);
+        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "nothing to ask about: close straight away");
+        guard.set_guarded(true);
         assert_eq!(
             guard.begin(QuitPath::Quit),
             Hold::AlreadyAsking,
@@ -348,7 +357,7 @@ mod tests {
         // The owner's rule (2026-12-09): the quit's question is up and Cmd+Q
         // comes again — Discard, at once, with nothing more asked.
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask, "the first press asks");
         assert_eq!(
             guard.begin(QuitPath::Quit),
@@ -357,7 +366,7 @@ mod tests {
         );
         guard.set_shown();
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Discard, "now the second press quits");
-        assert!(!guard.dirty(), "as Discard does: nothing is unsaved any more");
+        assert!(!guard.guarded(), "as Discard does: nothing is left to ask about");
         assert_eq!(guard.pending(), None, "and the slot is clear");
         assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "so the teardown's own close passes");
     }
@@ -368,7 +377,7 @@ mod tests {
         // joining it, not a second press — held, and the slot taken over, so
         // the answer's exit closes the window too. The next press discards.
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Close), Hold::Ask);
         guard.set_shown();
         assert_eq!(
@@ -378,7 +387,7 @@ mod tests {
         );
         assert_eq!(guard.pending(), Some(QuitPath::Quit), "and the question on screen now ends in a quit");
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Discard, "so the press after it quits");
-        assert!(!guard.dirty());
+        assert!(!guard.guarded());
     }
 
     #[test]
@@ -386,7 +395,7 @@ mod tests {
         // A close is not upgraded and never discarded: the red button pressed
         // again under the question changes nothing (it is not a way to quit).
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Close), Hold::Ask);
         guard.set_shown();
         assert_eq!(guard.begin(QuitPath::Close), Hold::AlreadyAsking);
@@ -397,7 +406,7 @@ mod tests {
     #[test]
     fn the_shown_mark_lives_with_the_slot() {
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         guard.set_shown();
         assert!(!guard.shown(), "nothing is waiting, so nothing can be shown");
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
@@ -420,7 +429,7 @@ mod tests {
         // must not survive it — the next quit press has to be asked, not
         // quitted unseen.
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
         guard.set_shown();
         assert!(guard.shown());
@@ -435,20 +444,20 @@ mod tests {
 
     #[test]
     fn a_save_and_an_edit_under_the_question_keep_its_second_press() {
-        // The flag can go clean and dirty again under a question that never
-        // left the screen (Cmd+S, then Cmd+Z, with the dialog still up). The
-        // question is the same one, so its second press stays its Discard: only
-        // a freshly loaded page clears the mark, never a flag report.
+        // The flag can change under a question that never left the screen
+        // (Cmd+S, then Cmd+Z, with the dialog still up). The question is the
+        // same one, so its second press stays its Discard: only a freshly
+        // loaded page clears the mark, never a flag report.
         let guard = QuitGuard::new();
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
         guard.set_shown();
-        guard.set_dirty(false);
+        guard.set_guarded(false);
         assert!(guard.shown(), "a save under the question keeps it on screen");
-        guard.set_dirty(true);
+        guard.set_guarded(true);
         assert!(guard.shown(), "and so does the edit after it");
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Discard, "the second press still quits");
-        assert!(!guard.dirty());
+        assert!(!guard.guarded());
         assert_eq!(guard.pending(), None);
     }
 

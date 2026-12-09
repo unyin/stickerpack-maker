@@ -1,7 +1,8 @@
-//! The unsaved-changes guard's Tauri wiring (SPM-115, SPEC §6): hold a window
-//! close or an app quit while the Editor has unsaved changes, ask the front end
-//! through the `spm://quit-requested` event, and perform the request when the
-//! user discards. The decision itself is `crate::quit_guard` (Tauri-free,
+//! The close/quit guard's Tauri wiring (SPM-115, SPEC §6): hold a window close
+//! or an app quit while the Editor has something to be asked about — unsaved
+//! changes, or a clean session whose origin sticker may be gone — ask the front
+//! end through the `spm://quit-requested` event, and perform the request when
+//! the user discards. The decision itself is `crate::quit_guard` (Tauri-free,
 //! unit-tested); this module is the places the app can be asked to go — the
 //! window's `CloseRequested`, and, on macOS only, `-[NSApplication terminate:]`
 //! (Cmd+Q, the app menu's Quit, the Dock's Quit) swapped for a function that
@@ -58,7 +59,7 @@ fn raise_main_window(app: &AppHandle) {
 }
 
 /// Hold `path` for the front end's answer, or let it through: false only when
-/// the Editor has nothing unsaved (the app closes and quits as it always did).
+/// there is nothing to ask about (the app closes and quits as it always did).
 /// A request that arrives while the front end is already being asked about
 /// another one is held as well — never let through — and re-announced, because
 /// that press is the user asking again and may be the one that repairs a
@@ -111,8 +112,8 @@ fn perform(app: &AppHandle, path: QuitPath) -> Result<(), String> {
 }
 
 /// The window event the app's builder hook routes here: a close request with
-/// unsaved changes is held, and the window stays open until the front end
-/// answers. Every other event is none of the guard's business.
+/// something to ask about is held, and the window stays open until the front
+/// end answers. Every other event is none of the guard's business.
 pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     let tauri::WindowEvent::CloseRequested { api, .. } = event else {
         return;
@@ -126,12 +127,14 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     }
 }
 
-/// The Editor's unsaved-changes flag, sent by the webview whenever it changes
+/// The webview's word on whether a close or quit must be asked about — the
+/// Editor's unsaved changes, or a clean session that edits an origin sticker
+/// which may have been deleted since — sent whenever it changes
 /// (src/quit-guard.ts): the Rust side must know it synchronously, because a
 /// macOS quit cannot wait for an answer (see the module docs).
 #[tauri::command]
-pub fn quit_guard_set_dirty(guard: tauri::State<'_, QuitGuard>, dirty: bool) {
-    guard.set_dirty(dirty);
+pub fn quit_guard_set_guarded(guard: tauri::State<'_, QuitGuard>, guarded: bool) {
+    guard.set_guarded(guarded);
 }
 
 /// The front end's answer to a held request. Discard (`proceed`) performs it —
@@ -289,9 +292,10 @@ mod macos {
         }
     }
 
-    /// AppKit's `terminate:` replaced: with unsaved changes the quit is held
-    /// (the front end is asked, and the app stays open meanwhile); otherwise,
-    /// and once the user discarded, AppKit's own implementation runs.
+    /// AppKit's `terminate:` replaced: while there is something to ask about
+    /// the quit is held (the front end is asked, and the app stays open
+    /// meanwhile); otherwise, and once the user discarded, AppKit's own
+    /// implementation runs.
     unsafe extern "C-unwind" fn guarded_terminate(this: *mut AnyObject, cmd: Sel) {
         // Holding Cmd+Q down autorepeats, and every repeat arrives here as
         // another quit request: swallowed whole, so a held key asks one

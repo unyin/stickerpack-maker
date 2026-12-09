@@ -201,7 +201,7 @@ pub fn run() {
             pack_commands::thumbnail_image,
             drag_commands::drag_sticker,
             drag_commands::drag_thumbnail,
-            quit_commands::quit_guard_set_dirty,
+            quit_commands::quit_guard_set_guarded,
             quit_commands::quit_guard_shown,
             quit_commands::quit_guard_page_loaded,
             quit_commands::quit_guard_answer,

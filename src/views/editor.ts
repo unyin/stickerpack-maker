@@ -182,17 +182,31 @@ export function confirmDiscard(): Promise<boolean> {
  * The clean-session close question when the origin sticker is gone (owner
  * decision 2026-11-23, CMT-291; the copy is owner-vetoable at the re-test
  * and lives here, in one place): closing discards this copy of the image.
+ * Since SPM-115 a held window close or app quit asks it too, when the request
+ * is a clean session whose origin is gone (owner 2026-12-09) — and one at a
+ * time, the same way as the unsaved-changes question, so a close or quit
+ * raised under it joins the question that is already up.
+ *
+ * The line under the buttons is the quit guard's, exactly as on
+ * `askUnsavedChanges`: when a quit is the request this question is asking
+ * about, its Close anyway is the Discard a second ⌘Q gives, so the question
+ * says so.
  */
-export function confirmCloseOriginGone(): Promise<boolean> {
-  return confirmChoice(
+const askCloseOriginGone = sharedQuestion((): Promise<boolean> =>
+  confirmChoice(
     "Sticker no longer exists",
     createElement(
       "p",
       null,
       "The sticker this session was editing is no longer in the Library. Closing the editor discards this copy of the image.",
     ),
-    { actionLabel: "Close anyway", keepLabel: "Keep editing", danger: true },
-  );
+    { actionLabel: "Close anyway", keepLabel: "Keep editing", danger: true, actionNote: createElement(QuitNote) },
+  ),
+);
+
+/** The gone-origin question; see `askCloseOriginGone` for the one-at-a-time rule. */
+export function confirmCloseOriginGone(): Promise<boolean> {
+  return askCloseOriginGone();
 }
 
 /** The model's first Remove background asks before its one-time download (ADR-0006); Cancel is the safe choice. */
