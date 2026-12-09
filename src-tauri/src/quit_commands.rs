@@ -301,9 +301,15 @@ mod macos {
         // `-modifierFlags` and `-charactersIgnoringModifiers` (an NSString, nil
         // when there is none), and `event` is non-nil (the caller says so).
         unsafe {
+            // The type first: `-isARepeat` is only for key events, and AppKit
+            // raises an exception for any other (a menu click's mouse event, the
+            // Dock's quit), which unwinds out of `terminate:` and drops the quit.
             let kind: usize = msg_send![event, type];
+            if kind != KEY_DOWN {
+                return false;
+            }
             let repeat: bool = msg_send![event, isARepeat];
-            if kind != KEY_DOWN || !repeat {
+            if !repeat {
                 return false;
             }
             let modifiers: usize = msg_send![event, modifierFlags];
