@@ -20,7 +20,7 @@ the table, under a name that is a real file. The results of the last full run ar
 
 ## Run
 
-Run the suite through the script, from the main checkout: `tools/agents/e2e-worktree.sh <worktree> [port] [file ...]`
+Run the suite through the script, from any directory: `tools/agents/e2e-worktree.sh <worktree> [port] [file ...]`
 (no file: everything, about 11 minutes; with files: just those). On a Mac it holds `caffeinate -i` for the run (see
 below). The raw commands below are for reference: on a Mac they must run inside `caffeinate -i`, or the Mac may
 idle-sleep mid-run.
