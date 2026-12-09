@@ -2,32 +2,13 @@
 //! close or an app quit while the Editor has unsaved changes, ask the front end
 //! through the `spm://quit-requested` event, and perform the request when the
 //! user discards. The decision itself is `crate::quit_guard` (Tauri-free,
-//! unit-tested); this module is the three places the app can be asked to go.
+//! unit-tested); this module is the places the app can be asked to go — the
+//! window's `CloseRequested`, and, on macOS only, `-[NSApplication terminate:]`
+//! (Cmd+Q, the app menu's Quit, the Dock's Quit) swapped for a function that
+//! holds the quit and afterwards calls AppKit's own.
 //!
-//! Which events each path sends, from the tauri 2.12.7 / tao 0.37.3 source
-//! these builds link (verified, not assumed):
-//!
-//! - **The red close button (macOS)** — `-[NSWindowDelegate windowShouldClose:]`
-//!   (tao `platform_impl/macos/window_delegate.rs`) emits tao's
-//!   `WindowEvent::CloseRequested` and returns `false`, so AppKit never closes
-//!   the window itself: the guard's `prevent_close` is what keeps it open.
-//! - **The red X, Alt+F4, the taskbar's Close (Windows)** — `WM_CLOSE` (tao
-//!   `platform_impl/windows/event_loop.rs`) emits the same
-//!   `WindowEvent::CloseRequested` and returns 0 instead of calling
-//!   `DefWindowProc`. One event, three ways in; the same code guards them.
-//! - **Cmd+Q, the app menu's Quit, the Dock's Quit (macOS)** — all three send
-//!   `-[NSApplication terminate:]` (the menu's Quit item is muda's
-//!   `PredefinedMenuItem::Quit`, `sel!(terminate:)`, and the Dock's item is
-//!   AppKit's own). tao implements no `applicationShouldTerminate:`, so AppKit
-//!   terminates at once: `applicationWillTerminate:` (tao `app_delegate.rs`)
-//!   calls `AppState::exit()`, which emits `Event::LoopDestroyed` — and
-//!   `tauri-runtime-wry` turns THAT into `RunEvent::Exit`, not
-//!   `ExitRequested`. **`RunEvent::ExitRequested` never fires for a macOS
-//!   quit**, so it cannot guard it; `terminate:` is the only place a macOS
-//!   quit can be held, and the hook below is that place.
-//! - **Nothing else quits the app.** `ExitRequested` is emitted when the last
-//!   window is destroyed (a guarded close that the user accepted) and by
-//!   `app.exit()` (our own answer), so it needs no guard of its own.
+//! Which event each way out sends, and why `terminate:` is the only place a
+//! macOS quit can be held, is in ADR-0012 (`docs/adr/0012-close-quit-guard.md`).
 //!
 //! Holding `terminate:` means the answer arrives later, from the webview: the
 //! user's Discard runs `quit_guard_answer`, whose quit path calls
@@ -46,25 +27,33 @@ pub const QUIT_REQUESTED_EVENT: &str = "spm://quit-requested";
 /// answer performs are its own.
 const MAIN_WINDOW: &str = "main";
 
-/// What the front end is told: which request is waiting.
-#[derive(Clone, serde::Serialize)]
-struct QuitRequested {
-    /// `close` or `quit` (QuitPath::name).
-    path: &'static str,
+/// Bring the window the question is drawn in to the front, so it can be seen:
+/// a Dock > Quit or a Cmd+H leaves the window minimised or the app hidden, and
+/// a held quit would otherwise render its dialog out of sight.
+fn raise_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
 }
 
 /// Hold `path` for the front end's answer, or let it through: false only when
 /// the Editor has nothing unsaved (the app closes and quits as it always did).
 /// A request that arrives while the front end is already being asked about
-/// another one is held as well — never let through — but asks nothing more.
+/// another one is held as well — never let through — and re-announced, because
+/// that press is the user asking again and may be the one that repairs a
+/// request the page never saw (it ignores the repeat while its own question is
+/// up, so one question stays up).
 fn hold(guard: &QuitGuard, app: &AppHandle, path: QuitPath) -> bool {
     match guard.begin(path) {
         Hold::Through => false,
-        Hold::Ask => {
-            let _ = app.emit(QUIT_REQUESTED_EVENT, QuitRequested { path: path.name() });
+        Hold::Ask | Hold::AlreadyAsking => {
+            raise_main_window(app);
+            let _ = app.emit(QUIT_REQUESTED_EVENT, ());
             true
         }
-        Hold::AlreadyAsking => true,
     }
 }
 
@@ -157,13 +146,16 @@ mod macos {
         // swap changes WHEN the quit happens, never what it does.
         unsafe {
             let Some(class) = AnyClass::get(c"NSApplication") else {
+                eprintln!("quit guard: NSApplication is not registered, so app quits are unguarded");
                 return;
             };
             let Some(method) = class.instance_method(sel!(terminate:)) else {
+                eprintln!("quit guard: NSApplication has no terminate:, so app quits are unguarded");
                 return;
             };
             let original = method.implementation();
             if ORIGINAL.set(original).is_err() {
+                eprintln!("quit guard: the quit hook is already installed; not swapping again");
                 return; // installed already: one swap per run
             }
             let guarded: Imp = mem::transmute::<TerminateFn, Imp>(guarded_terminate);
@@ -194,11 +186,15 @@ mod macos {
     mod tests {
         use super::*;
 
-        /// The one part of the hook a unit test can prove: `terminate:` is
-        /// where it is looked for, and an IMP swaps in and back. A stand-in
-        /// implementation does the swap, so the test never quits anything;
-        /// that a real Cmd+Q is held, and still quits once discarded, is the
-        /// owner's Mac check's to judge (.agent-notes/SPM-115.md).
+        /// The one part of the hook a unit test can prove without driving the
+        /// app: `terminate:` is where it is looked for on `NSApplication`, and
+        /// an IMP swaps in and back. A stand-in implementation does the swap,
+        /// so the test never quits anything. `install` takes the app's own
+        /// (Wry) handle and swaps a method shared by the whole process, so a
+        /// mock-app test cannot reach it: the install-twice guard, the
+        /// fall-through to AppKit's own implementation, and whether a Cmd+Q
+        /// is really held (and still quits once discarded) are the owner's Mac
+        /// check's, not this test's.
         #[test]
         fn terminate_is_where_the_hook_swaps_it() {
             unsafe extern "C-unwind" fn stand_in(_: *mut AnyObject, _: Sel) {}

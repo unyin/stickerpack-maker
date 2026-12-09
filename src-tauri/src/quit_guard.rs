@@ -11,8 +11,8 @@
 //!   same call, so a guest that has to be asked first must be held before the
 //!   question can even be shown.
 //! - `pending` — what is waiting for the front end's answer, at most one
-//!   request at a time, so a second Cmd+Q while the question is up changes
-//!   nothing and no second dialog appears.
+//!   request at a time, so a second Cmd+Q while the question is up asks
+//!   nothing more and no second dialog appears.
 //!
 //! Tauri-free and unit-tested; `crate::quit_commands` wires it to the event
 //! loop, the commands and the macOS quit hook.
@@ -51,14 +51,6 @@ impl QuitPath {
             _ => None,
         }
     }
-
-    /// The path as the front end's event payload names it.
-    pub const fn name(self) -> &'static str {
-        match self {
-            QuitPath::Close => "close",
-            QuitPath::Quit => "quit",
-        }
-    }
 }
 
 /// Nothing pending.
@@ -73,7 +65,9 @@ pub enum Hold {
     Through,
     /// Unsaved changes and no question up: hold it and ask.
     Ask,
-    /// A question is already up: hold this one too, silently.
+    /// A question is already up: hold this one too, without asking a second
+    /// one (the wiring still tells the front end about it, so a request the
+    /// page never saw is repeated by the user's next press).
     AlreadyAsking,
 }
 
@@ -93,8 +87,14 @@ impl QuitGuard {
     }
 
     /// The Editor's unsaved-changes flag, as the webview last reported it.
+    /// Going clean also drops the pending slot: nothing is unsaved, so nothing
+    /// is waiting for an answer — a question whose page went away (a reload
+    /// under the dialog) cannot leave the app held for ever.
     pub fn set_dirty(&self, dirty: bool) {
         self.dirty.store(dirty, Ordering::SeqCst);
+        if !dirty {
+            self.pending.store(NONE, Ordering::SeqCst);
+        }
     }
 
     /// Whether the Editor has unsaved changes right now.
@@ -109,11 +109,12 @@ impl QuitGuard {
             // the guard existed: at once, with nothing asked.
             return Hold::Through;
         }
-        // Only the first request of a batch is announced; a second one (a
+        // Only the first request of a batch takes the slot; a second one (a
         // double Cmd+Q, a close while the quit question is up) is held just
-        // the same — the user is already being asked — but asks nothing more,
-        // so one question is up at a time and the second request cannot slip
-        // past it.
+        // the same — the user is already being asked — and asks no question of
+        // its own, so one question is up at a time and the second request
+        // cannot slip past it. The wiring repeats the announcement instead, so
+        // a page that never saw the first one still gets told.
         let first = self
             .pending
             .compare_exchange(NONE, path.code(), Ordering::SeqCst, Ordering::SeqCst)
@@ -223,9 +224,26 @@ mod tests {
     }
 
     #[test]
-    fn the_paths_name_themselves_for_the_front_end() {
-        assert_eq!(QuitPath::Close.name(), "close");
-        assert_eq!(QuitPath::Quit.name(), "quit");
+    fn going_clean_drops_the_question_so_a_later_edit_is_asked_again() {
+        // The page can be reloaded under the question (or the web content
+        // process killed), leaving Rust holding a slot nothing will answer.
+        // The clean flag a fresh page reports must release it, or every later
+        // request would be held silently and the app could not be quit.
+        let guard = QuitGuard::new();
+        guard.set_dirty(true);
+        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        guard.set_dirty(false);
+        assert_eq!(guard.pending(), None, "the lost question is released");
+        guard.set_dirty(true);
+        assert_eq!(
+            guard.begin(QuitPath::Quit),
+            Hold::Ask,
+            "so the next request asks again instead of being held silently"
+        );
+    }
+
+    #[test]
+    fn the_paths_survive_the_pending_slot() {
         assert_eq!(QuitPath::from_code(QuitPath::Close.code()), Some(QuitPath::Close));
         assert_eq!(QuitPath::from_code(QuitPath::Quit.code()), Some(QuitPath::Quit));
         assert_eq!(QuitPath::from_code(NONE), None);
