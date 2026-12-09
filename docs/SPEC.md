@@ -1466,30 +1466,36 @@ pass.
   remaining copy (owner decision 2026-11-23); the save dialog's Replace option decides
   with the same existence check, opening another image from the Pack Manager asks the
   same, and a session without an origin (a plain file) never warns.
-- **Closing the window and quitting the app** ask the same question while the Editor has unsaved
-  changes (SPM-115, owner 2026-12-08; Windows included, owner 2026-12-09): the window's close
-  button, Alt+F4 and the taskbar's Close on Windows, and on macOS the red close button, Cmd+Q, the
-  app menu's Quit and the Dock's Quit — every way out. The same shared dialog with the same wording
-  (Discard / Keep editing, Keep editing the default, Esc); **Discard** closes the window or quits at
-  once, without a second question, **Keep editing** and Esc leave the app running with the session,
-  its edits and its undo trail intact. With no unsaved changes the window closes and the app quits
-  at once, as it always did. The question appears over whichever screen is showing: a session
-  survives switching tabs, so quitting from the Pack Manager discards it just the same. There is
-  never more than one "Unsaved changes" question on screen (owner 2026-12-09): a close or quit
-  raised while the Editor's own one is already up — its Close, opening another image, the Pack
-  Manager's open — joins that question, and its one answer answers both, so Discard discards and
-  lets the close or quit through while Keep editing and Esc keep the session and drop it. Another
-  question being open (a save, Settings) changes nothing: this one still shows above it. A save is
-  never started from this question — it offers exactly the two choices the Editor's own Close
-  offers. **A second quit while the quit's question is on screen quits at once, as Discard does,
-  without asking again** (owner 2026-12-09) — Cmd+Q, or Quit chosen again from the app menu or the
-  Dock (owner 2026-12-09: any second quit discards) — while the first Cmd+Q under a close's or the
-  Editor's own question is still that first press and the next one quits, and holding the key down is
-  one press (a key repeat is not another Cmd+Q). While a quit is the request the question on screen
-  is asking about, the question says so under its buttons — a small muted line, **Press ⌘Q a
-  second time to quit** (owner 2026-12-09) — appearing on a question already open the moment a quit
-  joins it; a question raised by the red close button alone, or by the Editor with no quit in it,
-  carries no such line.
+- **Closing the window and quitting the app** ask first while the Editor has unsaved changes or a
+  clean session's origin sticker is gone (SPM-115, owner 2026-12-08; the gone-origin question and
+  Windows, owner 2026-12-09): the window's close button, Alt+F4 and the taskbar's Close on Windows,
+  and on macOS the red close button, Cmd+Q, the app menu's Quit and the Dock's Quit — every way out.
+  The same shared dialog with the same wording (Discard / Keep editing, Keep editing the default,
+  Esc); **Discard** closes the window or quits at once, without a second question, **Keep editing**
+  and Esc leave the app running with the session, its edits and its undo trail intact. **A clean
+  session whose origin sticker no longer exists** is asked too (owner 2026-12-09), in exactly the
+  cases the Editor's own Close asks: the same "Sticker no longer exists" question, **Close anyway**
+  / **Keep editing** (Keep editing the default), because closing or quitting discards the last copy
+  of the image — a dirty session gets the unsaved-changes question only, and a plain file or a
+  Thumbnail mode session never asks. With nothing to ask about — no unsaved changes and no origin
+  sticker, or one still in the Library — the window closes and the app quits at once, as it always
+  did. The question appears over whichever screen is showing: a session survives switching tabs, so
+  quitting from the Pack Manager discards it just the same. There is never more than one "Unsaved
+  changes" question on screen (owner 2026-12-09): a close or quit raised while the Editor's own one
+  is already up — its Close, opening another image, the Pack Manager's open — joins that question,
+  and its one answer answers both, so Discard discards and lets the close or quit through while Keep
+  editing and Esc keep the session and drop it. Another question being open (a save, Settings)
+  changes nothing: this one still shows above it. A save is never started from this question — it
+  offers exactly the two choices the Editor's own Close offers, and no Save button (owner
+  2026-12-09: a Save from here could overwrite an existing sticker by accident). **A second quit
+  while the quit's question is on screen quits at once, as Discard does, without asking again**
+  (owner 2026-12-09) — Cmd+Q, or Quit chosen again from the app menu or the Dock (owner 2026-12-09:
+  any second quit discards) — while the first Cmd+Q under a close's or the Editor's own question is
+  still that first press and the next one quits, and holding the key down is one press (a key repeat
+  is not another Cmd+Q). While a quit is the request the question on screen is asking about, the
+  question says so under its buttons — a small muted line, **Press ⌘Q a second time to quit** (owner
+  2026-12-09) — appearing on a question already open the moment a quit joins it; a question raised
+  by the red close button alone, or by the Editor with no quit in it, carries no such line.
 - Thumbnail mode is the same editor with a canvas that starts at 100×100 (instead of
   512×512) and the thumbnail constraint set. Sizing tools 1, 2 and 4 take their side from
   the active constraint set: in Thumbnail mode they are **Fit in 100**, **Cover 100** and

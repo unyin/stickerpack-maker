@@ -7,9 +7,9 @@ answer is not the obvious one.
 
 ## Decision
 
-**The guard's decision is Rust's, the question is the webview's: the app mirrors the Editor's
-unsaved-changes flag into Rust, Rust holds a close or quit while it is set, and the webview answers
-with the app's existing Unsaved changes dialog.**
+**The guard's decision is Rust's, the question is the webview's: the app mirrors into Rust whether a
+close or quit must be asked about, Rust holds a close or quit while it is set, and the webview answers
+with the app's existing question — Unsaved changes, or the gone-origin one its own Close asks.**
 
 - **`WindowEvent::CloseRequested` is the window's close** (`src-tauri/src/quit_commands.rs`). macOS's
   red close button arrives through `-[NSWindowDelegate windowShouldClose:]`, which tao implements to
@@ -21,26 +21,41 @@ with the app's existing Unsaved changes dialog.**
   so AppKit terminates at once — `applicationWillTerminate:` → `AppState::exit()` →
   `Event::LoopDestroyed`, which `tauri-runtime-wry` reports as `RunEvent::Exit`, after the decision
   point. The guard therefore swaps `NSApplication`'s `terminate:` implementation for its own (an
-  `objc2` method swap, `quit_commands::macos`), holds the quit while the Editor is dirty, and calls
-  AppKit's own implementation — kept from before the swap — once the user discards.
+  `objc2` method swap, `quit_commands::macos`), holds the quit while there is something to ask about,
+  and calls AppKit's own implementation — kept from before the swap — once the user discards.
 - **The flag must be in Rust because a macOS quit cannot wait.** `terminate:` either quits or does
   not, in the same call, so there is no room to ask a webview first: the webview pushes
-  `quit_guard_set_dirty` on every change, and Rust decides synchronously. A clean app closes and
-  quits with no question and no IPC at all, so Windows behaviour without unsaved changes is
+  `quit_guard_set_guarded` on every change, and Rust decides synchronously. The flag means "a close
+  or quit must be asked about", which is two things (owner 2026-12-09): the Editor has unsaved
+  changes, or it is a CLEAN session that edits an origin sticker — that sticker may have been deleted
+  from the Library since it was opened, so the page sets the flag and makes that existence check when
+  the request comes, the same `originNow` lookup the Editor's Close and the save dialog's Replace use.
+  A session with nothing to ask about — no unsaved changes and no origin sticker — closes and quits
+  with no question and no IPC beyond the one flag report per change, so Windows behaviour there is
   untouched.
+- **A held close or quit asks the same questions the Editor's own Close does** (owner 2026-12-09).
+  Closing and quitting lose the same things, so one decision covers both: unsaved changes ask the
+  Unsaved changes question; a clean session whose origin sticker no longer exists asks "Sticker no
+  longer exists" (Close anyway / Keep editing), because closing or quitting discards the only
+  remaining copy of the image; and a clean session whose origin is still in the Library proceeds with
+  no question at all. A dirty session never gets the second question — its own Discard already covers
+  it — and a plain file or a Thumbnail mode session never asks it, exactly as on Close. The two
+  questions are the app's own, shared (see the one-question rule below), and neither offers a Save
+  button (owner 2026-12-09: a Save offered there could overwrite an existing sticker by accident).
 - **One question at a time, and the answer clears the flag.** The pending request is a single slot,
-  so a double Cmd+Q asks once; Discard both performs the request and forgets the unsaved flag, so a
-  close request raised during the teardown passes instead of asking again (no close loop). Keep
-  editing clears the slot only, so the next attempt asks again.
-- **There is never more than one Unsaved changes question on screen** (owner 2026-12-09). The
-  Editor's own question (its Close, opening another image, the Pack Manager's open) is the guard's
-  question — one function, `confirmDiscard`, which shares one in-flight promise. An asker that
-  arrives while it is up joins it rather than stacking an identical copy: a Cmd+Q, the red button or
-  a Dock Quit under the Editor's Close question asks nothing new, and an Editor Close under the
-  guard's question does not either. The one answer answers every asker — Discard does the Editor's
-  discard *and* lets the held close or quit proceed, Keep editing and Esc keep the session and drop
-  it. Any other dialog being open (a save, Settings) changes nothing; this question shows above it
-  as before. The sharing lives in the webview, so Rust's half is untouched.
+  so a double Cmd+Q asks once; Discard both performs the request and forgets the flag, so a close
+  request raised during the teardown passes instead of asking again (no close loop). Keep editing
+  clears the slot only, so the next attempt asks again.
+- **There is never more than one of a question on screen** (owner 2026-12-09).
+  The Editor's own questions (its Close, opening another image, the Pack Manager's open) are the
+  guard's questions — `confirmDiscard` and `confirmCloseOriginGone`, each sharing one in-flight
+  promise (`src/shared/shared-question.ts`). An asker that arrives while a question is up joins it
+  rather than stacking an identical copy: a Cmd+Q, the red button or a Dock Quit under the Editor's
+  Close question asks nothing new, and an Editor Close under the guard's question does not either.
+  The one answer answers every asker — Discard does the Editor's discard *and* lets the held close
+  or quit proceed, Keep editing and Esc keep the session and drop it. Any other dialog being open (a
+  save, Settings) changes nothing; this question shows above it as before. The sharing lives in the
+  webview, so Rust's half is untouched.
 - **A second quit under the quit's own question is a Discard** (owner 2026-12-09: "a second
   press of CMD+Q should select Discard and close the app"; and any second quit counts — Cmd+Q, or
   Quit chosen again from the app menu or the Dock, owner 2026-12-09). The guard's one slot holds the
@@ -134,12 +149,17 @@ with the app's existing Unsaved changes dialog.**
   session sends afterwards finds nothing to hold.
 - Quitting through the guard runs `AppHandle::exit(0)` for the quit path, so AppKit's own
   `applicationWillTerminate:` does not run in that case; nothing in the app depends on it.
-- **Parked, as built pending the owner's decision: quitting does not ask the gone-origin question.**
-  Closing the Editor asks "Sticker no longer exists" when a clean session's origin was deleted,
-  because closing discards the only remaining copy. Quitting discards that copy just the same, but
-  the quit guard asks about unsaved changes only. The alternative — the quit asking both questions,
-  at worst one after the other — is a small follow-up if the owner wants parity.
-- **Parked, as built pending the owner's decision: the quit question has no Save button.** It is the
-  app's existing Unsaved changes question, unchanged, so it offers Discard / Keep editing (Keep
-  editing the default, Esc); quitting cannot save. The alternative — a "Save, then quit" button — is
-  new dialog design (and a save that can fail under a half-closed app) and was not built.
+- **Decided (owner 2026-12-09): a held close or quit asks the gone-origin question, in exactly the
+  cases the Editor's Close does.** It used to ask about unsaved changes only, on the reasoning that a
+  second question at quit was not clearly wanted; the owner settled it the other way, because
+  quitting throws the last copy of the image away just as closing does. So a clean session whose
+  origin sticker no longer exists is asked before the window closes or the app quits — the same
+  "Sticker no longer exists" copy, Close anyway / Keep editing, the same shared question — while a
+  dirty session keeps its single Unsaved changes question (its Discard covers both), and the question
+  a quit raised carries the same "Press ⌘Q a second time to quit" note, its Close anyway being what a
+  second ⌘Q gives.
+- **Decided (owner 2026-12-09): the questions carry no Save button.** Quitting still cannot save:
+  the app's existing two-choice questions are reused unchanged, Discard / Keep editing (Close anyway /
+  Keep editing for the gone origin), Keep editing the default and Esc. The owner's reason: a Save
+  offered from a close or quit could overwrite an existing sticker by accident. A "Save, then quit"
+  button stays rejected for that reason as well as for the operational one below.
