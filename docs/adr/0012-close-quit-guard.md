@@ -69,6 +69,14 @@ with the app's existing Unsaved changes dialog.**
   the second press must stay that question's Discard. Before the mark is set, a further quit keeps
   the earlier behaviour: held and re-announced, which is what repairs a question a page never
   received.
+- **The question says a second ⌘Q quits, when a quit is what it is asking about** (owner 2026-12-09).
+  The held request's kind rides with the event (`spm://quit-requested` carries `{ quit }`, read off the
+  slot — so a quit that upgraded a held close says quit), and while a quit is waiting under the
+  question it shows one small muted line under Discard: "Press ⌘Q a second time to quit". It is a live
+  fact rather than a dialog option — the line subscribes to it (`src/shared/quit-note.ts`, rendered by
+  `src/react/quit-note.tsx`), so a quit joining a question already on screen puts it there without
+  re-opening anything. A question raised by the red close button alone carries none, and nothing on
+  Windows does, where every request is a close.
 - **The app and the window are brought forward before the question, and a held request can be
   repeated.** A quit can arrive with the window minimised or the app hidden (Dock > Quit, Cmd+Q after
   Cmd+H), so the hold shows the application first (`AppHandle::show`, macOS's `unhide:`, on that

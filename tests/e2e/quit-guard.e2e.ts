@@ -5,20 +5,30 @@
 // Cmd+Q, the app menu's Quit and the Dock's Quit) are not events a page can
 // send. So what is tested here is the front end's half only: the answer it
 // sends to a held request, the flag it keeps Rust's copy of, its report that
-// the question it asks is on screen (what makes a second Cmd+Q a Discard), and
-// a held request raised under the Editor's own unsaved-changes question, which
-// joins that question instead of opening a second copy of it. Whether a
-// real close or quit is held, still closes and quits once discarded, and quits
-// on a second Cmd+Q, is the native hook's and is covered by the owner's Mac
-// check.
+// the question it asks is on screen (what makes a second Cmd+Q a Discard), the
+// note under Discard that says so, and a held request raised under the Editor's
+// own unsaved-changes question, which joins that question instead of opening a
+// second copy of it. Whether a real close or quit is held, still closes and
+// quits once discarded, and quits on a second Cmd+Q, is the native hook's and is
+// covered by the owner's Mac check.
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
+import { Pm } from "./harness/pack-manager";
+import { textContrast } from "./harness/measure";
 
-/** A held close/quit request, as Rust sends it (quit_commands.rs): no payload. */
-async function request(e: Ed): Promise<void> {
-  await e.page.evaluate(() => (window as any).__e2e.emit("spm://quit-requested", null));
+/**
+ * A held close/quit request, as Rust sends it (quit_commands.rs): one field,
+ * whether the request waiting under the question is a quit.
+ */
+async function request(e: Ed, quit = false): Promise<void> {
+  await e.page.evaluate((q) => (window as any).__e2e.emit("spm://quit-requested", { quit: q }), quit);
   await e.settle(150);
+}
+
+/** The note under the question's Discard button (owner 2026-12-09). */
+function note(e: Ed) {
+  return e.page.locator("[data-slot=dialog-content] [data-slot=quit-note]");
 }
 
 /** The answers the page has sent Rust, in order: true closed/quit, false stayed. */
@@ -67,6 +77,7 @@ e2e("[SPM-115] a held close with unsaved changes asks the app's own question: Ke
   await request(e);
   expect(await dlg.count(), "one question at a time").toBe(1);
   expect(await shown(e), "and the page does not report a second question on screen").toBe(1);
+  expect(await note(e).count(), "a close's question promises no second press: no note under Discard").toBe(0);
 
   // ---- Keep editing: the app stays, the session untouched ----
   await dlg.locator("button:has-text('Keep editing')").click();
@@ -125,7 +136,7 @@ e2e("[SPM-115] a held quit joins the Editor's own unsaved-changes question: one 
   expect(await dlg.count(), "the Editor's question").toBe(1);
 
   // A held quit raised under it joins that question instead of stacking a second copy.
-  await request(e);
+  await request(e, true);
   expect(await dlg.count(), "still exactly one question").toBe(1);
   expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
   expect(
@@ -144,12 +155,59 @@ e2e("[SPM-115] a held quit joins the Editor's own unsaved-changes question: one 
   // ---- Discard: the Editor discards, and the held quit goes through ----
   await e.btn("Close").click();
   await dlg.waitFor();
-  await request(e);
+  await request(e, true);
   expect(await dlg.count(), "one question again, not two").toBe(1);
   await dlg.locator("button:has-text('Discard')").click();
   await e.settle(250);
   expect(await answers(e), "Discard answers the held quit").toEqual([false, true]);
   expect(await dlg.count(), "and no second question follows").toBe(0);
+});
+
+e2e("[SPM-115] the quit question says a second ⌘Q quits — a close's question does not, and a quit joining the Editor's own question puts the note there", async (e) => {
+  const pm = new Pm(e);
+  await pm.switchTheme("light");
+  await e.tab("Editor");
+  const dlg = e.page.locator("[data-slot=dialog-content]");
+  await e.openImage(FIX.square);
+  await e.dragDoc([256, 256], [262, 258]); // one Move layer step: unsaved changes
+  expect(await e.dirty()).toBe(true);
+
+  // ---- The Editor's own question, raised by its Close: no quit in it, no note ----
+  await e.btn("Close").click();
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
+  expect(await note(e).count(), "a close's question promises nothing about a second press").toBe(0);
+
+  // ---- A quit joins that very question: the note appears on it, in place ----
+  await request(e, true);
+  expect(await dlg.count(), "the question already open, not a second copy").toBe(1);
+  expect(await note(e).count(), "the note the quit brings").toBe(1);
+  expect(await note(e).innerText(), "the owner's wording, ⌘ and all").toBe("Press ⌘Q a second time to quit");
+  // The owner's contrast rule for text: at least 3:1 on the dialog, in both
+  // themes. The note is the app's muted token, so it clears it easily.
+  const light = await textContrast(e.page, "[data-slot=dialog-content] [data-slot=quit-note]");
+  expect(light, "the note on the Light dialog").toBeGreaterThanOrEqual(3);
+
+  // ---- Keep editing drops the quit, and the note with it ----
+  await dlg.locator("button:has-text('Keep editing')").click();
+  await e.settle(250);
+  expect(await dlg.count()).toBe(0);
+  expect(await e.dirty(), "the session kept its changes").toBe(true);
+
+  // ---- Dark, a quit on its own: the same note, against the dark dialog ----
+  await pm.switchTheme("dark");
+  await e.tab("Editor");
+  await request(e, true);
+  await dlg.waitFor();
+  expect(await note(e).innerText()).toBe("Press ⌘Q a second time to quit");
+  const dark = await textContrast(e.page, "[data-slot=dialog-content] [data-slot=quit-note]");
+  expect(dark, "the note on the Dark dialog").toBeGreaterThanOrEqual(3);
+
+  await e.page.keyboard.press("Escape");
+  await e.until(() => dlg.count(), (n) => n === 0);
+  await e.settle(150);
+  expect(await answers(e), "Esc keeps editing, as the safe choice").toEqual([false, false]);
+  expect(await note(e).count(), "and the note went with the question").toBe(0);
 });
 
 e2e("[SPM-115] nothing unsaved: a held close or quit is answered at once, with no question", async (e) => {

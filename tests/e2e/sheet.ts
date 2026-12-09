@@ -60,6 +60,7 @@ const SCHEDULE: readonly Slot[] = [
   { name: "dialog-too-large-webp", label: "Editor: Too large even as WEBP" },
   { name: "dialog-download-model", label: "Editor: Download the background removal model?" },
   { name: "dialog-dropped-image", label: "Editor: Dropped image dialog" },
+  { name: "dialog-quit-question", label: "Editor: Unsaved changes for a quit, with the second ⌘Q note under Discard" },
   { name: "dialog-unsaved-changes", label: "Editor: Unsaved changes (Close with a dirty session)" },
   { name: "pack-list", label: "Pack list (mixed states)" },
   { name: "dialog-new-pack", label: "New pack dialog" },
@@ -351,6 +352,16 @@ async function editorDialogs(e: Ed, pm: Pm): Promise<void> {
     await page.waitForSelector("[data-slot=dialog-content]");
     await shot(page, "dialog-dropped-image");
     await pm.clickDialog("Cancel");
+  });
+
+  // A held quit over the dirty session: the same question, with the note that
+  // says a second ⌘Q quits (SPM-115, owner 2026-12-09).
+  await g("dialog-quit-question", async () => {
+    await e.dragDoc([256, 256], [262, 258]);
+    await page.evaluate(() => (window as any).__e2e.emit("spm://quit-requested", { quit: true }));
+    await page.waitForSelector("[data-slot=dialog-content] [data-slot=quit-note]");
+    await shot(page, "dialog-quit-question");
+    await pm.clickDialog("Keep editing");
   });
 
   // A dirty Close: the unsaved-changes question, then Discard.

@@ -29,10 +29,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { editorController } from "./editor/app/editor-controller";
-import { quitGuardDirty, quitGuardOutcome } from "./quit-guard-model";
+import { quitGuardDirty, quitGuardOutcome, quitNoteVisible } from "./quit-guard-model";
+import { setQuitNoteVisible } from "./shared/quit-note";
 
 /** The event Rust sends when a close or quit is held (quit_commands.rs). */
 export const QUIT_REQUESTED_EVENT = "spm://quit-requested";
+
+/**
+ * What Rust says about the held request: whether it is a quit. Only a quit can
+ * be discarded by pressing again, so only a quit's question carries the note
+ * under Discard (owner 2026-12-09).
+ */
+export interface QuitRequested {
+  readonly quit: boolean;
+}
 
 /** Tell the Rust side whether the Editor has unsaved changes. */
 export function setQuitGuardDirty(dirty: boolean): Promise<void> {
@@ -91,8 +101,14 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
   // (a double Cmd+Q, a close while the question shows) changes nothing.
   let asking = false;
 
-  async function handleRequest(): Promise<void> {
+  async function handleRequest(held: QuitRequested): Promise<void> {
     const outcome = quitGuardOutcome(quitGuardDirty(editorController.session), asking);
+    // The note under Discard describes the question on screen, so it follows
+    // the request Rust is holding even when this one joins an open question
+    // rather than raising it: a quit arriving under the Editor's question, or
+    // under a close's, switches the note on in place (owner 2026-12-09). Set
+    // before the question is asked, so a new question's first paint has it.
+    setQuitNoteVisible(quitNoteVisible(held, outcome));
     if (outcome.kind === "ignore") return;
     if (outcome.kind === "proceed") {
       // Nothing to lose (the changes were saved, discarded, or never made):
@@ -115,9 +131,12 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
       // Sent (and awaited) before the answer is, so the two cannot cross.
       await quitGuardShown().catch(() => {});
       const discard = await question;
+      // The question is gone with the answer, and the note goes with it.
+      setQuitNoteVisible(false);
       await answerQuitGuard(discard).catch(() => {});
     } finally {
       asking = false;
+      setQuitNoteVisible(false);
     }
   }
 
@@ -126,5 +145,5 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
   void quitGuardPageLoaded().catch(() => {});
   editorController.subscribe(reportDirty);
   reportDirty();
-  void listen(QUIT_REQUESTED_EVENT, () => void handleRequest()).catch(() => {});
+  void listen<QuitRequested | null>(QUIT_REQUESTED_EVENT, (event) => void handleRequest(event.payload ?? { quit: false })).catch(() => {});
 }

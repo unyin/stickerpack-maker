@@ -28,6 +28,14 @@ use tauri::{AppHandle, Emitter, Manager};
 /// answer (src/quit-guard.ts listens for it).
 pub const QUIT_REQUESTED_EVENT: &str = "spm://quit-requested";
 
+/// The event's payload: whether the request the front end is being asked about
+/// is a quit. Only a quit can be discarded by asking again, so the page's
+/// question says so under its Discard button (owner 2026-12-09).
+#[derive(Clone, Copy, serde::Serialize)]
+struct QuitRequested {
+    quit: bool,
+}
+
 /// The one window (tauri.conf.json); the close request and the close the
 /// answer performs are its own.
 const MAIN_WINDOW: &str = "main";
@@ -63,7 +71,12 @@ fn hold(guard: &QuitGuard, app: &AppHandle, path: QuitPath) -> bool {
         Hold::Through => false,
         Hold::Ask | Hold::AlreadyAsking => {
             raise_main_window(app);
-            let _ = app.emit(QUIT_REQUESTED_EVENT, ());
+            // The slot's request, not the incoming one: a quit that joined a
+            // held close has taken the slot over, and the question on screen
+            // now ends in a quit — so its Discard is the one a second quit
+            // press repeats.
+            let quit = guard.pending() == Some(QuitPath::Quit);
+            let _ = app.emit(QUIT_REQUESTED_EVENT, QuitRequested { quit });
             true
         }
         Hold::Discard => {

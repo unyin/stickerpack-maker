@@ -27,6 +27,7 @@ import { EXHAUSTED_TITLE } from "../editor/save";
 import { megabytes } from "../editor/view/download-text";
 import { EffectControls } from "../editor/view/effect-controls";
 import { confirmChoice } from "../react/app-dialog";
+import { QuitNote } from "../react/quit-note";
 import { sharedQuestion } from "../shared/shared-question";
 import type { StickerOrigin } from "../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../shared/thumbnail-origin";
@@ -158,12 +159,17 @@ export function openThumbnailFileInEditor(path: string, showEditor: () => void, 
  * answers both. Sharing the promise is what keeps a Cmd+Q under the Editor's
  * own question from stacking a second copy of it; the held close or quit then
  * takes the same answer.
+ *
+ * The line under Discard is the quit guard's (SPM-115, owner 2026-12-09): it
+ * says a second ⌘Q quits, and shows only while a QUIT is the request this
+ * question is asking about — so it appears on this very question the moment a
+ * quit joins it, and a red-button close alone never gets it.
  */
 const askUnsavedChanges = sharedQuestion((): Promise<boolean> =>
   confirmChoice(
     "Unsaved changes",
     createElement("p", null, "The editor has unsaved changes. Do you want to discard these or continue editing?"),
-    { actionLabel: "Discard", keepLabel: "Keep editing", danger: true },
+    { actionLabel: "Discard", keepLabel: "Keep editing", danger: true, actionNote: createElement(QuitNote) },
   ),
 );
 

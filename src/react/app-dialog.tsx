@@ -12,6 +12,12 @@ interface DialogButton<T> {
   variant?: "primary" | "danger" | "secondary";
   /** Close with this button's value only if the action succeeds. */
   action?: () => Promise<boolean>;
+  /**
+   * A line under the button (the quit question's ⌘Q note, SPM-115). Rendered
+   * inside the button's own column, so the buttons stay on one line; a node
+   * that subscribes to its own fact changes in place while the dialog is open.
+   */
+  note?: ReactNode;
 }
 
 export interface DialogHandle<T> {
@@ -129,28 +135,39 @@ export function openDialog<T>(
           <DialogTitle className="m-0">{title}</DialogTitle>
           <div className="app-dialog-body flex max-h-[65vh] flex-col gap-2.5 overflow-auto p-1.5 [&_p]:m-0">{content}</div>
           <DialogFooter className="m-0 flex-row flex-wrap justify-end border-0 bg-transparent p-0">
-            {buttons.map((button, index) => (
-              <Button
-                key={index}
-                ref={(element) => { if (element) refs.set(button.value, element); }}
-                type="button"
-                variant={dialogButtonVariant(button.variant)}
-                className="disabled:pointer-events-auto dark:bg-none"
-                onClick={async (event) => {
-                  if (done || stack.at(-1) !== entry) return;
-                  if (!button.action) return handle.close(button.value);
-                  const element = event.currentTarget;
-                  element.disabled = true;
-                  try {
-                    if (await button.action()) handle.close(button.value);
-                  } finally {
-                    element.disabled = false;
-                  }
-                }}
-              >
-                {button.label}
-              </Button>
-            ))}
+            {buttons.map((button, index) => {
+              const element = (
+                <Button
+                  ref={(ref) => { if (ref) refs.set(button.value, ref); }}
+                  type="button"
+                  variant={dialogButtonVariant(button.variant)}
+                  className="disabled:pointer-events-auto dark:bg-none"
+                  onClick={async (event) => {
+                    if (done || stack.at(-1) !== entry) return;
+                    if (!button.action) return handle.close(button.value);
+                    const target = event.currentTarget;
+                    target.disabled = true;
+                    try {
+                      if (await button.action()) handle.close(button.value);
+                    } finally {
+                      target.disabled = false;
+                    }
+                  }}
+                >
+                  {button.label}
+                </Button>
+              );
+              // A note goes under its button in the button's own column, right
+              // aligned to it. The buttons carry a fixed height, so the footer's
+              // stretch leaves them on their top edge and the note hangs below.
+              if (!button.note) return <Fragment key={index}>{element}</Fragment>;
+              return (
+                <div key={index} className="flex flex-col items-end gap-1">
+                  {element}
+                  {button.note}
+                </div>
+              );
+            })}
           </DialogFooter>
         </DialogContent>
         {nested}
