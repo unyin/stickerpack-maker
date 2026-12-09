@@ -13,9 +13,9 @@ interface DialogButton<T> {
   /** Close with this button's value only if the action succeeds. */
   action?: () => Promise<boolean>;
   /**
-   * A line under the button (the quit question's ⌘Q note, SPM-115). Rendered
-   * inside the button's own column, so the buttons stay on one line; a node
-   * that subscribes to its own fact changes in place while the dialog is open.
+   * A line under the button row (the quit question's ⌘Q note, SPM-115),
+   * centred under the pair (owner 2026-12-09). A node that subscribes to its
+   * own fact changes in place while the dialog is open.
    */
   note?: ReactNode;
 }
@@ -134,41 +134,40 @@ export function openDialog<T>(
         >
           <DialogTitle className="m-0">{title}</DialogTitle>
           <div className="app-dialog-body flex max-h-[65vh] flex-col gap-2.5 overflow-auto p-1.5 [&_p]:m-0">{content}</div>
-          <DialogFooter className="m-0 flex-row flex-wrap justify-end border-0 bg-transparent p-0">
-            {buttons.map((button, index) => {
-              const element = (
-                <Button
-                  ref={(ref) => { if (ref) refs.set(button.value, ref); }}
-                  type="button"
-                  variant={dialogButtonVariant(button.variant)}
-                  className="disabled:pointer-events-auto dark:bg-none"
-                  onClick={async (event) => {
-                    if (done || stack.at(-1) !== entry) return;
-                    if (!button.action) return handle.close(button.value);
-                    const target = event.currentTarget;
-                    target.disabled = true;
-                    try {
-                      if (await button.action()) handle.close(button.value);
-                    } finally {
-                      target.disabled = false;
-                    }
-                  }}
-                >
-                  {button.label}
-                </Button>
-              );
-              // A note goes under its button in the button's own column, right
-              // aligned to it. The buttons carry a fixed height, so the footer's
-              // stretch leaves them on their top edge and the note hangs below.
-              if (!button.note) return <Fragment key={index}>{element}</Fragment>;
-              return (
-                <div key={index} className="flex flex-col items-end gap-1">
-                  {element}
-                  {button.note}
-                </div>
-              );
-            })}
-          </DialogFooter>
+          {/* The buttons keep their own row; the note line is centred under the
+              whole row (owner 2026-12-09), so it sits under the pair rather
+              than hanging under one button. */}
+          <div className="flex justify-end">
+            <div className="flex flex-col items-center gap-1">
+              <DialogFooter className="m-0 flex-row flex-wrap justify-end border-0 bg-transparent p-0">
+                {buttons.map((button, index) => {
+                  const element = (
+                    <Button
+                      ref={(ref) => { if (ref) refs.set(button.value, ref); }}
+                      type="button"
+                      variant={dialogButtonVariant(button.variant)}
+                      className="disabled:pointer-events-auto dark:bg-none"
+                      onClick={async (event) => {
+                        if (done || stack.at(-1) !== entry) return;
+                        if (!button.action) return handle.close(button.value);
+                        const target = event.currentTarget;
+                        target.disabled = true;
+                        try {
+                          if (await button.action()) handle.close(button.value);
+                        } finally {
+                          target.disabled = false;
+                        }
+                      }}
+                    >
+                      {button.label}
+                    </Button>
+                  );
+                  return <Fragment key={index}>{element}</Fragment>;
+                })}
+              </DialogFooter>
+              {buttons.map((button, index) => (button.note ? <Fragment key={index}>{button.note}</Fragment> : null))}
+            </div>
+          </div>
         </DialogContent>
         {nested}
       </Dialog>

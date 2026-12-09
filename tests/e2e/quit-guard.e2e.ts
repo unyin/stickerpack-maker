@@ -6,7 +6,7 @@
 // send. So what is tested here is the front end's half only: the answer it
 // sends to a held request, the flag it keeps Rust's copy of, its report that
 // the question it asks is on screen (what makes a second Cmd+Q a Discard), the
-// note under Discard that says so, and a held request raised under the Editor's
+// note under the buttons that says so, and a held request raised under the Editor's
 // own unsaved-changes question, which joins that question instead of opening a
 // second copy of it. Whether a real close or quit is held, still closes and
 // quits once discarded, and quits on a second Cmd+Q, is the native hook's and is
@@ -26,7 +26,7 @@ async function request(e: Ed, quit = false): Promise<void> {
   await e.settle(150);
 }
 
-/** The note under the question's Discard button (owner 2026-12-09). */
+/** The note under the question's buttons (owner 2026-12-09). */
 function note(e: Ed) {
   return e.page.locator("[data-slot=dialog-content] [data-slot=quit-note]");
 }
@@ -77,7 +77,7 @@ e2e("[SPM-115] a held close with unsaved changes asks the app's own question: Ke
   await request(e);
   expect(await dlg.count(), "one question at a time").toBe(1);
   expect(await shown(e), "and the page does not report a second question on screen").toBe(1);
-  expect(await note(e).count(), "a close's question promises no second press: no note under Discard").toBe(0);
+  expect(await note(e).count(), "a close's question promises no second press: no note under the buttons").toBe(0);
 
   // ---- Keep editing: the app stays, the session untouched ----
   await dlg.locator("button:has-text('Keep editing')").click();

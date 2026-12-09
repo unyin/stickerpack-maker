@@ -1486,7 +1486,7 @@ pass.
   Dock (owner 2026-12-09: any second quit discards) — while the first Cmd+Q under a close's or the
   Editor's own question is still that first press and the next one quits, and holding the key down is
   one press (a key repeat is not another Cmd+Q). While a quit is the request the question on screen
-  is asking about, the question says so under its Discard button — a small muted line, **Press ⌘Q a
+  is asking about, the question says so under its buttons — a small muted line, **Press ⌘Q a
   second time to quit** (owner 2026-12-09) — appearing on a question already open the moment a quit
   joins it; a question raised by the red close button alone, or by the Editor with no quit in it,
   carries no such line.
