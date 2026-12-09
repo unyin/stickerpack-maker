@@ -13,7 +13,7 @@ automated and the `O-NN` line names its test.
 ## The id scheme
 
 Every e2e test's name starts with its checklist id, so a failure names the item it covers. The one exception is a regression test outside the checklist, which starts with its Trekker task id (`[SPM-NN]`) instead; those are listed under **Regression tests** below. The suite is
-`bun run e2e`; one file is `bun test --preload ./tests/e2e/harness/preload.ts ./tests/e2e/<file>`.
+run with `tools/agents/e2e-worktree.sh <worktree> [port] [file ...]` (no file: the whole suite, about 11 minutes; one file: `... tests/e2e/<file>`). The raw `bun run e2e` / `bun test --preload ./tests/e2e/harness/preload.ts ./tests/e2e/<file>` bypass the script's `caffeinate -i`, so on a Mac they must run inside `caffeinate -i`.
 `tests/checklist-ids.test.ts` keeps this table honest: every id a test runs must be claimed by the table (a sub-letter test like `#8b` is claimed by its number's range), every id claimed as automated — in the Automated section or this table — must have a test (a claimed number is backed by its sub-letter tests; the only ids allowed to go untested are the ones a manual section owns and nothing claims), and every id-bearing file must be listed in the table, under a name that is a real file.
 
 | Prefix | Area | File | Ids |
