@@ -92,16 +92,14 @@ fn hold(guard: &QuitGuard, app: &AppHandle, path: QuitPath) -> bool {
         }
         Hold::AlreadyAsking => {
             // A request is held and the user pressed again — with the question
-            // up or not. If it is up, bring the window forward, in case it was
-            // hidden or minimised under the dialog; if it is not, there is
-            // nothing to bring forward yet, and the raise comes with the
-            // report that it is on screen (`quit_guard_shown`). Either way the
-            // request is re-announced (the page ignores the repeat while its
-            // own question shows, so one question stays up), which is what
-            // repairs a request the running page never received.
-            if guard.shown() {
-                raise_main_window(app);
-            }
+            // up or not. This arm is reached only before the shown mark and
+            // inside the grace (`QuitGuard::begin`), so it re-announces the
+            // request and never raises: a press once the question is up is a
+            // `Hold::Discard`, and the raise for a question a page really draws
+            // belongs to `quit_guard_shown`. The re-announcement is what
+            // repairs a request the running page never received (the page
+            // ignores the repeat while its own question shows, so one question
+            // stays up).
             let quit = guard.pending() == Some(QuitPath::Quit);
             let _ = app.emit(QUIT_REQUESTED_EVENT, QuitRequested { quit });
             true
