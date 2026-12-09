@@ -27,9 +27,10 @@
 //!   unseen — until `SHOWN_GRACE` has passed since the request was held
 //!   (`held_at`): a page that froze or never rendered cannot report, and the
 //!   window controls alone must still let the owner close the app, without
-//!   Force Quit (owner 2026-12-09). Only a freshly loaded page clears the mark
-//!   (`quit_guard_page_loaded`): that page is the running one, it has nothing
-//!   on screen, so its report also restarts the grace's clock.
+//!   Force Quit (owner 2026-12-09). A freshly loaded page drops a held request
+//!   altogether (`quit_guard_page_loaded`): the page that could answer it is
+//!   gone, and the new one was never told to ask, so the next guarded press
+//!   takes a fresh slot and is announced to the page that is running now.
 //!
 //! Tauri-free and unit-tested; `crate::quit_commands` wires it to the event
 //! loop, the commands and the macOS quit hook.
@@ -113,10 +114,9 @@ pub struct QuitGuard {
     guarded: AtomicBool,
     pending: AtomicU8,
     shown: AtomicBool,
-    /// When the pending slot was taken, or when the page last loaded: the clock
-    /// `SHOWN_GRACE` runs on. An `Instant` is not an atomic, so this one fact
-    /// is behind a mutex — every caller runs on the main thread, and the
-    /// critical section is a copy.
+    /// When the pending slot was taken: the clock `SHOWN_GRACE` runs on. An
+    /// `Instant` is not an atomic, so this one fact is behind a mutex — every
+    /// caller runs on the main thread, and the critical section is a copy.
     held_at: Mutex<Option<Instant>>,
 }
 
@@ -143,27 +143,29 @@ impl QuitGuard {
     /// to ask about by then, so closing or quitting is exactly what a guardless
     /// app does), and an edit after it leaves the second press a Discard.
     ///
-    /// A stale slot is not a dead end either: while the app has nothing to be
-    /// asked about a request passes anyway (`begin`), and once it is guarded
-    /// again the next request is held and re-announced, which tells a page that
-    /// never saw the question to ask it.
+    /// A page that went away leaves no stale slot either: it is dropped by the
+    /// new page's boot report (`page_loaded`), and while the app has nothing to
+    /// be asked about a request passes anyway (`begin`), so the next request
+    /// once it is guarded again takes a fresh slot and is announced.
     pub fn set_guarded(&self, guarded: bool) {
         self.guarded.store(guarded, Ordering::SeqCst);
     }
 
-    /// A freshly loaded page is reporting in: whatever mark the page it
-    /// replaced left is void, because this page has nothing on screen yet. It
-    /// is the one report that speaks for a page rather than for the flag, so it
-    /// is what a reload under the question needs — the next press is held and
-    /// re-announced (asking again) instead of quitting a session nobody was
-    /// asked about. `now` restarts `SHOWN_GRACE` with the mark, so the page
-    /// that replaced this one cannot hand the next press a discard of a
-    /// question nothing has shown yet. A flag report is not this: the same page
-    /// keeps its question up while the flag changes under it.
-    pub fn page_loaded(&self, now: Instant) {
+    /// A freshly loaded page is reporting in: whatever the page it replaced was
+    /// asked is void, because this page has nothing on screen and was never
+    /// told to show anything. So a held request is dropped whole — the slot,
+    /// its shown mark and its clock — and the next guarded press takes a fresh
+    /// slot and is announced to the page that is running now. Keeping the slot
+    /// would leave the new page holding a question it never received, which the
+    /// grace would then let a press discard unseen; re-announcing it here would
+    /// be worse, because a page with no session yet answers `proceed` at once
+    /// and the app would quit during boot. A flag report is not this: the same
+    /// page keeps its question up while the flag changes under it.
+    pub fn page_loaded(&self) {
+        self.pending.store(NONE, Ordering::SeqCst);
         self.shown.store(false, Ordering::SeqCst);
-        if self.pending().is_some() {
-            self.hold_from(now);
+        if let Ok(mut at) = self.held_at.lock() {
+            *at = None;
         }
     }
 
@@ -431,10 +433,10 @@ mod tests {
     fn a_lost_question_is_still_announced_once_the_editor_is_guarded_again() {
         // The page can be reloaded under the question (or the web content
         // process killed), leaving Rust holding a slot the new page never saw.
-        // The flag that fresh page reports does not release it, so the slot is
-        // stale rather than gone — but that is no dead end: with nothing to ask
-        // about a request passes anyway, and the first edit after the reload is
-        // held again and re-announced, so the new page asks.
+        // The new page's boot report drops that slot, so nothing stale is left
+        // waiting: with nothing to ask about a request passes anyway, and the
+        // first request after the new page is guarded is a fresh one, held and
+        // announced, so the new page asks.
         let guard = QuitGuard::new();
         let t = Instant::now();
         guard.set_guarded(true);
@@ -446,12 +448,12 @@ mod tests {
             "nothing to ask about: close straight away"
         );
         guard.set_guarded(true);
-        // The fresh page reports in as it loads, which restarts the grace.
-        guard.page_loaded(after(t, 1_000));
+        // The fresh page reports in as it loads, which drops the stale slot.
+        guard.page_loaded();
         assert_eq!(
             guard.begin(QuitPath::Quit, after(t, 1_100)),
-            Hold::AlreadyAsking,
-            "held, not let through — and the wiring re-announces it, so a fresh page asks"
+            Hold::Ask,
+            "a fresh question, announced to the page that is running now"
         );
     }
 
@@ -610,34 +612,45 @@ mod tests {
     }
 
     #[test]
-    fn page_loaded_restarts_the_grace() {
-        // A page that reloaded under the question must not hand the next press
-        // a Discard of a question nothing has shown: the new page's boot report
-        // restarts the clock with the mark, so the press is held and asked
-        // again — on this page.
+    fn a_reload_drops_the_question_the_new_page_never_saw() {
+        // The page that could answer the question is gone; the page that
+        // replaced it was never told to ask anything. Keeping the slot would
+        // make it discardable once the grace ran out, and the next guarded
+        // press would quit a session nobody was asked about — so the reload
+        // drops the slot, and however long ago the reload was, the press after
+        // it takes a fresh slot and asks.
         let guard = QuitGuard::new();
         let t = Instant::now();
         guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
+        guard.set_shown();
+        guard.page_loaded();
+        assert_eq!(guard.pending(), None, "the slot went with the page that held it");
+        assert!(!guard.shown(), "and its mark with it");
+        guard.set_guarded(false);
+        guard.set_guarded(true);
         assert_eq!(
-            guard.begin(QuitPath::Quit, after(t, 2_500)),
-            Hold::Discard(QuitPath::Quit),
-            "nothing reported and the grace up: this press discards"
+            guard.begin(QuitPath::Quit, after(t, 30_000)),
+            Hold::Ask,
+            "a minute later the new page's first press is asked afresh, never discarded"
         );
+    }
 
-        let reloaded = QuitGuard::new();
-        reloaded.set_guarded(true);
-        assert_eq!(reloaded.begin(QuitPath::Quit, t), Hold::Ask);
-        reloaded.page_loaded(after(t, 1_500));
+    #[test]
+    fn a_reload_drops_a_held_request_that_was_never_shown() {
+        // The same with nothing reported at all: a held close whose page was
+        // reloaded before it could draw the question is gone too, so a press on
+        // the new page asks rather than performs the close unseen.
+        let guard = QuitGuard::new();
+        let t = Instant::now();
+        guard.set_guarded(true);
+        assert_eq!(guard.begin(QuitPath::Close, t), Hold::Ask);
+        guard.page_loaded();
+        assert_eq!(guard.pending(), None, "nothing is left waiting for an answer");
         assert_eq!(
-            reloaded.begin(QuitPath::Quit, after(t, 2_500)),
-            Hold::AlreadyAsking,
-            "2.5 s after the hold but 1 s after the reload: the new page is asked, not skipped"
-        );
-        assert_eq!(
-            reloaded.begin(QuitPath::Quit, after(t, 3_500)),
-            Hold::Discard(QuitPath::Quit),
-            "and once this page has had its own grace, the press counts again"
+            guard.begin(QuitPath::Close, after(t, 10_000)),
+            Hold::Ask,
+            "so the window's own close is asked, not performed on the strength of the old slot"
         );
     }
 
@@ -668,21 +681,21 @@ mod tests {
     #[test]
     fn a_page_loaded_report_clears_the_mark_so_a_lost_question_is_asked_again() {
         // The page can reload under the question; the fresh page reports in at
-        // boot with nothing on screen, and the mark of the page that is gone
-        // must not survive it — the next quit press has to be asked, not
-        // quitted unseen.
+        // boot with nothing on screen, and neither the mark of the page that is
+        // gone nor the request it was asked may survive it — the next quit press
+        // has to be asked on this page, not quitted unseen.
         let guard = QuitGuard::new();
         let t = Instant::now();
         guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
         guard.set_shown();
         assert!(guard.shown());
-        guard.page_loaded(after(t, 100));
+        guard.page_loaded();
         assert!(!guard.shown(), "the reloaded page showed nothing");
         assert_eq!(
             guard.begin(QuitPath::Quit, after(t, 200)),
-            Hold::AlreadyAsking,
-            "held and re-announced, so the new page asks — never discarded unseen"
+            Hold::Ask,
+            "so the press is asked on the new page — never discarded unseen"
         );
     }
 

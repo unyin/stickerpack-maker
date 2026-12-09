@@ -47,7 +47,9 @@ const MAIN_WINDOW: &str = "main";
 
 /// Bring the window the question is drawn in to the front, so it can be seen:
 /// a Dock > Quit or a Cmd+H leaves the window minimised or the app hidden, and
-/// a held quit would otherwise render its dialog out of sight.
+/// a held quit would otherwise render its dialog out of sight. Only ever for a
+/// question that is really being drawn (see `quit_guard_shown`): a request the
+/// page answers without one must not move a window that was out of the way.
 fn raise_main_window(app: &AppHandle) {
     // Cmd+H hides the whole application, and none of the window calls below
     // unhides it: on macOS the app is shown first, with the one call that does
@@ -75,11 +77,25 @@ fn raise_main_window(app: &AppHandle) {
 fn hold(guard: &QuitGuard, app: &AppHandle, path: QuitPath) -> bool {
     match guard.begin(path, Instant::now()) {
         Hold::Through => false,
-        Hold::Ask | Hold::AlreadyAsking => {
-            raise_main_window(app);
+        Hold::Ask => {
             // The slot's request, not the incoming one: a quit that joined a
             // held close has taken the slot over, and the question on screen
             // now ends in a quit — so its note says a second ⌘Q quits.
+            //
+            // The window is not raised here: only the page knows whether its
+            // question is needed at all, and a request it answers without one
+            // must not bring a minimised or hidden window forward. The raise
+            // happens with the question itself (`quit_guard_shown`).
+            let quit = guard.pending() == Some(QuitPath::Quit);
+            let _ = app.emit(QUIT_REQUESTED_EVENT, QuitRequested { quit });
+            true
+        }
+        Hold::AlreadyAsking => {
+            // The same question is up and the user asked again: bring the
+            // window forward, in case it was hidden or minimised under the
+            // dialog, and re-announce the request (the page ignores the repeat
+            // while its own question shows, so one question stays up).
+            raise_main_window(app);
             let quit = guard.pending() == Some(QuitPath::Quit);
             let _ = app.emit(QUIT_REQUESTED_EVENT, QuitRequested { quit });
             true
@@ -161,20 +177,33 @@ pub fn quit_guard_answer(
 /// Discard; until then a press only re-announces the request, so a page that
 /// lost its question is asked again rather than have the session quitted
 /// unseen — until `quit_guard::SHOWN_GRACE` is up, when the press counts anyway.
+///
+/// This is where the window comes forward, because this report is the first
+/// moment the app knows a question is really being drawn: a request the page
+/// answers without one (a clean session whose sticker is still in the Library)
+/// lets the app go and never moves the window. The window calls belong to the
+/// main thread, so the raise is posted there rather than run on the command's.
 #[tauri::command]
-pub fn quit_guard_shown(guard: tauri::State<'_, QuitGuard>) {
+pub fn quit_guard_shown(app: AppHandle, guard: tauri::State<'_, QuitGuard>) {
     guard.set_shown();
+    if !guard.shown() {
+        // No question waiting, so nothing was drawn: no report, no raise.
+        return;
+    }
+    let raiser = app.clone();
+    let _ = app.run_on_main_thread(move || raise_main_window(&raiser));
 }
 
 /// A freshly loaded page's report, sent once at boot (src/quit-guard.ts): it
-/// has nothing on screen, so the mark the page it replaced left is void and the
-/// next press is asked again — and `SHOWN_GRACE` starts over with it, so this
-/// page has its own two seconds to draw the question. Sent by the page, never
-/// by a flag report: the same page keeps its question up while the flag changes
-/// under it.
+/// has nothing on screen, and the page it replaced was the one holding the
+/// request being answered, so the held request is dropped — the slot, its mark
+/// and its clock. The new page is never asked the dropped request's question;
+/// the next guarded press takes a fresh slot and is announced to it. Sent by
+/// the page, never by a flag report: the same page keeps its question up while
+/// the flag changes under it.
 #[tauri::command]
 pub fn quit_guard_page_loaded(guard: tauri::State<'_, QuitGuard>) {
-    guard.page_loaded(Instant::now());
+    guard.page_loaded();
 }
 
 /// Hold a macOS quit (Cmd+Q, the app menu's Quit, the Dock's Quit) before

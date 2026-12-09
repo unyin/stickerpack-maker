@@ -11,8 +11,8 @@ mod drag_commands;
 mod emoji_property;
 /// Pack Manager commands (SPM-3) over the Library core.
 mod pack_commands;
-/// The unsaved-changes guard on window close and app quit (SPM-115): its
-/// window-event hook, the macOS quit hook and the two commands.
+/// The close/quit guard (SPM-115): its window-event hook, the macOS quit hook
+/// and its four commands.
 mod quit_commands;
 /// That guard's decision (SPM-115): Tauri-free, unit-tested.
 pub mod quit_guard;
@@ -122,8 +122,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(pack_commands::LibraryLock::default())
-        // The unsaved-changes guard (SPM-115): a close request is held while
-        // the Editor has unsaved changes, and this is where it is caught.
+        // The close/quit guard (SPM-115): a close request is held while the
+        // Editor has something to ask about, and this is where it is caught.
         .manage(quit_guard::QuitGuard::new())
         .on_window_event(quit_commands::on_window_event)
         .setup(|app| {
