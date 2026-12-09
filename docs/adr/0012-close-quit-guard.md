@@ -32,14 +32,18 @@ with the app's existing Unsaved changes dialog.**
   so a double Cmd+Q asks once; Discard both performs the request and forgets the unsaved flag, so a
   close request raised during the teardown passes instead of asking again (no close loop). Keep
   editing clears the slot only, so the next attempt asks again.
-- **The window is brought forward before the question, and a held request can be repeated.** A quit
-  can arrive with the window minimised or the app hidden (Dock > Quit, Cmd+Q after Cmd+H), so the
-  hold un-minimises, shows and focuses the main window first — the question is the webview's, and it
-  can only be answered where it can be seen. The slot is also releasable from both ends: a request
-  that arrives while the question is up is re-announced rather than swallowed (the front end ignores
-  the repeat while its own question shows, so still one dialog), and a clean flag — what a reloaded
-  page reports at boot — drops the slot, so a question the page never saw cannot leave the app
-  impossible to close or quit.
+- **The app and the window are brought forward before the question, and a held request can be
+  repeated.** A quit can arrive with the window minimised or the app hidden (Dock > Quit, Cmd+Q after
+  Cmd+H), so the hold shows the application first (`AppHandle::show`, macOS's `unhide:`, on that
+  target only) and then un-minimises, shows and focuses the main window — the question is the
+  webview's, and it can only be answered where it can be seen. A request that arrives while the
+  question is up is re-announced rather than swallowed (the front end ignores the repeat while its
+  own question shows, so still one dialog): that press is the user asking again, and it is what
+  repairs a question whose page went away. The answer is the slot's only way out: a clean flag does
+  not release it, because a save can finish under the dialog and the Discard the user then picks must
+  still perform the request — nothing is unsaved by then, so closing or quitting is exactly the clean
+  app's behaviour. A stale slot is no dead end either: while the app is clean a request passes, and
+  the first edit after a reload is held again and re-announced.
 
 ## Rejected alternatives
 
