@@ -32,13 +32,3 @@ export function quitGuardOutcome(dirty: boolean, asking: boolean): QuitRequestOu
   if (asking) return { kind: "ignore" };
   return dirty ? { kind: "ask" } : { kind: "proceed" };
 }
-
-/**
- * The question's answer as the guard's: **Discard** (the question's action,
- * the destructive one) discards the changes and lets the close or quit
- * happen; **Keep editing**, its safe default, and Esc, leave the app open
- * with the session untouched.
- */
-export function quitGuardAnswer(discard: boolean): "proceed" | "stay" {
-  return discard ? "proceed" : "stay";
-}

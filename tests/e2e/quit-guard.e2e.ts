@@ -1,19 +1,19 @@
 // SPM-115: the unsaved-changes guard on window close and app quit (SPEC §6).
 //
-// A page cannot close its own window or quit the app, so what is tested here is
-// the front end's half: the answer it sends to a held request, and the flag it
-// keeps Rust's copy of. Which native events reach the guard (the red close
-// button, Alt+F4, the taskbar's close; macOS's Cmd+Q, the app menu's Quit and
-// the Dock's Quit), and that the window and the app really do close and quit,
-// are `src-tauri/src/quit_guard.rs`'s tests' and the owner's Mac check's to
-// judge (the manual steps are in .agent-notes/SPM-115.md).
+// A page cannot close its own window or quit the app, and the native events
+// that do (the red close button, Alt+F4 and the taskbar's close; macOS's
+// Cmd+Q, the app menu's Quit and the Dock's Quit) are not events a page can
+// send. So what is tested here is the front end's half only: the answer it
+// sends to a held request, and the flag it keeps Rust's copy of. Whether a
+// real close or quit is held, and still closes and quits once discarded, is
+// the native hook's and is covered by the owner's Mac check.
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
 
-/** A held close/quit request, exactly as Rust sends it (quit_commands.rs). */
-async function request(e: Ed, path: "close" | "quit"): Promise<void> {
-  await e.page.evaluate((p) => (window as any).__e2e.emit("spm://quit-requested", { path: p }), path);
+/** A held close/quit request, as Rust sends it (quit_commands.rs): no payload. */
+async function request(e: Ed): Promise<void> {
+  await e.page.evaluate(() => (window as any).__e2e.emit("spm://quit-requested", null));
   await e.settle(150);
 }
 
@@ -36,7 +36,7 @@ e2e("[SPM-115] a held close with unsaved changes asks the app's own question: Ke
   const dlg = e.page.locator("[data-slot=dialog-content]");
 
   // ---- the question, exactly the Editor's own ----
-  await request(e, "close");
+  await request(e);
   await dlg.waitFor();
   expect(await dlg.locator("h2").innerText(), "the existing dialog, not a new one").toBe("Unsaved changes");
   expect(await dlg.locator("p").first().innerText()).toBe(QUESTION);
@@ -46,7 +46,7 @@ e2e("[SPM-115] a held close with unsaved changes asks the app's own question: Ke
   ]);
 
   // A second request while the question shows asks nothing more and answers nothing.
-  await request(e, "quit");
+  await request(e);
   expect(await dlg.count(), "one question at a time").toBe(1);
 
   // ---- Keep editing: the app stays, the session untouched ----
@@ -58,7 +58,7 @@ e2e("[SPM-115] a held close with unsaved changes asks the app's own question: Ke
   expect(await e.dirty(), "still unsaved").toBe(true);
 
   // ---- Discard: the close goes through, once ----
-  await request(e, "close");
+  await request(e);
   await dlg.waitFor();
   await dlg.locator("button:has-text('Discard')").click();
   await e.settle(250);
@@ -72,7 +72,7 @@ e2e("[SPM-115] a held quit asks the same question, and Esc (the safe choice) kee
   expect(await e.dirty()).toBe(true);
   const dlg = e.page.locator("[data-slot=dialog-content]");
 
-  await request(e, "quit");
+  await request(e);
   await dlg.waitFor();
   expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
   await e.page.keyboard.press("Escape");
@@ -81,7 +81,7 @@ e2e("[SPM-115] a held quit asks the same question, and Esc (the safe choice) kee
   expect(await answers(e), "Esc keeps editing, as the safe choice").toEqual([false]);
   expect(await e.dirty(), "and the changes are still there").toBe(true);
 
-  await request(e, "quit");
+  await request(e);
   await dlg.waitFor();
   await dlg.locator("button:has-text('Discard')").click();
   await e.settle(250);
@@ -92,7 +92,7 @@ e2e("[SPM-115] nothing unsaved: a held close or quit is answered at once, with n
   await e.openImage(FIX.photo); // opened, nothing edited
   expect(await e.dirty(), "clean session").toBe(false);
   const dlg = e.page.locator("[data-slot=dialog-content]");
-  await request(e, "quit");
+  await request(e);
   expect(await dlg.count(), "no question").toBe(0);
   expect(await answers(e), "straight through").toEqual([true]);
 
@@ -100,7 +100,7 @@ e2e("[SPM-115] nothing unsaved: a held close or quit is answered at once, with n
   await e.btn("Close").click();
   await e.page.waitForSelector(".editor-empty:not([hidden])");
   await e.settle(150);
-  await request(e, "close");
+  await request(e);
   expect(await dlg.count()).toBe(0);
   expect(await answers(e)).toEqual([true, true]);
 });

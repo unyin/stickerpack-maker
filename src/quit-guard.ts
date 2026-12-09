@@ -24,7 +24,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { editorController } from "./editor/app/editor-controller";
-import { quitGuardAnswer, quitGuardDirty, quitGuardOutcome } from "./quit-guard-model";
+import { quitGuardDirty, quitGuardOutcome } from "./quit-guard-model";
 
 /** The event Rust sends when a close or quit is held (quit_commands.rs). */
 export const QUIT_REQUESTED_EVENT = "spm://quit-requested";
@@ -76,9 +76,10 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
     }
     asking = true;
     try {
+      // The question's own answer: Discard lets the close or quit happen,
+      // Keep editing (its safe default) and Esc keep the app open.
       const discard = await ports.confirmDiscard();
-      const proceed = quitGuardAnswer(discard) === "proceed";
-      await answerQuitGuard(proceed).catch(() => {});
+      await answerQuitGuard(discard).catch(() => {});
     } finally {
       asking = false;
     }
