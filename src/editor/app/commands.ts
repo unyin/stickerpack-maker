@@ -447,6 +447,9 @@ export abstract class EditorCommands {
       await this.saveSession();
     } catch (err) {
       this.setMessageText(errorMessage(err));
+      // run() renders its error line in its own finally; this wrapper has no
+      // later notify of its own, so the line would wait for the asker's.
+      this.announce();
     }
   }
 
@@ -673,6 +676,11 @@ export abstract class EditorCommands {
     if (!this.session) return true;
     // An unapplied effect preview alone is not a change (CMT-186): it is dropped.
     if (this.session.isDirty && !(await this.dialogs.confirmDiscard())) return false;
+    // A save can run under that question now (Ctrl+S, SPM-115 Mac check row 10),
+    // and one that ends in "give up" ends the session there: the session is read
+    // again after the await, and none left means there is nothing to close.
+    const session = this.session;
+    if (!session) return true;
     // A CLEAN session whose origin sticker is gone (deleted, sent away with
     // Move, or the Library changed) asks before closing throws its last
     // copy away (owner decision 2026-11-23). The save dialog's own lookup
@@ -683,8 +691,11 @@ export abstract class EditorCommands {
     // a pack, not the only copy of an image (SPEC §6 warns for origin
     // stickers only), and `origin` stays null there.
     const origin = this.origin;
-    if (!this.session.isDirty && origin && originGoneCloseWarning(origin, await originNow(origin))) {
+    if (!session.isDirty && origin && originGoneCloseWarning(origin, await originNow(origin))) {
       if (!(await this.dialogs.confirmCloseOriginGone())) return false;
+      // The same can happen under this second question: read it again, so a
+      // session already gone is not ended a second time.
+      if (!this.session) return true;
     }
     this.endSession();
     return true;

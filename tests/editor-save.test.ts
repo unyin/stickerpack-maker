@@ -286,6 +286,60 @@ test("a save under a dialog's question runs while that question's asker holds bu
   expect(controller.session, "Keep editing kept the session").toBe(session);
 });
 
+test("a save that throws under a dialog's question announces its error line at once", async () => {
+  // SPM-115 review r10 (P20): `run` renders the error it catches in its own
+  // finally, and `saveUnderDialog` has no later notify of its own — so its catch
+  // announces too, or the line waits for the asker's own finally, after the
+  // question is answered.
+  const rendered: string[] = [];
+  const controller = new EditorController();
+  controller.subscribe(() => rendered.push(controller.message.text));
+  controller.saveSession = async () => {
+    throw "Not saved: bad size.";
+  };
+  await controller.saveUnderDialog();
+  expect(controller.message.text).toBe("Not saved: bad size.");
+  expect(rendered, "the start's clearing and the error line, each rendered as it is written").toEqual([
+    "",
+    "Not saved: bad size.",
+  ]);
+});
+
+test("a Close whose session ended under its question closes cleanly, with no error line", async () => {
+  // SPM-115 review r10 (S30): a save runs under the Close's own question now, and
+  // one that ends in "give up" ends the session there. Discard then resumes a
+  // Close with no session left: it has closed, and it reports nothing.
+  const asked: string[] = [];
+  let release!: () => void;
+  const question = new Promise<boolean>((resolve) => (release = () => resolve(true))); // Discard
+  const controller = new EditorController();
+  controller.attachDialogs({
+    confirmScaleToFit: async () => false,
+    confirmDiscard: async () => (asked.push("discard"), question),
+    confirmCloseOriginGone: async () => false,
+    confirmWebp: async () => false,
+    confirmGiveUp: async () => false,
+    confirmModelDownload: async () => false,
+  });
+  const session = new EditorSession(newDocument(blankImage(4), "image", startCanvas(STICKER)));
+  controller.session = session;
+  session.apply("Add image as layer", (doc) => addRasterLayer(doc, blankImage(2), "Layer", centeredPlacement(doc, blankImage(2))));
+  expect(session.isDirty, "the session has an unsaved change").toBe(true);
+
+  const closing = controller.run(async () => void (await controller.closeSession()));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(asked, "the Close is waiting on its question").toEqual(["discard"]);
+  expect(controller.busy, "and holds busy while it waits").toBe(true);
+
+  controller.endSession(); // what the save's "give up" answer does under the question
+  expect(controller.session).toBeNull();
+
+  release(); // Discard
+  await closing;
+  expect(controller.message.text, "nothing to report: there is nothing left to close").toBe("");
+  expect(controller.busy, "and the Close's own finally releases busy").toBe(false);
+});
+
 test("the saved note's link names the sticker; a gone sticker is reported", () => {
   const out = saved("png") as Extract<SaveOutcome, { kind: "saved" }>;
   expect(showStickerLink(out.sticker, "Cats")).toEqual({
