@@ -1067,6 +1067,12 @@ export class Backend {
       case "open_licence_texts":
         if (this.licenceFailure) throw new Error(this.licenceFailure);
         return null;
+      // SPM-115: the close/quit guard. The page reports the Editor's flag and
+      // answers a held request; Rust does the closing, which no page can do,
+      // so the fake only records both (the test asserts on the arguments).
+      case "quit_guard_set_dirty":
+      case "quit_guard_answer":
+        return null;
       case "plugin:dialog|open":
       case "plugin:dialog|save":
         return this.dialogAnswers.length ? this.dialogAnswers.shift() : null;
