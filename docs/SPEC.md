@@ -1480,31 +1480,32 @@ pass.
   Thumbnail mode session never asks. With nothing to ask about — no unsaved changes and no origin
   sticker, or one still in the Library — the window closes and the app quits at once, as it always
   did. The question appears over whichever screen is showing: a session survives switching tabs, so
-  quitting from the Pack Manager discards it just the same. There is never more than one "Unsaved
-  changes" question on screen (owner 2026-12-09): a close or quit raised while the Editor's own one
-  is already up — its Close, opening another image, the Pack Manager's open — joins that question,
-  and its one answer answers both, so Discard discards and lets the close or quit through while Keep
-  editing and Esc keep the session and drop it. Another question being open (a save, Settings)
-  changes nothing: this one still shows above it. A save is never started from this question — it
-  offers exactly the two choices the Editor's own Close offers, and no Save button (owner
-  2026-12-09: a Save from here could overwrite an existing sticker by accident). **A second close or
-  quit while the question is on screen counts as Discard** (owner 2026-12-09): it performs the held
-  request exactly as Discard does — a held close closes the window and the app exits, a held quit
-  exits — without asking again, and whichever of the two questions is up. Every way in counts: the
-  red close button, Cmd+W and Window > Close, the red X, Alt+F4 and the taskbar's Close, and Cmd+Q
-  or Quit chosen again from the app menu or the Dock. The owner's reason: if the page has a
-  rendering problem and only the window controls are visible, the user must still be able to close
-  the app without Force Quit. A second press counts once the page has reported that question on
-  screen, or — for a page that never reports it — once 2 seconds have passed since the request was
-  held; before that it is held and the question is asked again, which is what repairs a question a
-  reloaded page lost, so a fast accidental double-click discards nothing. A page that reloads
-  starts its own 2 seconds, so a press after the reload is asked rather than discarded unseen, and
-  holding the key down is still one press (a key repeat is not another Cmd+Q). While a quit is the
-  request the question on screen is asking about, the question says so under its buttons — a small
-  muted line, **Press ⌘Q a second time to quit** (owner 2026-12-09) — appearing on a question already
-  open the moment a quit joins it; a question raised by the red close button alone, or by the
-  Editor with no quit in it, carries no such line (it names ⌘Q, so a close's question has none,
-  though a second close discards just the same).
+  quitting from the Pack Manager discards it just the same. There are never two of these questions
+  on screen (owner 2026-12-09): the unsaved-changes question and "Sticker no longer exists" share
+  one slot, so a close or quit raised while either one is already up — the Editor's own Close,
+  opening another image, the Pack Manager's open — joins the question that is showing, with that
+  question's wording, instead of opening the other kind above it, and its one answer answers both,
+  so Discard (or Close anyway) discards and lets the close or quit through while Keep editing and
+  Esc keep the session and drop it. Another question being open (a save, Settings) changes nothing:
+  this one still shows above it. A save is never started from this question — it offers exactly the
+  two choices the Editor's own Close offers, and no Save button (owner 2026-12-09: a Save from here
+  could overwrite an existing sticker by accident). **A second close or quit while the question is
+  on screen counts as Discard** (owner 2026-12-09): it performs the held request exactly as Discard
+  does — a held close closes the window and the app exits, a held quit exits — without asking again,
+  and whichever of the two questions is up. Every way in counts: the red close button, Cmd+W and
+  Window > Close, the red X, Alt+F4 and the taskbar's Close, and Cmd+Q or Quit chosen again from the
+  app menu or the Dock. The owner's reason: if the page has a rendering problem and only the window
+  controls are visible, the user must still be able to close the app without Force Quit. A second
+  press counts once the page has reported that question on screen, or — for a page that never
+  reports it — once 2 seconds have passed since the request was held; before that it is held and the
+  question is asked again, which is what repairs a question the page lost. A page that reloads drops
+  the request altogether, so the next press on the new page takes a fresh question and is asked
+  rather than discarded unseen. Holding the key down is still one press (a key repeat is not another
+  Cmd+Q). While a quit is the request the question on screen is asking about, the question says so
+  under its buttons — a small muted line, **Press ⌘Q a second time to quit** (owner 2026-12-09) —
+  appearing on a question already open the moment a quit joins it; a question raised by the red
+  close button alone, or by the Editor with no quit in it, carries no such line (it names ⌘Q, so a
+  close's question has none, though a second close discards just the same).
 - Thumbnail mode is the same editor with a canvas that starts at 100×100 (instead of
   512×512) and the thumbnail constraint set. Sizing tools 1, 2 and 4 take their side from
   the active constraint set: in Thumbnail mode they are **Fit in 100**, **Cover 100** and

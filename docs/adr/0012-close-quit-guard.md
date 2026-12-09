@@ -46,12 +46,15 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   so a double Cmd+Q asks once; Discard both performs the request and forgets the flag, so a close
   request raised during the teardown passes instead of asking again (no close loop). Keep editing
   clears the slot only, so the next attempt asks again.
-- **There is never more than one of a question on screen** (owner 2026-12-09).
+- **There are never two of these questions on screen** (owner 2026-12-09).
   The Editor's own questions (its Close, opening another image, the Pack Manager's open) are the
-  guard's questions — `confirmDiscard` and `confirmCloseOriginGone`, each sharing one in-flight
-  promise (`src/shared/shared-question.ts`). An asker that arrives while a question is up joins it
-  rather than stacking an identical copy: a Cmd+Q, the red button or a Dock Quit under the Editor's
-  Close question asks nothing new, and an Editor Close under the guard's question does not either.
+  guard's questions — `confirmDiscard` and `confirmCloseOriginGone`, which share one in-flight
+  promise between the two kinds (`sharedQuestionSlot`, `src/shared/shared-question.ts`), so neither
+  can be opened above the other. An asker that arrives while either is up joins the question that is
+  showing, with its own wording, rather than stacking another copy: a Cmd+Q, the red button or a
+  Dock Quit under the Editor's Close question asks nothing new, an Editor Close under the guard's
+  question does not either, and an unsaved-changes ask under a gone-origin question the Editor is
+  already showing joins that one.
   The one answer answers every asker — Discard does the Editor's discard *and* lets the held close
   or quit proceed, Keep editing and Esc keep the session and drop it. Any other dialog being open (a
   save, Settings) changes nothing; this question shows above it as before. The sharing lives in the
@@ -72,16 +75,18 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
     is a Discard once the page has said the question is on screen (`quit_guard_shown`) — or once
     `quit_guard::SHOWN_GRACE` (2 s) has passed since the request was taken with no such report,
     which is the same broken page seen from the other side. Before either, the press is held and
-    re-announced: that is what repairs a question a reloaded page lost, and it keeps a fast
+    re-announced: that is what repairs a question a page never received, and it keeps a fast
     accidental double-click from discarding a question nobody saw.
   - **Before the mark, a quit that joins a held close's question takes the slot over.** It is safe
     by construction — an accepted quit exits and so closes the window on its way out, leaving no
     close behind — and it is held, so the question on screen now ends in a quit and the press after
     it performs that. The note under the buttons follows the slot's kind, so that question gains it.
-  - **A freshly loaded page starts its own 2 s.** `quit_guard_page_loaded` clears the shown mark and
-    restarts the clock with it, so a page that reloaded under the question has two seconds to draw it
-    before a press may count — a reload must never hand the next press a discard of a question
-    nothing has shown.
+  - **A freshly loaded page drops the request, and with it the mark and the clock.**
+    `quit_guard_page_loaded` clears the slot, the mark and the clock, because the page that could
+    answer is gone and the new one was never told to ask: a reload must never hand the next press a
+    discard of a question nothing has shown. The new page is not re-announced the request either —
+    with no session yet it answers `proceed` at once, which would quit the app during boot — so the
+    first guarded press on that page takes a fresh slot and is asked there.
   - **A key repeat is not a press.** Holding Cmd+Q down sends `terminate:` once per autorepeat, so
     the swapped hook asks AppKit for the current event and swallows it only when it is a key down
     that is a repeat, carries the Command modifier and types "q" (`-[NSEvent modifierFlags]` and
@@ -89,11 +94,12 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
     Every other event is a press: no current event (a Dock or app-menu click), another key
     autorepeating while Quit is chosen from a menu, or a key down that is not Cmd+Q.
 - **The shown mark belongs to the slot, and goes with it.** It is set only while a request is
-  waiting, cleared when the slot clears (an answer, or the discard above), and cleared by a freshly
-  loaded page's boot report (`quit_guard_page_loaded`) — that report is a new page's word that it has
-  nothing on screen, so a page that reloaded under the question does not inherit the mark or its
-  clock, and the press after it asks again rather than quitting unseen. A *flag* report does not
-  clear it: the same page keeps its question up while the flag changes under it (a save, then the
+  waiting, cleared when the slot clears (an answer, the discard above, or a freshly loaded page's
+  boot report — `quit_guard_page_loaded`), and that boot report drops the request itself with the
+  mark: a page that reloaded under the question was never asked it, so it neither inherits the mark
+  nor holds a slot its own 2 s could then make discardable, and the next press on it asks afresh
+  rather than quitting unseen. A *flag* report does not clear the mark: the same page keeps its
+  question up while the flag changes under it (a save, then the
   undo after it), and the second press must stay that question's Discard. Before the mark is set
   — and before the grace has run out — a further press keeps the earlier behaviour: held and
   re-announced, which is what repairs a question a page never received.
@@ -106,11 +112,15 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   there without re-opening anything. A question raised by the red close button alone carries none —
   a second close discards just the same, but the note names the key a quit is pressed with, and the
   owner kept it quit-only — and nothing on Windows does, where every request is a close.
-- **The app and the window are brought forward before the question, and a held request can be
+- **The app and the window are brought forward as the question appears, and a held request can be
   repeated.** A quit can arrive with the window minimised or the app hidden (Dock > Quit, Cmd+Q after
-  Cmd+H), so the hold shows the application first (`AppHandle::show`, macOS's `unhide:`, on that
-  target only) and then un-minimises, shows and focuses the main window — the question is the
-  webview's, and it can only be answered where it can be seen. A request that arrives while the
+  Cmd+H), so the page's report that its question is on screen (`quit_guard_shown`) shows the
+  application first (`AppHandle::show`, macOS's `unhide:`, on that target only) and then
+  un-minimises, shows and focuses the main window — the question is the webview's, and it can only
+  be answered where it can be seen. It hangs on that report rather than on the hold, because only
+  the page knows whether its question is due: a clean session whose sticker is still in the Library
+  is answered `proceed` with no dialog, and such a close or quit must not move a window that was out
+  of the way. A repeated press under the question raises the window too. A request that arrives while the
   question is up is re-announced rather than swallowed (the front end ignores the repeat while its
   own question shows, so still one dialog): that press is the user asking again, and it is what
   repairs a question whose page went away. The answer is the slot's only way out: a clean flag does
@@ -147,14 +157,15 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   caller's `Instant` so the tests need no sleeping: a second close or quit under a shown question
   performs the held request; before the mark a press is held, and so is a quit that joins a held
   close's question; at `SHOWN_GRACE` without a report it performs the held request; a page-loaded
-  report restarts that clock; a slot that clears takes its mark and clock with it; a flag report
-  under the question does not clear the mark, a page-loaded report does). What no test here reaches
+  report drops the request, its mark and its clock; a slot that clears takes its mark and clock with
+  it; a flag report under the question does not clear the mark, a page-loaded report does). What no test here reaches
   is the host side of it: the autorepeat filter reads the live `NSEvent` AppKit is dispatching, and
   the `terminate:` call that carries a real second Cmd+Q cannot be sent from a page, so the owner's
   Mac check is the proof for both. A page-side test does cover what it can see: the page-loaded
   report at boot, the shown report once the question is up (before the answer), and the shown report
   at once when the question was already open.
-- The mirror is one IPC call per unsaved-cleanness change, not per edit.
+- The mirror is one IPC call per change of the held flag — unsaved changes, or a session that
+  starts or stops editing an origin sticker — not per edit.
 - **A joined Discard reaches Rust while the Editor's own flow is still running, and that is safe.**
   When the question was the Editor's and a close or quit joined it, Discard resolves two awaits from
   one click: the Editor's close (or open-instead) flow, and the guard's answer, which closes the
