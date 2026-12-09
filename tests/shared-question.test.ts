@@ -4,18 +4,21 @@
 // question answered by hand shows who joins whom. The real question, and the
 // joined close and quit, are tests/e2e/quit-guard.e2e.ts's.
 import { expect, test } from "bun:test";
-import { sharedQuestion, sharedQuestionSlot } from "../src/shared/shared-question";
+import { sharedQuestionSlot } from "../src/shared/shared-question";
 
 /** A question answered by hand: `ask()` opens one, `answer(value)` closes it. */
 function question(): { ask: () => Promise<boolean>; answer: (value: boolean) => void; asked: () => number } {
   let asked = 0;
   let settle: ((value: boolean) => void) | null = null;
-  const ask = sharedQuestion(() => {
-    asked += 1;
-    return new Promise<boolean>((resolve) => {
-      settle = resolve;
-    });
+  const slot = sharedQuestionSlot<boolean, "unsaved">({
+    unsaved: () => {
+      asked += 1;
+      return new Promise<boolean>((resolve) => {
+        settle = resolve;
+      });
+    },
   });
+  const ask = slot.unsaved;
   const answer = (value: boolean): void => {
     const resolve = settle;
     settle = null;
@@ -58,10 +61,13 @@ test("the next question after one is answered asks afresh", async () => {
 
 test("a question that fails frees the slot, so the next ask is a new one", async () => {
   let asked = 0;
-  const ask = sharedQuestion((): Promise<boolean> => {
-    asked += 1;
-    return Promise.reject(new Error("no dialog to show"));
+  const slot = sharedQuestionSlot<boolean, "unsaved">({
+    unsaved: (): Promise<boolean> => {
+      asked += 1;
+      return Promise.reject(new Error("no dialog to show"));
+    },
   });
+  const ask = slot.unsaved;
   await expect(ask()).rejects.toThrow("no dialog to show");
   await expect(ask()).rejects.toThrow("no dialog to show");
   expect(asked, "the failure did not leave a dead promise in the slot").toBe(2);

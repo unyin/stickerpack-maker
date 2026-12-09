@@ -39,17 +39,6 @@ function askOnce<T>(slot: Slot<T>, ask: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Wrap `ask` so that its question is one at a time: while a call is in flight,
- * a further call returns that same promise — so one answer reaches every
- * asker, and no second copy of the question opens. The next call after it
- * resolves asks afresh.
- */
-export function sharedQuestion<T>(ask: () => Promise<T>): () => Promise<T> {
-  const slot: Slot<T> = { open: null };
-  return (): Promise<T> => askOnce(slot, ask);
-}
-
-/**
  * Several questions of different kinds with one slot between them: while any
  * one of them is open, a call for another kind returns that open question's
  * promise rather than opening a second question, so no two of them are ever on
