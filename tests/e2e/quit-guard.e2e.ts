@@ -346,6 +346,69 @@ e2e("[SPM-115] the held flag reaches Rust: guarded after an edit, still guarded 
   expect(await flags(e), "Close leaves no session, so nothing to ask about").toEqual([false, true, false]);
 });
 
+e2e("[SPM-115] the Editor's own Close question takes Cmd+S too: Save opens above it, one dialog at a time, and the save leaves Keep editing's session saved and Discard's close going through", async (e) => {
+  await e.openImage(FIX.square);
+  await e.dragDoc([256, 256], [262, 258]); // one Move layer step: unsaved changes
+  expect(await e.dirty()).toBe(true);
+  const dlg = e.page.locator("[data-slot=dialog-content]");
+
+  // ---- The Close's own question (a Close is a busy command, which is what this is about) ----
+  await e.btn("Close").click();
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
+
+  // ---- Ctrl+S opens the Save dialog above it, though the Close still holds the toolbar busy ----
+  await e.page.keyboard.press("ControlOrMeta+s");
+  await e.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Save sticker')");
+  expect(await e.page.locator("[data-slot=dialog-content] h2").allInnerTexts(), "the save above the question, in that order").toEqual([
+    "Unsaved changes",
+    "Save sticker",
+  ]);
+
+  // A second Ctrl+S under it starts no second save: one Save dialog, one question.
+  await e.page.keyboard.press("ControlOrMeta+s");
+  await e.settle(250);
+  expect(await dlg.count(), "no second save dialog").toBe(2);
+
+  // Cancelling the save leaves the question exactly as it was.
+  await dlg.locator("button:has-text('Cancel')").click();
+  await e.settle(250);
+  expect(await dlg.count()).toBe(1);
+  expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
+  expect(await e.dirty(), "cancelled: still unsaved").toBe(true);
+
+  // ---- Save for real under the question: the session becomes clean, the question stays up ----
+  await e.openSave();
+  await e.pickPack("Cats");
+  await e.pressSave();
+  expect(await e.dirty(), "the save cleared the unsaved changes").toBe(false);
+  expect(await e.note(), "and said so under the question still on screen").toContain("Saved");
+  expect(await dlg.count(), "the question is still up over the saved session").toBe(1);
+  expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
+
+  // ---- Keep editing keeps the session, now saved ----
+  await dlg.locator("button:has-text('Keep editing')").click();
+  await e.settle(250);
+  expect(await dlg.count(), "the question closed").toBe(0);
+  expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "the session is still open").toBe(1);
+  expect(await e.dirty(), "and it kept the save").toBe(false);
+
+  // ---- A save under the question does not stop its Discard: the close still goes ----
+  await e.dragDoc([256, 256], [270, 268]); // unsaved again
+  expect(await e.dirty()).toBe(true);
+  await e.btn("Close").click();
+  await dlg.waitFor();
+  await e.page.keyboard.press("ControlOrMeta+s");
+  await e.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Save sticker')");
+  await e.pressSave(); // the session now edits the sticker it saved: Replace is the default
+  expect(await e.dirty(), "saved under the question").toBe(false);
+  expect(await dlg.count(), "with the question still up").toBe(1);
+  await dlg.locator("button:has-text('Discard')").click();
+  await e.page.waitForSelector(".editor-empty:not([hidden])");
+  await e.settle(150);
+  expect(await dlg.count(), "Discard after the save closed the session, asking nothing more").toBe(0);
+});
+
 e2e("[SPM-115] a dialog blocks the Editor's editing shortcuts and a paste under it: Cmd+Z and Ctrl+V leave the session, its undo trail and its layers alone, Ctrl+S still opens Save above the question, Esc closes the question and nothing behind it, and both keys are live once it is gone", async (e) => {
   await e.openImage(FIX.square);
   await e.dragDoc([256, 256], [262, 258]); // one Move layer step: unsaved changes

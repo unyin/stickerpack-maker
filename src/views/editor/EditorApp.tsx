@@ -137,10 +137,23 @@ export function EditorApp() {
         }
         return;
       }
-      // While the toolbar is busy, Ctrl+S still says why (SPEC §6): the model
-      // download is the one wait long enough to need it; other keys wait too.
+      // While the toolbar is busy, the keys wait — Ctrl+S excepted under a
+      // question (SPEC §6): the Editor's own Close (and the Open and Pack
+      // Manager paths) run as busy commands that are waiting on that very
+      // question, so gating the save on `busy` made Cmd+S dead under a Close's
+      // question while it worked under a quit's, which holds no busy (owner
+      // 2026-12-09, SPM-115 Mac check row 10). The save runs through its own
+      // one-at-a-time command instead; every other key stays blocked, and a
+      // save typed into a field inside the dialog is left alone.
       if (controller.busy) {
-        if (isSaveShortcut(e) && controller.downloadNote) controller.say(controller.downloadNote, "note");
+        if (!isSaveShortcut(e)) return;
+        // The model download is the one wait long enough to say why (SPEC §6).
+        if (controller.downloadNote) {
+          controller.say(controller.downloadNote, "note");
+          return;
+        }
+        if (!dialogOpen() || isTextTarget(e.target)) return;
+        void controller.saveUnderDialog();
         return;
       }
       if (isTextTarget(e.target)) return;
