@@ -97,6 +97,10 @@ export function EditorApp() {
       // safe: Base UI prevents every key it keeps inert on a disabled but
       // focusable button (a Redo that just became disabled still holds focus),
       // and Ctrl+S must keep saving under a question (owner 2026-12-09).
+      // This is a floor, not the mechanism: a Base UI dialog stops its own Esc
+      // below `document`, and with focus outside the popup the dialog gate
+      // below returns first. It holds for a handler that consumes an Esc and
+      // lets it bubble.
       if (e.defaultPrevented && e.key === "Escape") return;
       const current = controller.session;
       // Ctrl+S never reaches the webview's own "save page", even while busy.
