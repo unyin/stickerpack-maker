@@ -35,12 +35,12 @@ export function quitGuardOutcome(dirty: boolean, asking: boolean): QuitRequestOu
 
 /**
  * Whether the unsaved-changes question on screen carries the note under its
- * Discard button — "Press ⌘Q a second time to quit" (owner 2026-12-09). Only
- * when the request waiting under that question is a quit: a question raised by
- * the red close button alone has no second press that discards, so it must not
- * promise one. A request that proceeds asks nothing, so it has no question to
- * put the note on.
+ * buttons — "Press ⌘Q a second time to quit" (owner 2026-12-09). Only when the
+ * request waiting under that question is a quit: a question raised by the red
+ * close button alone has no second press that discards, so it must not promise
+ * one. A request that proceeds asks nothing, so it has no question to put the
+ * note on.
  */
-export function quitNoteVisible(held: { readonly quit: boolean }, outcome: QuitRequestOutcome): boolean {
+export function quitQuestionShowsNote(held: { readonly quit: boolean }, outcome: QuitRequestOutcome): boolean {
   return held.quit && outcome.kind !== "proceed";
 }

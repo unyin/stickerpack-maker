@@ -60,7 +60,7 @@ const SCHEDULE: readonly Slot[] = [
   { name: "dialog-too-large-webp", label: "Editor: Too large even as WEBP" },
   { name: "dialog-download-model", label: "Editor: Download the background removal model?" },
   { name: "dialog-dropped-image", label: "Editor: Dropped image dialog" },
-  { name: "dialog-quit-question", label: "Editor: Unsaved changes for a quit, with the second ⌘Q note under Discard" },
+  { name: "dialog-quit-question", label: "Editor: Unsaved changes for a quit, with the second ⌘Q note under the buttons" },
   { name: "dialog-unsaved-changes", label: "Editor: Unsaved changes (Close with a dirty session)" },
   { name: "pack-list", label: "Pack list (mixed states)" },
   { name: "dialog-new-pack", label: "New pack dialog" },
@@ -297,7 +297,7 @@ async function dialogsOnPack(pm: Pm): Promise<void> {
   });
 }
 
-/** The Editor's own dialogs over the open session: Save, the size refusals, the model question, the drop question, the dirty Close. Every step guarded. */
+/** The Editor's own dialogs over the open session: Save, the size refusals, the model question, the drop question, the quit question, the dirty Close. Every step guarded. */
 async function editorDialogs(e: Ed, pm: Pm): Promise<void> {
   const page = pm.page;
   const g = (what: string, run: () => Promise<void>) => guarded(page, what, run);

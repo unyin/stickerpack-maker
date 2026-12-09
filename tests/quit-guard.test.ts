@@ -4,7 +4,7 @@
 // quit_commands.rs, unit-tested there); this file covers what the webview
 // decides once a request reaches it.
 import { expect, test } from "bun:test";
-import { quitGuardDirty, quitGuardOutcome, quitNoteVisible } from "../src/quit-guard-model";
+import { quitGuardDirty, quitGuardOutcome, quitQuestionShowsNote } from "../src/quit-guard-model";
 
 test("no session means nothing to lose: a close or quit never asks", () => {
   expect(quitGuardDirty(null)).toBe(false);
@@ -35,14 +35,14 @@ test("the ⌘Q note follows a held quit, and only a quit", () => {
   // when a quit is what that question is asking about.
   const quit = { quit: true };
   const close = { quit: false };
-  expect(quitNoteVisible(quit, { kind: "ask" }), "a quit's own question").toBe(true);
-  expect(quitNoteVisible(quit, { kind: "ignore" }), "a quit joining the question already up").toBe(true);
-  expect(quitNoteVisible(close, { kind: "ask" }), "a red-button close's question").toBe(false);
-  expect(quitNoteVisible(close, { kind: "ignore" }), "a second close under it").toBe(false);
+  expect(quitQuestionShowsNote(quit, { kind: "ask" }), "a quit's own question").toBe(true);
+  expect(quitQuestionShowsNote(quit, { kind: "ignore" }), "a quit joining the question already up").toBe(true);
+  expect(quitQuestionShowsNote(close, { kind: "ask" }), "a red-button close's question").toBe(false);
+  expect(quitQuestionShowsNote(close, { kind: "ignore" }), "a second close under it").toBe(false);
 });
 
 test("a request that asks nothing has no question to put the note on", () => {
   // Nothing unsaved: Rust held it on a flag that has since been cleared, so
   // the app goes at once and no question — and no note — appears.
-  expect(quitNoteVisible({ quit: true }, { kind: "proceed" })).toBe(false);
+  expect(quitQuestionShowsNote({ quit: true }, { kind: "proceed" })).toBe(false);
 });

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { quitNoteVisible, subscribeQuitNote } from "../shared/quit-note";
 
 /**
- * The line under the unsaved-changes question's Discard button (SPM-115, owner
+ * The line under the unsaved-changes question's buttons (SPM-115, owner
  * 2026-12-09): a second quit press quits at once, so the question says so. It
  * reads src/shared/quit-note.ts, which only the quit guard writes, so a quit
  * that joins a question already on screen makes the note appear in place.
