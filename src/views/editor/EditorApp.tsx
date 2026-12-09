@@ -102,6 +102,14 @@ export function EditorApp() {
       // the character as their key, not "Alt", and a text field keeps the
       // default (AltGr types there).
       if (e.key === "Alt" && !isTextTarget(e.target)) e.preventDefault();
+      // While any app dialog is open nothing below runs (owner 2026-12-09): the
+      // question on screen — the Editor's own Unsaved changes or "Sticker no
+      // longer exists", a save, Settings — must never be answered about a
+      // session that changed under it, so undo, redo, the tool keys, Cut,
+      // Delete and Esc all do nothing here. Ctrl+S is the one exception (a save
+      // under the question is allowed, SPEC §6), and a key typed into a field
+      // inside the dialog is left alone: nothing is suppressed for it.
+      if (dialogOpen() && !isSaveShortcut(e)) return;
       // While the typing overlay is open its own keydown handler owns the
       // keyboard, with two exceptions (SPM-87): a canvas colour pick begun from
       // the text eyedroppers takes Esc, as it does with the overlay closed (the

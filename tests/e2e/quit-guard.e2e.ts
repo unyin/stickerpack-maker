@@ -332,3 +332,42 @@ e2e("[SPM-115] the held flag reaches Rust: guarded after an edit, still guarded 
   await e.settle(150);
   expect(await flags(e), "Close leaves no session, so nothing to ask about").toEqual([false, true, false]);
 });
+
+e2e("[SPM-115] a dialog blocks the Editor's editing shortcuts: Cmd+Z under the question leaves the session and its undo trail alone, and undoes once the question is gone", async (e) => {
+  await e.openImage(FIX.square);
+  await e.dragDoc([256, 256], [262, 258]); // one Move layer step: unsaved changes
+  expect(await e.dirty()).toBe(true);
+  const moved = (await e.sessionDoc()).layers[0].transform;
+  /** The tools pressed in the tools panel: the shortcut's own visible effect. */
+  const pressed = (): Promise<string[]> =>
+    e.page.$$eval(".editor-tool-list button[aria-pressed=true]", (bs) => bs.map((b) => (b.textContent ?? "").trim()));
+  expect(await pressed(), "the session starts on Move").toEqual(["Move"]);
+  const dlg = e.page.locator("[data-slot=dialog-content]");
+
+  // ---- The question is up: no editing shortcut runs ----
+  await request(e);
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
+  await e.page.keyboard.press("ControlOrMeta+z");
+  await e.page.keyboard.press("r"); // the Rectangle tool's key
+  await e.settle(200);
+  expect(await e.dirty(), "still unsaved: the undo never ran").toBe(true);
+  expect((await e.sessionDoc()).layers[0].transform, "the layer did not move back").toEqual(moved);
+  expect(await e.undoEnabled(), "and the undo trail is where it was").toBe(true);
+  expect(await e.redoEnabled(), "with nothing pushed onto its other side").toBe(false);
+  expect(await pressed(), "the tool key did nothing either").toEqual(["Move"]);
+  expect(await dlg.count(), "the question is still up").toBe(1);
+  expect(await answers(e), "and nothing was answered for it").toEqual([]);
+
+  // ---- The question gone: the same two keys do what they always did ----
+  await dlg.locator("button:has-text('Keep editing')").click();
+  await e.settle(250);
+  expect(await answers(e), "Keep editing answered the held close").toEqual([false]);
+  await e.page.keyboard.press("ControlOrMeta+z");
+  await e.settle(200);
+  expect((await e.sessionDoc()).layers[0].transform, "now the move is undone").not.toEqual(moved);
+  expect(await e.dirty(), "and the session is back to clean").toBe(false);
+  await e.page.keyboard.press("r");
+  await e.settle(150);
+  expect(await pressed(), "and the tool key is live again").toEqual(["Rectangle"]);
+});
