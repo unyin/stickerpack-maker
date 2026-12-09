@@ -141,6 +141,9 @@ test("a view mounted after a Library re-point shows the disabled Emoji box and t
     c.session = null;
     c.origin = null;
     c.emoji = null;
+    // forgetOrigin() bumped the shared singleton's counter; tests in other files
+    // (editor-controller's forgetOrigin test) count from 0 when they run after this.
+    c.libraryGeneration = 0;
   }
 });
 
