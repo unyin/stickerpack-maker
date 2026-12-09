@@ -61,10 +61,16 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   webview, so Rust's half is untouched.
 - **The Editor's editing shortcuts do nothing while a dialog is open** (owner 2026-12-09). A session
   must not change under a question that is being answered about it: with any app dialog up
-  (`dialogOpen()` in the Editor's keydown ladder) undo, redo, the tool keys, Cut, Delete and the
-  Editor's own Esc all do nothing, and Ctrl+S is the one exception — a save under the question is
-  allowed, and its own half of the rule (the Discard that follows still performs the request) is
-  above. A key typed into a field inside the dialog is left alone, as it is anywhere else.
+  (`dialogOpen()` in the Editor's keydown ladder and its paste handler) undo, redo, the tool keys,
+  Cut, Delete, a pasted image and the Editor's own Esc all do nothing, and Ctrl+S is the one
+  exception — a save under the question is allowed, and its own half of the rule (the Discard that
+  follows still performs the request) is above. A key typed into a field inside the dialog is left
+  alone, as it is anywhere else. The Esc that dismisses a dialog is no exception either: the dialog
+  consumes it — it does not reach the Editor's listener at all — and the ladder additionally drops an
+  Esc another handler has already taken, so the Esc that closed the question cannot clear the
+  selection or a region behind it. (Only Esc: Base UI prevents every key it keeps inert on a
+  disabled but focusable button, so a blanket check would take Ctrl+S, undo and the tool keys with
+  it.)
 - **A second close or quit under the question is a Discard** (owner 2026-12-09). The guard's one
   slot holds the request, and a press that repeats it — a second red-button click, Cmd+W, Window >
   Close, the red X, Alt+F4, the taskbar's Close, Cmd+Q, or Quit chosen again from the app menu or the
@@ -126,8 +132,8 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   be answered where it can be seen. It hangs on that report rather than on the hold, because only
   the page knows whether its question is due: a clean session whose sticker is still in the Library
   is answered `proceed` with no dialog, and such a close or quit must not move a window that was out
-  of the way. A repeated press under the question raises the window too — that raise hangs on the
-  mark, so a press before it only re-announces the request, and the report itself does the raising.
+  of the way. A press before the mark only re-announces the request, and the report itself does the
+  raising; a press once the question is shown is the Discard described above.
   A request that arrives while the question is up is re-announced rather than swallowed (the front
   end ignores the repeat while its own question shows, so still one dialog): that press is the user
   asking again, and it is what repairs a request the running page never received. A reload is not

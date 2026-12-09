@@ -1488,12 +1488,13 @@ pass.
   one answer answers both, so Discard (or Close anyway) discards and lets the close or quit through
   while Keep editing and Esc keep the session and drop it. While any dialog is open the Editor's
   editing shortcuts do nothing (owner 2026-12-09), so the session cannot change under a question
-  being answered about it: undo, redo, the tool keys, Cut, Delete and Esc all do nothing there, while
-  Ctrl+S still saves, and a key typed into a field inside the dialog is untouched. Another question
-  being open (a save, Settings) changes nothing: this one still shows above it. A save is never
-  started from this question — it offers exactly the two choices the Editor's own Close offers, and
-  no Save button (owner 2026-12-09: a Save from here could overwrite an existing sticker by
-  accident). **A second close or quit while the question is
+  being answered about it: undo, redo, the tool keys, Cut, Delete, a pasted image and Esc all do
+  nothing there — the Esc that closes a dialog is the dialog's own and does not reach the canvas —
+  while Ctrl+S still saves, and a key typed into a field inside the dialog is untouched. Another
+  question being open (a save, Settings) changes nothing: this one still shows above it. A save is
+  never started from this question — it offers exactly the two choices the Editor's own Close
+  offers, and no Save button (owner 2026-12-09: a Save from here could overwrite an existing sticker
+  by accident). **A second close or quit while the question is
   on screen counts as Discard** (owner 2026-12-09): it performs the held request exactly as Discard
   does — a held close closes the window and the app exits, a held quit exits — without asking again,
   and whichever of the two questions is up. Every way in counts: the red close button, Cmd+W and
