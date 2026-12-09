@@ -242,7 +242,10 @@ mod macos {
     use std::sync::OnceLock;
 
     /// The signature AppKit sends: `- (void)terminate:(nullable id)sender`.
-    type TerminateFn = unsafe extern "C-unwind" fn(*mut AnyObject, Sel);
+    /// The sender is part of it and is handed on untouched: AppKit's own
+    /// `terminate:` inspects it (`-isKindOfClass:`), so a let-through call
+    /// without it passes whatever the register holds and crashes the quit.
+    type TerminateFn = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject);
     /// The signature AppKit sends: `- (void)sendEvent:(NSEvent *)event`.
     type SendEventFn = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject);
 
@@ -454,7 +457,7 @@ mod macos {
     /// the quit is held (the front end is asked, and the app stays open
     /// meanwhile); otherwise, and once the user discarded, AppKit's own
     /// implementation runs.
-    unsafe extern "C-unwind" fn guarded_terminate(this: *mut AnyObject, cmd: Sel) {
+    unsafe extern "C-unwind" fn guarded_terminate(this: *mut AnyObject, cmd: Sel, sender: *mut AnyObject) {
         // Holding Cmd+Q down autorepeats, and a repeat that still reaches here
         // — the menu's key equivalent is handled without a key event of ours
         // being dispatched, e.g. while a menu tracks — is not another request:
@@ -472,10 +475,10 @@ mod macos {
             }
         }
         // SAFETY: ORIGINAL holds AppKit's `-terminate:` for exactly this call
-        // shape; it was installed before the swap above.
+        // shape, sender included; it was installed before the swap above.
         if let Some(original) = ORIGINAL.get() {
             let original: TerminateFn = unsafe { mem::transmute::<Imp, TerminateFn>(*original) };
-            unsafe { original(this, cmd) };
+            unsafe { original(this, cmd, sender) };
         }
     }
 
@@ -650,7 +653,7 @@ mod macos {
         /// check's, not this test's.
         #[test]
         fn terminate_is_where_the_hook_swaps_it() {
-            unsafe extern "C-unwind" fn stand_in(_: *mut AnyObject, _: Sel) {}
+            unsafe extern "C-unwind" fn stand_in(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {}
 
             // SAFETY: class and method lookup only; the swap is undone before
             // the test ends, and nothing in this process sends terminate:.
