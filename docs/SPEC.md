@@ -1480,16 +1480,20 @@ pass.
   Thumbnail mode session never asks. With nothing to ask about — no unsaved changes and no origin
   sticker, or one still in the Library — the window closes and the app quits at once, as it always
   did. The question appears over whichever screen is showing: a session survives switching tabs, so
-  quitting from the Pack Manager discards it just the same. There are never two of these questions
-  on screen (owner 2026-12-09): the unsaved-changes question and "Sticker no longer exists" share
-  one slot, so a close or quit raised while either one is already up — the Editor's own Close,
-  opening another image, the Pack Manager's open — joins the question that is showing, with that
-  question's wording, instead of opening the other kind above it, and its one answer answers both,
-  so Discard (or Close anyway) discards and lets the close or quit through while Keep editing and
-  Esc keep the session and drop it. Another question being open (a save, Settings) changes nothing:
-  this one still shows above it. A save is never started from this question — it offers exactly the
-  two choices the Editor's own Close offers, and no Save button (owner 2026-12-09: a Save from here
-  could overwrite an existing sticker by accident). **A second close or quit while the question is
+  quitting from the Pack Manager discards it just the same. There is never more than one of these
+  questions on screen — one question at a time (owner 2026-12-09): the unsaved-changes question and
+  "Sticker no longer exists" share one slot, so a close or quit raised while either one is already
+  up — the Editor's own Close, opening another image, the Pack Manager's open — joins the question
+  that is showing, with that question's wording, instead of opening the other kind above it, and its
+  one answer answers both, so Discard (or Close anyway) discards and lets the close or quit through
+  while Keep editing and Esc keep the session and drop it. While any dialog is open the Editor's
+  editing shortcuts do nothing (owner 2026-12-09), so the session cannot change under a question
+  being answered about it: undo, redo, the tool keys, Cut, Delete and Esc all do nothing there, while
+  Ctrl+S still saves, and a key typed into a field inside the dialog is untouched. Another question
+  being open (a save, Settings) changes nothing: this one still shows above it. A save is never
+  started from this question — it offers exactly the two choices the Editor's own Close offers, and
+  no Save button (owner 2026-12-09: a Save from here could overwrite an existing sticker by
+  accident). **A second close or quit while the question is
   on screen counts as Discard** (owner 2026-12-09): it performs the held request exactly as Discard
   does — a held close closes the window and the app exits, a held quit exits — without asking again,
   and whichever of the two questions is up. Every way in counts: the red close button, Cmd+W and

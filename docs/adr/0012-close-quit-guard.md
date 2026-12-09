@@ -59,6 +59,12 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   or quit proceed, Keep editing and Esc keep the session and drop it. Any other dialog being open (a
   save, Settings) changes nothing; this question shows above it as before. The sharing lives in the
   webview, so Rust's half is untouched.
+- **The Editor's editing shortcuts do nothing while a dialog is open** (owner 2026-12-09). A session
+  must not change under a question that is being answered about it: with any app dialog up
+  (`dialogOpen()` in the Editor's keydown ladder) undo, redo, the tool keys, Cut, Delete and the
+  Editor's own Esc all do nothing, and Ctrl+S is the one exception — a save under the question is
+  allowed, and its own half of the rule (the Discard that follows still performs the request) is
+  above. A key typed into a field inside the dialog is left alone, as it is anywhere else.
 - **A second close or quit under the question is a Discard** (owner 2026-12-09). The guard's one
   slot holds the request, and a press that repeats it — a second red-button click, Cmd+W, Window >
   Close, the red X, Alt+F4, the taskbar's Close, Cmd+Q, or Quit chosen again from the app menu or the
@@ -99,10 +105,10 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   mark: a page that reloaded under the question was never asked it, so it neither inherits the mark
   nor holds a slot its own 2 s could then make discardable, and the next press on it asks afresh
   rather than quitting unseen. A *flag* report does not clear the mark: the same page keeps its
-  question up while the flag changes under it (a save, then the
-  undo after it), and the second press must stay that question's Discard. Before the mark is set
-  — and before the grace has run out — a further press keeps the earlier behaviour: held and
-  re-announced, which is what repairs a question a page never received.
+  question up while the flag changes under it (a save, then the undo after it), and the second press
+  must stay that question's Discard. Before the mark is set — and before the grace has run out — a
+  further press keeps the earlier behaviour: held and re-announced, which is what repairs a request
+  the running page never received.
 - **The question says a second ⌘Q quits, when a quit is what it is asking about** (owner 2026-12-09).
   The held request's kind rides with the event (`spm://quit-requested` carries `{ quit }`, read off the
   slot — so a quit that upgraded a held close says quit), and while a quit is waiting under the
@@ -120,14 +126,15 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   be answered where it can be seen. It hangs on that report rather than on the hold, because only
   the page knows whether its question is due: a clean session whose sticker is still in the Library
   is answered `proceed` with no dialog, and such a close or quit must not move a window that was out
-  of the way. A repeated press under the question raises the window too. A request that arrives while the
-  question is up is re-announced rather than swallowed (the front end ignores the repeat while its
-  own question shows, so still one dialog): that press is the user asking again, and it is what
-  repairs a question whose page went away. The answer is the slot's only way out: a clean flag does
-  not release it, because a save can finish under the dialog and the Discard the user then picks must
-  still perform the request — nothing is unsaved by then, so closing or quitting is exactly the clean
-  app's behaviour. A stale slot is no dead end either: while the app is clean a request passes, and
-  the first edit after a reload is held again and re-announced.
+  of the way. A repeated press under the question raises the window too — that raise hangs on the
+  mark, so a press before it only re-announces the request, and the report itself does the raising.
+  A request that arrives while the question is up is re-announced rather than swallowed (the front
+  end ignores the repeat while its own question shows, so still one dialog): that press is the user
+  asking again, and it is what repairs a request the running page never received. A reload is not
+  that case: it drops the request, its mark and its clock, so the next press on the new page takes a
+  fresh slot and is asked there (see above). Nor does a clean flag release the slot: a save can
+  finish under the dialog, and the Discard the user then picks must still perform the request —
+  nothing is unsaved by then, so closing or quitting is exactly the clean app's behaviour.
 
 ## Rejected alternatives
 
