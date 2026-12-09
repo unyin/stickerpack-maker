@@ -430,7 +430,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_question_is_still_announced_once_the_editor_is_guarded_again() {
+    fn after_a_reload_the_first_guarded_press_takes_a_fresh_slot() {
         // The page can be reloaded under the question (or the web content
         // process killed), leaving Rust holding a slot the new page never saw.
         // The new page's boot report drops that slot, so nothing stale is left
@@ -617,22 +617,29 @@ mod tests {
         // replaced it was never told to ask anything. Keeping the slot would
         // make it discardable once the grace ran out, and the next guarded
         // press would quit a session nobody was asked about — so the reload
-        // drops the slot, and however long ago the reload was, the press after
-        // it takes a fresh slot and asks.
+        // drops the slot, its mark and its clock, and the press after it takes
+        // a fresh slot and asks, however long ago the reload was.
         let guard = QuitGuard::new();
         let t = Instant::now();
         guard.set_guarded(true);
         assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
         guard.set_shown();
+        assert!(guard.shown(), "the page said its question was on screen");
         guard.page_loaded();
         assert_eq!(guard.pending(), None, "the slot went with the page that held it");
         assert!(!guard.shown(), "and its mark with it");
         guard.set_guarded(false);
         guard.set_guarded(true);
         assert_eq!(
+            guard.begin(QuitPath::Quit, after(t, 200)),
+            Hold::Ask,
+            "the press right after the reload is asked on the new page, never discarded unseen"
+        );
+        assert_eq!(guard.answer(false), None, "keep editing clears that fresh question");
+        assert_eq!(
             guard.begin(QuitPath::Quit, after(t, 30_000)),
             Hold::Ask,
-            "a minute later the new page's first press is asked afresh, never discarded"
+            "and no press on the new page is a discard, however long ago the reload was"
         );
     }
 
@@ -675,27 +682,6 @@ mod tests {
             guard.begin(QuitPath::Quit, after(t, 200)),
             Hold::AlreadyAsking,
             "and is not a discard: the question it asks has not been shown yet"
-        );
-    }
-
-    #[test]
-    fn a_page_loaded_report_clears_the_mark_so_a_lost_question_is_asked_again() {
-        // The page can reload under the question; the fresh page reports in at
-        // boot with nothing on screen, and neither the mark of the page that is
-        // gone nor the request it was asked may survive it — the next quit press
-        // has to be asked on this page, not quitted unseen.
-        let guard = QuitGuard::new();
-        let t = Instant::now();
-        guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
-        guard.set_shown();
-        assert!(guard.shown());
-        guard.page_loaded();
-        assert!(!guard.shown(), "the reloaded page showed nothing");
-        assert_eq!(
-            guard.begin(QuitPath::Quit, after(t, 200)),
-            Hold::Ask,
-            "so the press is asked on the new page — never discarded unseen"
         );
     }
 

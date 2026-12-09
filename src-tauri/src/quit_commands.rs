@@ -91,11 +91,17 @@ fn hold(guard: &QuitGuard, app: &AppHandle, path: QuitPath) -> bool {
             true
         }
         Hold::AlreadyAsking => {
-            // The same question is up and the user asked again: bring the
-            // window forward, in case it was hidden or minimised under the
-            // dialog, and re-announce the request (the page ignores the repeat
-            // while its own question shows, so one question stays up).
-            raise_main_window(app);
+            // A request is held and the user pressed again — with the question
+            // up or not. If it is up, bring the window forward, in case it was
+            // hidden or minimised under the dialog; if it is not, there is
+            // nothing to bring forward yet, and the raise comes with the
+            // report that it is on screen (`quit_guard_shown`). Either way the
+            // request is re-announced (the page ignores the repeat while its
+            // own question shows, so one question stays up), which is what
+            // repairs a request the running page never received.
+            if guard.shown() {
+                raise_main_window(app);
+            }
             let quit = guard.pending() == Some(QuitPath::Quit);
             let _ = app.emit(QUIT_REQUESTED_EVENT, QuitRequested { quit });
             true
@@ -174,9 +180,11 @@ pub fn quit_guard_answer(
 
 /// The page's report that the held request's question is on screen
 /// (src/quit-guard.ts). From that moment the owner's second close or quit is a
-/// Discard; until then a press only re-announces the request, so a page that
-/// lost its question is asked again rather than have the session quitted
-/// unseen — until `quit_guard::SHOWN_GRACE` is up, when the press counts anyway.
+/// Discard; until then a press only re-announces the request, so a request the
+/// running page never received is announced again rather than the session
+/// quitted unseen — until `quit_guard::SHOWN_GRACE` is up, when the press
+/// counts anyway. (A reload is not that case: it drops the request, see
+/// `quit_guard_page_loaded`.)
 ///
 /// This is where the window comes forward, because this report is the first
 /// moment the app knows a question is really being drawn: a request the page
