@@ -23,10 +23,11 @@
 //   (`quit_guard_answer`): Discard (Close anyway) closes or quits, Keep editing
 //   and Esc leave the app open;
 // - tells Rust when that question is on screen (`quit_guard_shown`), because
-//   from then on a second Cmd+Q is the owner's Discard: it quits at once, with
-//   nothing more asked (owner 2026-12-09), and — once at boot — that this page
-//   has just loaded (`quit_guard_page_loaded`), so a page reloaded under the
-//   question cannot inherit its mark.
+//   from then on a second Cmd+Q or a second window close is the owner's
+//   Discard: it closes or quits at once, with nothing more asked (owner
+//   2026-12-09) — and, once at boot, that this page has just loaded
+//   (`quit_guard_page_loaded`), so a page reloaded under the question inherits
+//   neither its mark nor the 2 seconds a press then has to count anyway.
 //
 // Installed once at app boot (src/main.ts), before the shell renders: the
 // Editor's controller is module state, so the flag follows a session whether
@@ -64,9 +65,10 @@ export function answerQuitGuard(proceed: boolean): Promise<void> {
 
 /**
  * Tell Rust the question for its held request is on screen. From then on a
- * second quit press is the user's Discard and quits at once (owner
- * 2026-12-09); before it, a press is only another request, so a page that
- * never showed a question is asked again rather than quitted unseen.
+ * second close or quit is the user's Discard and performs the held request at
+ * once (owner 2026-12-09); before it, a press is only another request, so a
+ * page that never showed a question is asked again rather than quitted unseen
+ * (until the 2 seconds Rust allows a page that cannot draw it at all).
  */
 export function quitGuardShown(): Promise<void> {
   return invoke<void>("quit_guard_shown");

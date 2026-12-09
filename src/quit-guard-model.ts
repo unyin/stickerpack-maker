@@ -51,11 +51,12 @@ export function quitGuardOutcome(dirty: boolean, asking: boolean, originGone: bo
 /**
  * Whether the question on screen carries the note under its buttons — "Press
  * ⌘Q a second time to quit" (owner 2026-12-09). Only when the request waiting
- * under that question is a quit: a question raised by the red close button
- * alone has no second press that discards, so it must not promise one. A
- * request that proceeds asks nothing, so it has no question to put the note
- * on. Either question can carry it — the gone-origin one too, when it stands
- * for a quit (its Close anyway is the Discard a second ⌘Q gives).
+ * under that question is a quit: a second close discards just the same, but the
+ * note names the key a quit is pressed with, so a question raised by the red
+ * close button alone must not promise it. A request that proceeds asks nothing,
+ * so it has no question to put the note on. Either question can carry it — the
+ * gone-origin one too, when it stands for a quit (its Close anyway is the
+ * Discard a second ⌘Q gives).
  */
 export function quitQuestionShowsNote(held: { readonly quit: boolean }, outcome: QuitRequestOutcome): boolean {
   return held.quit && outcome.kind !== "proceed";

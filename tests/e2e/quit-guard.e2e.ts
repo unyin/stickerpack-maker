@@ -5,14 +5,16 @@
 // Cmd+Q, the app menu's Quit and the Dock's Quit) are not events a page can
 // send. So what is tested here is the front end's half only: the answer it
 // sends to a held request, the flag it keeps Rust's copy of, its report that
-// the question it asks is on screen (what makes a second Cmd+Q a Discard), the
-// note under the buttons that says so, the two questions it decides between
+// the question it asks is on screen (what lets a second Cmd+Q or a second
+// window close count as a Discard), the note under the buttons, the two
+// questions it decides between
 // (unsaved changes, and a clean session whose origin sticker is gone — the
 // same pair the Editor's own Close asks), and a held request raised under the
 // Editor's own unsaved-changes question, which joins that question instead of
 // opening a second copy of it. Whether a real close or quit is held, still
-// closes and quits once discarded, and quits on a second Cmd+Q, is the native
-// hook's and is covered by the owner's Mac check.
+// closes and quits once discarded, counts a second press as that Discard (and
+// waits 2 s for a page that never reports its question), is the native hook's
+// and is covered by the owner's Mac check.
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
 import { FIX, type Ed } from "./harness/editor";
@@ -92,11 +94,11 @@ e2e("[SPM-115] a held close with unsaved changes asks the app's own question: Ke
     "Keep editing",
   ]);
 
-  // A second request while the question shows asks nothing more and answers nothing.
+  // A second request while the question shows opens no second question and answers nothing.
   await request(e);
   expect(await dlg.count(), "one question at a time").toBe(1);
   expect(await shown(e), "and the page does not report a second question on screen").toBe(1);
-  expect(await note(e).count(), "a close's question promises no second press: no note under the buttons").toBe(0);
+  expect(await note(e).count(), "a close's question is no quit: no ⌘Q note under the buttons").toBe(0);
 
   // ---- Keep editing: the app stays, the session untouched ----
   await dlg.locator("button:has-text('Keep editing')").click();
@@ -182,7 +184,7 @@ e2e("[SPM-115] a held quit joins the Editor's own unsaved-changes question: one 
   expect(await dlg.count(), "and no second question follows").toBe(0);
 });
 
-e2e("[SPM-115] the quit question says a second ⌘Q quits — a close's question does not, and a quit joining the Editor's own question puts the note there", async (e) => {
+e2e("[SPM-115] the quit question says a second ⌘Q quits — a close's question carries no such note, and a quit joining the Editor's own question puts it there", async (e) => {
   const pm = new Pm(e);
   await pm.switchTheme("light");
   await e.tab("Editor");
@@ -195,7 +197,7 @@ e2e("[SPM-115] the quit question says a second ⌘Q quits — a close's question
   await e.btn("Close").click();
   await dlg.waitFor();
   expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
-  expect(await note(e).count(), "a close's question promises nothing about a second press").toBe(0);
+  expect(await note(e).count(), "a close's question is no quit: no ⌘Q note under the buttons").toBe(0);
 
   // ---- A quit joins that very question: the note appears on it, in place ----
   await request(e, true);
@@ -278,11 +280,11 @@ e2e("[SPM-115] a clean session whose origin sticker is gone: a held close or qui
   expect(await answers(e), "Rust is told to stay").toEqual([false]);
   expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "the session is still open").toBe(1);
 
-  // ---- A held close: the same question, and no note (a close has no second press) ----
+  // ---- A held close: the same question, and no note (the note names ⌘Q) ----
   await request(e);
   await dlg.waitFor();
   expect(await dlg.locator("h2").innerText(), "the red button asks it too").toBe("Sticker no longer exists");
-  expect(await note(e).count(), "a close's question promises nothing about a second press").toBe(0);
+  expect(await note(e).count(), "a close's question is no quit: no ⌘Q note under the buttons").toBe(0);
   await dlg.locator("button:has-text('Keep editing')").click();
   await e.settle(250);
   expect(await answers(e)).toEqual([false, false]);

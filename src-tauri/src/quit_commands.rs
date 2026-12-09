@@ -18,11 +18,14 @@
 //! the session untouched.
 //!
 //! Once the page reports the held question on screen (`quit_guard_shown`), a
-//! second quit press is the user's Discard and quits at once, asking nothing
-//! more (owner 2026-12-09); the autorepeats of a held-down Cmd+Q are not
-//! presses and are ignored.
+//! second close or quit is the user's Discard and performs the held request at
+//! once, asking nothing more (owner 2026-12-09) — and so is a second press
+//! after `quit_guard::SHOWN_GRACE` with no such report, because a page that
+//! cannot draw the question must not leave the window controls with nothing to
+//! do. The autorepeats of a held-down Cmd+Q are not presses and are ignored.
 
 use crate::quit_guard::{Hold, QuitGuard, QuitPath};
+use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The event that tells the front end a close or quit is waiting for its
@@ -30,8 +33,9 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const QUIT_REQUESTED_EVENT: &str = "spm://quit-requested";
 
 /// The event's payload: whether the request the front end is being asked about
-/// is a quit. Only a quit can be discarded by asking again, so the page's
-/// question says so under its buttons (owner 2026-12-09).
+/// is a quit. The note under the buttons names ⌘Q, so only a quit's question
+/// carries it — a close's says nothing about a second press, though a second
+/// close discards just as a second quit does (owner 2026-12-09).
 #[derive(Clone, Copy, serde::Serialize)]
 struct QuitRequested {
     quit: bool,
@@ -64,28 +68,28 @@ fn raise_main_window(app: &AppHandle) {
 /// another one is held as well — never let through — and re-announced, because
 /// that press is the user asking again and may be the one that repairs a
 /// request the page never saw (it ignores the repeat while its own question is
-/// up, so one question stays up). A quit pressed again under its own question
-/// once the page reported it on screen is performed here instead, as Discard
-/// performs it.
+/// up, so one question stays up). Once that question is on screen — or has had
+/// `quit_guard::SHOWN_GRACE` to get there and has not — a second close or quit
+/// performs the held request here instead, as Discard performs it: with the
+/// page unable to draw the question, the window controls are all the owner has.
 fn hold(guard: &QuitGuard, app: &AppHandle, path: QuitPath) -> bool {
-    match guard.begin(path) {
+    match guard.begin(path, Instant::now()) {
         Hold::Through => false,
         Hold::Ask | Hold::AlreadyAsking => {
             raise_main_window(app);
             // The slot's request, not the incoming one: a quit that joined a
             // held close has taken the slot over, and the question on screen
-            // now ends in a quit — so its Discard is the one a second quit
-            // press repeats.
+            // now ends in a quit — so its note says a second ⌘Q quits.
             let quit = guard.pending() == Some(QuitPath::Quit);
             let _ = app.emit(QUIT_REQUESTED_EVENT, QuitRequested { quit });
             true
         }
-        Hold::Discard => {
-            // A quit under the quit's question (only a quit can be discarded
-            // this way: a second close is held), so this is the owner's
-            // "Cmd+Q again quits" — the accepted answer's own quit, with no
-            // question and nothing left waiting.
-            let _ = perform(app, QuitPath::Quit);
+        Hold::Discard(held) => {
+            // The owner's second press: the question for `held` is on screen (or
+            // never came), so this is its Discard, with no question and nothing
+            // left waiting. The path is the one that was held — a close closes
+            // the window and the app exits, a quit exits.
+            let _ = perform(app, held);
             true
         }
     }
@@ -153,9 +157,10 @@ pub fn quit_guard_answer(
 }
 
 /// The page's report that the held request's question is on screen
-/// (src/quit-guard.ts). From that moment the owner's second Cmd+Q is a Discard;
-/// until then a quit press only re-announces the request, so a page that lost
-/// its question is asked again rather than have the session quitted unseen.
+/// (src/quit-guard.ts). From that moment the owner's second close or quit is a
+/// Discard; until then a press only re-announces the request, so a page that
+/// lost its question is asked again rather than have the session quitted
+/// unseen — until `quit_guard::SHOWN_GRACE` is up, when the press counts anyway.
 #[tauri::command]
 pub fn quit_guard_shown(guard: tauri::State<'_, QuitGuard>) {
     guard.set_shown();
@@ -163,11 +168,13 @@ pub fn quit_guard_shown(guard: tauri::State<'_, QuitGuard>) {
 
 /// A freshly loaded page's report, sent once at boot (src/quit-guard.ts): it
 /// has nothing on screen, so the mark the page it replaced left is void and the
-/// next quit press is asked again. Sent by the page, never by a flag report:
-/// the same page keeps its question up while the flag changes under it.
+/// next press is asked again — and `SHOWN_GRACE` starts over with it, so this
+/// page has its own two seconds to draw the question. Sent by the page, never
+/// by a flag report: the same page keeps its question up while the flag changes
+/// under it.
 #[tauri::command]
 pub fn quit_guard_page_loaded(guard: tauri::State<'_, QuitGuard>) {
-    guard.page_loaded();
+    guard.page_loaded(Instant::now());
 }
 
 /// Hold a macOS quit (Cmd+Q, the app menu's Quit, the Dock's Quit) before

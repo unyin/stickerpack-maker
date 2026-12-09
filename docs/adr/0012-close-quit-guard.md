@@ -56,19 +56,32 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   or quit proceed, Keep editing and Esc keep the session and drop it. Any other dialog being open (a
   save, Settings) changes nothing; this question shows above it as before. The sharing lives in the
   webview, so Rust's half is untouched.
-- **A second quit under the quit's own question is a Discard** (owner 2026-12-09: "a second
-  press of CMD+Q should select Discard and close the app"; and any second quit counts — Cmd+Q, or
-  Quit chosen again from the app menu or the Dock, owner 2026-12-09). The guard's one slot holds the
-  request; the page reports that its question is on screen (`quit_guard_shown`), and only then does a
-  quit request arriving while the slot holds a quit perform it on the spot — clear the flag, exit —
-  which is exactly what Discard does, with nothing more asked. Three rules keep that honest:
-  - **Only a quit counts.** A second red-button click under the question is held as before: it is
-    not a way to quit, and the close has never ended more than the window.
-  - **A quit that joins a close's question is the first press.** It upgrades the slot from close to
-    quit — safe by construction, since an accepted quit exits and so closes the window on its way
-    out, leaving no close behind — and is held, so the question stays up and the *next* quit press
-    discards. A quit under the Editor's own question works the same: Rust holds it, the page joins
-    the open question and reports it on screen at once, and the press after that discards.
+- **A second close or quit under the question is a Discard** (owner 2026-12-09). The guard's one
+  slot holds the request, and a press that repeats it — a second red-button click, Cmd+W, Window >
+  Close, the red X, Alt+F4, the taskbar's Close, Cmd+Q, or Quit chosen again from the app menu or the
+  Dock — performs the request that was held on the spot, exactly as Discard does (clear the flag,
+  then destroy the window or exit), with nothing more asked. It is the held request that is
+  performed, not the one just pressed: a close under a quit's question exits, and a quit under a
+  close's question closes the window and the app goes with it. A few rules keep that honest:
+  - **The owner's reason, which had this reverse an earlier rule.** Until 2026-12-09 only a second
+    quit discarded, and a second red-button click was held. The owner changed it because a page with
+    a rendering problem shows no question and the window controls are then all that is left: Force
+    Quit must not be the only way out. `QuitGuard::begin` therefore makes no distinction between a
+    close and a quit here.
+  - **A page that cannot report the question still lets a press through, after 2 s.** A second press
+    is a Discard once the page has said the question is on screen (`quit_guard_shown`) — or once
+    `quit_guard::SHOWN_GRACE` (2 s) has passed since the request was taken with no such report,
+    which is the same broken page seen from the other side. Before either, the press is held and
+    re-announced: that is what repairs a question a reloaded page lost, and it keeps a fast
+    accidental double-click from discarding a question nobody saw.
+  - **Before the mark, a quit that joins a held close's question takes the slot over.** It is safe
+    by construction — an accepted quit exits and so closes the window on its way out, leaving no
+    close behind — and it is held, so the question on screen now ends in a quit and the press after
+    it performs that. The note under the buttons follows the slot's kind, so that question gains it.
+  - **A freshly loaded page starts its own 2 s.** `quit_guard_page_loaded` clears the shown mark and
+    restarts the clock with it, so a page that reloaded under the question has two seconds to draw it
+    before a press may count — a reload must never hand the next press a discard of a question
+    nothing has shown.
   - **A key repeat is not a press.** Holding Cmd+Q down sends `terminate:` once per autorepeat, so
     the swapped hook asks AppKit for the current event and swallows it only when it is a key down
     that is a repeat, carries the Command modifier and types "q" (`-[NSEvent modifierFlags]` and
@@ -78,20 +91,21 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
 - **The shown mark belongs to the slot, and goes with it.** It is set only while a request is
   waiting, cleared when the slot clears (an answer, or the discard above), and cleared by a freshly
   loaded page's boot report (`quit_guard_page_loaded`) — that report is a new page's word that it has
-  nothing on screen, so a page that reloaded under the question does not inherit the mark, and the
-  press after it asks again rather than quitting unseen. A *flag* report does not clear it: the same
-  page keeps its question up while the flag changes under it (a save, then the undo after it), and
-  the second press must stay that question's Discard. Before the mark is set, a further quit keeps
-  the earlier behaviour: held and re-announced, which is what repairs a question a page never
-  received.
+  nothing on screen, so a page that reloaded under the question does not inherit the mark or its
+  clock, and the press after it asks again rather than quitting unseen. A *flag* report does not
+  clear it: the same page keeps its question up while the flag changes under it (a save, then the
+  undo after it), and the second press must stay that question's Discard. Before the mark is set
+  — and before the grace has run out — a further press keeps the earlier behaviour: held and
+  re-announced, which is what repairs a question a page never received.
 - **The question says a second ⌘Q quits, when a quit is what it is asking about** (owner 2026-12-09).
   The held request's kind rides with the event (`spm://quit-requested` carries `{ quit }`, read off the
   slot — so a quit that upgraded a held close says quit), and while a quit is waiting under the
   question it shows one small muted line under the buttons: "Press ⌘Q a second time to quit". It is a
   live fact rather than a dialog option — the line subscribes to it (`src/shared/quit-note.ts`,
   rendered by `src/react/quit-note-line.tsx`), so a quit joining a question already on screen puts it
-  there without re-opening anything. A question raised by the red close button alone carries none,
-  and nothing on Windows does, where every request is a close.
+  there without re-opening anything. A question raised by the red close button alone carries none —
+  a second close discards just the same, but the note names the key a quit is pressed with, and the
+  owner kept it quit-only — and nothing on Windows does, where every request is a close.
 - **The app and the window are brought forward before the question, and a held request can be
   repeated.** A quit can arrive with the window minimised or the app hidden (Dock > Quit, Cmd+Q after
   Cmd+H), so the hold shows the application first (`AppHandle::show`, macOS's `unhide:`, on that
@@ -129,15 +143,17 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   on `NSApplication`, and an IMP swaps in and back); the install-twice guard, the fall-through to
   AppKit's own implementation, and whether a real Cmd+Q is held and still quits once discarded are
   not, and rest on the owner's check of the running app.
-- **The second-press rule is decided in Rust and unit-tested there** (`QuitGuard::begin`: a quit
-  under a shown quit slot discards; before the mark, or under a close, it is held; a second close is
-  always held; a slot that clears takes its mark with it; a flag report under the question does not
-  clear the mark, a page-loaded report does). What no test here reaches is the
-  host side of it: the autorepeat filter reads the live `NSEvent` AppKit is dispatching, and the
-  `terminate:` call that carries a real second Cmd+Q cannot be sent from a page, so the owner's Mac
-  check is the proof for both. A page-side test does cover what it can see: the page-loaded report at
-  boot, the shown report once the question is up (before the answer), and the shown report at once
-  when the question was already open.
+- **The second-press rule is decided in Rust and unit-tested there** (`QuitGuard::begin`, given the
+  caller's `Instant` so the tests need no sleeping: a second close or quit under a shown question
+  performs the held request; before the mark a press is held, and so is a quit that joins a held
+  close's question; at `SHOWN_GRACE` without a report it performs the held request; a page-loaded
+  report restarts that clock; a slot that clears takes its mark and clock with it; a flag report
+  under the question does not clear the mark, a page-loaded report does). What no test here reaches
+  is the host side of it: the autorepeat filter reads the live `NSEvent` AppKit is dispatching, and
+  the `terminate:` call that carries a real second Cmd+Q cannot be sent from a page, so the owner's
+  Mac check is the proof for both. A page-side test does cover what it can see: the page-loaded
+  report at boot, the shown report once the question is up (before the answer), and the shown report
+  at once when the question was already open.
 - The mirror is one IPC call per unsaved-cleanness change, not per edit.
 - **A joined Discard reaches Rust while the Editor's own flow is still running, and that is safe.**
   When the question was the Editor's and a close or quit joined it, Discard resolves two awaits from

@@ -2,7 +2,7 @@
 //!
 //! One session can be lost by leaving the app, and until this module nothing
 //! held a close or a quit: the window went away and the work with it. The guard
-//! is three facts and one decision:
+//! is three facts and one decision, plus one clock:
 //!
 //! - `guarded` — the webview's word that a close or quit must be asked about
 //!   first, sent on every change (`quit_guard_set_guarded`). It covers both
@@ -19,12 +19,17 @@
 //!   nothing more and no second dialog appears.
 //! - `shown` — whether the page has reported that the question for the
 //!   pending request is on screen (`quit_guard_shown`). It is what makes a
-//!   second quit press a Discard, and nothing else: the owner's rule is that
-//!   pressing Cmd+Q again under the quit's own question quits at once. Before
-//!   the report a press is only another request, because a page that lost its
+//!   second close or a second quit a Discard: the owner's rule (2026-12-09) is
+//!   that pressing again under the question performs the held request exactly
+//!   as Discard does, whichever of the two questions it is asking. Before the
+//!   report a press is only another request, because a page that lost its
 //!   question must be told again — never have the session quitted under it
-//!   unseen. Only a freshly loaded page clears it (`quit_guard_page_loaded`):
-//!   that page is the running one, and it has nothing on screen.
+//!   unseen — until `SHOWN_GRACE` has passed since the request was held
+//!   (`held_at`): a page that froze or never rendered cannot report, and the
+//!   window controls alone must still let the owner close the app, without
+//!   Force Quit (owner 2026-12-09). Only a freshly loaded page clears the mark
+//!   (`quit_guard_page_loaded`): that page is the running one, it has nothing
+//!   on screen, so its report also restarts the grace's clock.
 //!
 //! Tauri-free and unit-tested; `crate::quit_commands` wires it to the event
 //! loop, the commands and the macOS quit hook.
@@ -36,6 +41,17 @@
 //! editing" answer clears `pending` only, so the next attempt asks again.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// How long a held request waits for the page's report that its question is on
+/// screen before a second press may discard it anyway (owner 2026-12-09). A
+/// page that froze or never rendered cannot report, and the window's own
+/// controls are then all the owner has: without this, the app could only be
+/// left with Force Quit. 2 s is far longer than a page needs to paint the
+/// question (the dialog's own open animation is 100 ms) and shorter than
+/// anyone would wait on a broken one.
+pub const SHOWN_GRACE: Duration = Duration::from_secs(2);
 
 /// What the app was asked to do: close its window, or quit altogether.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,22 +86,25 @@ const NONE: u8 = 0;
 
 /// What a close or quit request asks of the app (QuitGuard::begin): let it
 /// through, hold it and ask the front end, hold it because the front end is
-/// already being asked about an earlier request, or perform it here because the
-/// user pressed quit again under its own question.
+/// already being asked about an earlier request, or perform it here because
+/// the user pressed again under the question that request raised.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
     /// Nothing to ask about: the request goes through now.
     Through,
     /// Something to ask about and no question up: hold it and ask.
     Ask,
-    /// A question is already up: hold this one too, without asking a second
-    /// one (the wiring still tells the front end about it, so a request the
-    /// page never saw is repeated by the user's next press).
+    /// A question is already up but not yet discarded by a press: hold this one
+    /// too, without asking a second one (the wiring still tells the front end
+    /// about it, so a request the page never saw is repeated by the user's next
+    /// press).
     AlreadyAsking,
-    /// The user pressed quit again while the quit's own question was on
-    /// screen: perform it now, exactly as Discard does — the slot is cleared
-    /// and nothing is left to ask about, so there is nothing more to ask.
-    Discard,
+    /// The user pressed a close or quit again while the question for the held
+    /// request was on screen (or unreported for `SHOWN_GRACE`): perform the
+    /// held request now, exactly as Discard does — the slot is cleared and
+    /// nothing is left to ask about, so there is nothing more to ask. The path
+    /// is the one that was held, which need not be the one just pressed.
+    Discard(QuitPath),
 }
 
 /// The guard's state, shared by the event loop's close handler, the macOS quit
@@ -94,6 +113,11 @@ pub struct QuitGuard {
     guarded: AtomicBool,
     pending: AtomicU8,
     shown: AtomicBool,
+    /// When the pending slot was taken, or when the page last loaded: the clock
+    /// `SHOWN_GRACE` runs on. An `Instant` is not an atomic, so this one fact
+    /// is behind a mutex — every caller runs on the main thread, and the
+    /// critical section is a copy.
+    held_at: Mutex<Option<Instant>>,
 }
 
 impl QuitGuard {
@@ -102,6 +126,7 @@ impl QuitGuard {
             guarded: AtomicBool::new(false),
             pending: AtomicU8::new(NONE),
             shown: AtomicBool::new(false),
+            held_at: Mutex::new(None),
         }
     }
 
@@ -131,10 +156,15 @@ impl QuitGuard {
     /// is the one report that speaks for a page rather than for the flag, so it
     /// is what a reload under the question needs — the next press is held and
     /// re-announced (asking again) instead of quitting a session nobody was
-    /// asked about. A flag report is not this: the same page keeps its question
-    /// up while the flag changes under it.
-    pub fn page_loaded(&self) {
+    /// asked about. `now` restarts `SHOWN_GRACE` with the mark, so the page
+    /// that replaced this one cannot hand the next press a discard of a
+    /// question nothing has shown yet. A flag report is not this: the same page
+    /// keeps its question up while the flag changes under it.
+    pub fn page_loaded(&self, now: Instant) {
         self.shown.store(false, Ordering::SeqCst);
+        if self.pending().is_some() {
+            self.hold_from(now);
+        }
     }
 
     /// Whether a close or quit must be asked about right now.
@@ -143,7 +173,7 @@ impl QuitGuard {
     }
 
     /// The page's report that the question for the pending request is on
-    /// screen. Only then can a second quit press mean Discard. Nothing
+    /// screen. Only then can a second press mean Discard. Nothing
     /// waiting, nothing shown: the mark describes the slot, so a report that
     /// lands after the slot cleared sets nothing.
     pub fn set_shown(&self) {
@@ -159,21 +189,23 @@ impl QuitGuard {
 
     /// What to do with a close or quit request: hold it and ask the front end,
     /// hold it because the front end is already being asked, let it through
-    /// (there is nothing to ask about), or — a quit under its own question that
-    /// the page reported on screen — perform it here, as Discard performs it.
-    pub fn begin(&self, path: QuitPath) -> Hold {
+    /// (there is nothing to ask about), or — a press under the question the
+    /// held request raised — perform that request here, as Discard performs it.
+    /// `now` is the caller's clock, so a unit test needs no sleeping.
+    pub fn begin(&self, path: QuitPath, now: Instant) -> Hold {
         if !self.guarded() {
             // A session with nothing to ask about — nothing unsaved, and no
             // origin sticker to lose — closes and quits exactly as it did
             // before the guard existed: at once, with nothing asked.
             return Hold::Through;
         }
-        // At most one request is asked about. A second one is held — never let
-        // through — and the wiring repeats the announcement instead, so a page
-        // that never saw the first one is still told; a quit that joins a held
-        // close takes the slot over, because a quit ends everything the close
-        // would; and a quit pressed again under its own question, once the page
-        // has said that question is on screen, is the user's Discard.
+        // At most one request is asked about. A press that repeats it under the
+        // question is the user's Discard once the page has reported that
+        // question on screen — or once `SHOWN_GRACE` has passed without that
+        // report, because a page that cannot paint the question would otherwise
+        // leave no way to close the app. Before either, that press is held —
+        // never let through — and the wiring repeats the announcement instead,
+        // so a page that never saw the first one is still told.
         match self.pending() {
             None => {
                 // One request takes the slot, even if two arrive together.
@@ -185,7 +217,19 @@ impl QuitGuard {
                     return Hold::AlreadyAsking;
                 }
                 self.shown.store(false, Ordering::SeqCst);
+                self.hold_from(now);
                 Hold::Ask
+            }
+            // The owner's second press (2026-12-09): the question that request
+            // raised is on screen, and the user pressed a close or a quit again
+            // — that is Discard, at once, for the request that was held (the
+            // answer clears the slot and the flag, so the teardown's own close
+            // passes and nothing asks a second time). A close counts like a
+            // quit: with the question unanswerable, the window controls must
+            // still end the app.
+            Some(held) if self.discardable(now) => {
+                self.answer(true);
+                Hold::Discard(held)
             }
             // A quit joining a held close's question is the FIRST quit press,
             // and it takes the slot over: a quit ends everything a close would
@@ -195,15 +239,31 @@ impl QuitGuard {
                 self.pending.store(QuitPath::Quit.code(), Ordering::SeqCst);
                 Hold::AlreadyAsking
             }
-            // The owner's second press (2026-12-09): the quit's own question is
-            // on screen and the user asks to quit again — that is Discard, at
-            // once (the answer clears the slot and the flag, so the teardown's
-            // own close passes and nothing asks a second time).
-            Some(QuitPath::Quit) if path == QuitPath::Quit && self.shown() => {
-                self.answer(true);
-                Hold::Discard
-            }
             Some(_) => Hold::AlreadyAsking,
+        }
+    }
+
+    /// Whether a press may discard the pending request: the page has said its
+    /// question is on screen, or it has had `SHOWN_GRACE` to say so and has not.
+    fn discardable(&self, now: Instant) -> bool {
+        self.shown() || self.held_for(now) >= SHOWN_GRACE
+    }
+
+    /// How long the pending request has been waiting for its question to be
+    /// reported. No clock (nothing held, or a poisoned mutex) reads as no time
+    /// at all: never discard on a guess.
+    fn held_for(&self, now: Instant) -> Duration {
+        self.held_at
+            .lock()
+            .ok()
+            .and_then(|at| *at)
+            .map_or(Duration::ZERO, |at| now.saturating_duration_since(at))
+    }
+
+    /// Start the grace's clock at `now`.
+    fn hold_from(&self, now: Instant) {
+        if let Ok(mut at) = self.held_at.lock() {
+            *at = Some(now);
         }
     }
 
@@ -217,10 +277,13 @@ impl QuitGuard {
     /// editing — returns None and only clears the slot, so the next attempt
     /// asks again. A stale answer (nothing pending) returns None too. Either
     /// way the slot is gone, so the question it was asking about is not on
-    /// screen any more, and its shown mark goes with it.
+    /// screen any more, and its shown mark and its clock go with it.
     pub fn answer(&self, proceed: bool) -> Option<QuitPath> {
         let waiting = QuitPath::from_code(self.pending.swap(NONE, Ordering::SeqCst));
         self.shown.store(false, Ordering::SeqCst);
+        if let Ok(mut at) = self.held_at.lock() {
+            *at = None;
+        }
         if !proceed {
             return None;
         }
@@ -241,23 +304,44 @@ impl Default for QuitGuard {
 mod tests {
     use super::*;
 
+    /// The tests' clock: a request held at `base` is pressed again at a chosen
+    /// offset from it, so nothing sleeps. `SHOWN_GRACE` is 2 s, and the tests
+    /// step either side of it by a millisecond.
+    fn after(base: Instant, millis: u64) -> Instant {
+        base + Duration::from_millis(millis)
+    }
+
     #[test]
     fn nothing_to_ask_about_never_holds_a_request() {
         let guard = QuitGuard::new();
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "nothing to ask about: close straight away");
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Through, "nothing to ask about: quit straight away");
+        let t = Instant::now();
+        assert_eq!(
+            guard.begin(QuitPath::Close, t),
+            Hold::Through,
+            "nothing to ask about: close straight away"
+        );
+        assert_eq!(
+            guard.begin(QuitPath::Quit, t),
+            Hold::Through,
+            "nothing to ask about: quit straight away"
+        );
         assert_eq!(guard.pending(), None, "and nothing was announced");
     }
 
     #[test]
     fn a_guarded_session_holds_the_request_and_asks_once() {
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Ask, "the window's close is held and asked");
+        assert_eq!(guard.begin(QuitPath::Close, t), Hold::Ask, "the window's close is held and asked");
         assert_eq!(guard.pending(), Some(QuitPath::Close));
-        assert_eq!(guard.begin(QuitPath::Close), Hold::AlreadyAsking, "a second close asks nothing more");
         assert_eq!(
-            guard.begin(QuitPath::Quit),
+            guard.begin(QuitPath::Close, after(t, 10)),
+            Hold::AlreadyAsking,
+            "a second close asks nothing more"
+        );
+        assert_eq!(
+            guard.begin(QuitPath::Quit, after(t, 20)),
             Hold::AlreadyAsking,
             "nor does a quit while the close question is up — held, not let through"
         );
@@ -271,23 +355,29 @@ mod tests {
     #[test]
     fn keep_editing_clears_the_question_and_stays_guarded() {
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
         assert_eq!(guard.answer(false), None, "keep editing: nothing to perform");
         assert_eq!(guard.pending(), None);
         assert!(guard.guarded(), "there is still something to ask about");
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask, "and the next attempt asks again");
+        assert_eq!(
+            guard.begin(QuitPath::Quit, after(t, 100)),
+            Hold::Ask,
+            "and the next attempt asks again"
+        );
     }
 
     #[test]
     fn discard_performs_the_request_and_leaves_nothing_to_ask_about() {
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
         assert_eq!(guard.answer(true), Some(QuitPath::Quit), "the quit the user accepted");
         assert!(!guard.guarded(), "the user let the app go");
         assert_eq!(
-            guard.begin(QuitPath::Close),
+            guard.begin(QuitPath::Close, after(t, 10)),
             Hold::Through,
             "so the teardown's own close passes, with no second question"
         );
@@ -304,11 +394,16 @@ mod tests {
     #[test]
     fn the_flag_follows_the_editor() {
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
         guard.set_guarded(false);
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "nothing to ask about: close at once");
+        assert_eq!(
+            guard.begin(QuitPath::Close, t),
+            Hold::Through,
+            "nothing to ask about: close at once"
+        );
         guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Ask, "guarded again: asked again");
+        assert_eq!(guard.begin(QuitPath::Close, after(t, 10)), Hold::Ask, "guarded again: asked again");
     }
 
     #[test]
@@ -319,8 +414,9 @@ mod tests {
         // says: with nothing left to ask about, closing or quitting is the
         // unguarded app's own behaviour.
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
         guard.set_guarded(false);
         assert_eq!(
             guard.pending(),
@@ -340,13 +436,20 @@ mod tests {
         // about a request passes anyway, and the first edit after the reload is
         // held again and re-announced, so the new page asks.
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
         guard.set_guarded(false);
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "nothing to ask about: close straight away");
-        guard.set_guarded(true);
         assert_eq!(
-            guard.begin(QuitPath::Quit),
+            guard.begin(QuitPath::Close, after(t, 10)),
+            Hold::Through,
+            "nothing to ask about: close straight away"
+        );
+        guard.set_guarded(true);
+        // The fresh page reports in as it loads, which restarts the grace.
+        guard.page_loaded(after(t, 1_000));
+        assert_eq!(
+            guard.begin(QuitPath::Quit, after(t, 1_100)),
             Hold::AlreadyAsking,
             "held, not let through — and the wiring re-announces it, so a fresh page asks"
         );
@@ -357,66 +460,206 @@ mod tests {
         // The owner's rule (2026-12-09): the quit's question is up and Cmd+Q
         // comes again — Discard, at once, with nothing more asked.
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask, "the first press asks");
+        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask, "the first press asks");
         assert_eq!(
-            guard.begin(QuitPath::Quit),
+            guard.begin(QuitPath::Quit, after(t, 100)),
             Hold::AlreadyAsking,
             "before the page reports the question on screen, a press just re-announces it"
         );
         guard.set_shown();
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Discard, "now the second press quits");
+        assert_eq!(
+            guard.begin(QuitPath::Quit, after(t, 200)),
+            Hold::Discard(QuitPath::Quit),
+            "now the second press quits"
+        );
         assert!(!guard.guarded(), "as Discard does: nothing is left to ask about");
         assert_eq!(guard.pending(), None, "and the slot is clear");
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "so the teardown's own close passes");
+        assert_eq!(
+            guard.begin(QuitPath::Close, after(t, 300)),
+            Hold::Through,
+            "so the teardown's own close passes"
+        );
+    }
+
+    #[test]
+    fn a_second_close_under_the_question_closes_the_window() {
+        // The owner's rule applies to the red button too (2026-12-09): with the
+        // question on screen and the page unable to answer it, a second close is
+        // the Discard — the window is destroyed and the app exits, which is what
+        // the held close would have done anyway.
+        let guard = QuitGuard::new();
+        let t = Instant::now();
+        guard.set_guarded(true);
+        assert_eq!(guard.begin(QuitPath::Close, t), Hold::Ask);
+        guard.set_shown();
+        assert_eq!(
+            guard.begin(QuitPath::Close, after(t, 100)),
+            Hold::Discard(QuitPath::Close),
+            "the same close it held, performed as its Discard performs it"
+        );
+        assert!(!guard.guarded(), "nothing is left to ask about");
+        assert_eq!(guard.pending(), None);
+        assert!(!guard.shown(), "and the question's mark is gone with the slot");
+        assert_eq!(
+            guard.begin(QuitPath::Close, after(t, 200)),
+            Hold::Through,
+            "so the teardown's own close passes, with no second question"
+        );
+    }
+
+    #[test]
+    fn a_close_under_the_quits_question_performs_the_quit() {
+        // Whichever control is pressed again under the question, it is the
+        // held request that is performed — here a quit, so the app exits rather
+        // than merely closing its window.
+        let guard = QuitGuard::new();
+        let t = Instant::now();
+        guard.set_guarded(true);
+        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
+        guard.set_shown();
+        assert_eq!(
+            guard.begin(QuitPath::Close, after(t, 100)),
+            Hold::Discard(QuitPath::Quit),
+            "the held quit, not the close just asked for"
+        );
+        assert!(!guard.guarded());
+        assert_eq!(guard.pending(), None);
     }
 
     #[test]
     fn a_quit_under_the_closes_question_is_the_first_press() {
-        // The red button's question is up and Cmd+Q arrives: one quit is
-        // joining it, not a second press — held, and the slot taken over, so
-        // the answer's exit closes the window too. The next press discards.
+        // The red button's question is up and Cmd+Q arrives before the page has
+        // reported it (the gap between the hold and the report): one quit is
+        // joining it, not a second press — held, and the slot taken over, so the
+        // answer's exit closes the window too. The next press discards it.
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Ask);
-        guard.set_shown();
+        assert_eq!(guard.begin(QuitPath::Close, t), Hold::Ask);
         assert_eq!(
-            guard.begin(QuitPath::Quit),
+            guard.begin(QuitPath::Quit, after(t, 100)),
             Hold::AlreadyAsking,
             "the first quit press under a close's question asks nothing newer"
         );
         assert_eq!(guard.pending(), Some(QuitPath::Quit), "and the question on screen now ends in a quit");
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Discard, "so the press after it quits");
+        guard.set_shown();
+        assert_eq!(
+            guard.begin(QuitPath::Quit, after(t, 200)),
+            Hold::Discard(QuitPath::Quit),
+            "so the press after it quits"
+        );
         assert!(!guard.guarded());
     }
 
     #[test]
-    fn a_second_close_under_the_question_is_held() {
-        // A close is not upgraded and never discarded: the red button pressed
-        // again under the question changes nothing (it is not a way to quit).
+    fn a_press_before_the_question_is_shown_is_only_another_request() {
+        // An accidental double-click, or a second press while the page is still
+        // painting: nothing has reported the question, and the grace has not run
+        // out, so the press is held and re-announced rather than discarding a
+        // question nobody saw.
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Close), Hold::Ask);
-        guard.set_shown();
-        assert_eq!(guard.begin(QuitPath::Close), Hold::AlreadyAsking);
-        assert_eq!(guard.pending(), Some(QuitPath::Close), "the same close is still the one asked about");
-        assert!(guard.shown(), "and its question is still on screen");
+        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
+        assert_eq!(
+            guard.begin(QuitPath::Close, after(t, 40)),
+            Hold::AlreadyAsking,
+            "a fast double press: held, so the page is asked again"
+        );
+        assert_eq!(
+            guard.begin(QuitPath::Quit, after(t, 80)),
+            Hold::AlreadyAsking,
+            "and no time has passed either"
+        );
+        assert!(guard.guarded(), "the session is still the one to ask about");
+    }
+
+    #[test]
+    fn a_press_after_the_grace_without_a_shown_report_discards() {
+        // The owner's broken-page fallback (2026-12-09): a frozen or unrendered
+        // page never reports its question, so after SHOWN_GRACE a second press
+        // must still close the window or quit — otherwise only Force Quit is
+        // left. Either control counts, and the held request is the one performed.
+        let quit = QuitGuard::new();
+        let t = Instant::now();
+        quit.set_guarded(true);
+        assert_eq!(quit.begin(QuitPath::Quit, t), Hold::Ask);
+        assert_eq!(
+            quit.begin(QuitPath::Quit, after(t, 1_999)),
+            Hold::AlreadyAsking,
+            "a millisecond short of the grace: held and re-announced"
+        );
+        assert_eq!(
+            quit.begin(QuitPath::Quit, after(t, 2_000)),
+            Hold::Discard(QuitPath::Quit),
+            "the grace is up with nothing reported on screen: the press is a Discard"
+        );
+        assert!(!quit.guarded());
+
+        let close = QuitGuard::new();
+        close.set_guarded(true);
+        assert_eq!(close.begin(QuitPath::Close, t), Hold::Ask);
+        assert_eq!(
+            close.begin(QuitPath::Quit, after(t, 5_000)),
+            Hold::Discard(QuitPath::Close),
+            "and the window's own close is performed for it — the app exits"
+        );
+        assert!(!close.guarded());
+    }
+
+    #[test]
+    fn page_loaded_restarts_the_grace() {
+        // A page that reloaded under the question must not hand the next press
+        // a Discard of a question nothing has shown: the new page's boot report
+        // restarts the clock with the mark, so the press is held and asked
+        // again — on this page.
+        let guard = QuitGuard::new();
+        let t = Instant::now();
+        guard.set_guarded(true);
+        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
+        assert_eq!(
+            guard.begin(QuitPath::Quit, after(t, 2_500)),
+            Hold::Discard(QuitPath::Quit),
+            "nothing reported and the grace up: this press discards"
+        );
+
+        let reloaded = QuitGuard::new();
+        reloaded.set_guarded(true);
+        assert_eq!(reloaded.begin(QuitPath::Quit, t), Hold::Ask);
+        reloaded.page_loaded(after(t, 1_500));
+        assert_eq!(
+            reloaded.begin(QuitPath::Quit, after(t, 2_500)),
+            Hold::AlreadyAsking,
+            "2.5 s after the hold but 1 s after the reload: the new page is asked, not skipped"
+        );
+        assert_eq!(
+            reloaded.begin(QuitPath::Quit, after(t, 3_500)),
+            Hold::Discard(QuitPath::Quit),
+            "and once this page has had its own grace, the press counts again"
+        );
     }
 
     #[test]
     fn the_shown_mark_lives_with_the_slot() {
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
         guard.set_shown();
         assert!(!guard.shown(), "nothing is waiting, so nothing can be shown");
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
         guard.set_shown();
         assert_eq!(guard.answer(false), None, "keep editing");
         assert_eq!(guard.pending(), None);
         assert!(!guard.shown(), "its question is gone with it");
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask, "the next press asks again");
         assert_eq!(
-            guard.begin(QuitPath::Quit),
+            guard.begin(QuitPath::Quit, after(t, 100)),
+            Hold::Ask,
+            "the next press asks again"
+        );
+        assert_eq!(
+            guard.begin(QuitPath::Quit, after(t, 200)),
             Hold::AlreadyAsking,
             "and is not a discard: the question it asks has not been shown yet"
         );
@@ -429,14 +672,15 @@ mod tests {
         // must not survive it — the next quit press has to be asked, not
         // quitted unseen.
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
         guard.set_shown();
         assert!(guard.shown());
-        guard.page_loaded();
+        guard.page_loaded(after(t, 100));
         assert!(!guard.shown(), "the reloaded page showed nothing");
         assert_eq!(
-            guard.begin(QuitPath::Quit),
+            guard.begin(QuitPath::Quit, after(t, 200)),
             Hold::AlreadyAsking,
             "held and re-announced, so the new page asks — never discarded unseen"
         );
@@ -449,14 +693,19 @@ mod tests {
         // same one, so its second press stays its Discard: only a freshly
         // loaded page clears the mark, never a flag report.
         let guard = QuitGuard::new();
+        let t = Instant::now();
         guard.set_guarded(true);
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        assert_eq!(guard.begin(QuitPath::Quit, t), Hold::Ask);
         guard.set_shown();
         guard.set_guarded(false);
         assert!(guard.shown(), "a save under the question keeps it on screen");
         guard.set_guarded(true);
         assert!(guard.shown(), "and so does the edit after it");
-        assert_eq!(guard.begin(QuitPath::Quit), Hold::Discard, "the second press still quits");
+        assert_eq!(
+            guard.begin(QuitPath::Quit, after(t, 100)),
+            Hold::Discard(QuitPath::Quit),
+            "the second press still quits"
+        );
         assert!(!guard.guarded());
         assert_eq!(guard.pending(), None);
     }
