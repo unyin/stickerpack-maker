@@ -87,14 +87,16 @@ impl QuitGuard {
     }
 
     /// The Editor's unsaved-changes flag, as the webview last reported it.
-    /// Going clean also drops the pending slot: nothing is unsaved, so nothing
-    /// is waiting for an answer — a question whose page went away (a reload
-    /// under the dialog) cannot leave the app held for ever.
+    /// Only the flag: a clean report leaves the pending slot alone, because the
+    /// question may still be up in the page (a save that finishes under it) and
+    /// its Discard has to perform the request the user asked for — nothing is
+    /// unsaved by then, so closing or quitting is exactly what a clean app does.
+    /// A request that arrives while clean passes anyway (`begin`), and a stale
+    /// slot is not a dead end: once the Editor is dirty again the next request
+    /// is held and re-announced, which tells a page that never saw the question
+    /// to ask it.
     pub fn set_dirty(&self, dirty: bool) {
         self.dirty.store(dirty, Ordering::SeqCst);
-        if !dirty {
-            self.pending.store(NONE, Ordering::SeqCst);
-        }
     }
 
     /// Whether the Editor has unsaved changes right now.
@@ -224,21 +226,43 @@ mod tests {
     }
 
     #[test]
-    fn going_clean_drops_the_question_so_a_later_edit_is_asked_again() {
-        // The page can be reloaded under the question (or the web content
-        // process killed), leaving Rust holding a slot nothing will answer.
-        // The clean flag a fresh page reports must release it, or every later
-        // request would be held silently and the app could not be quit.
+    fn a_save_under_the_question_still_lets_its_discard_through() {
+        // The save can finish while the question is up (its dialog opens over
+        // it), and the page then reports clean under the dialog. The slot is
+        // kept, so the Discard the user picks next still does what it says:
+        // with nothing unsaved, closing or quitting is the clean app's own
+        // behaviour.
         let guard = QuitGuard::new();
         guard.set_dirty(true);
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
         guard.set_dirty(false);
-        assert_eq!(guard.pending(), None, "the lost question is released");
+        assert_eq!(
+            guard.pending(),
+            Some(QuitPath::Quit),
+            "the question is still the one being answered"
+        );
+        assert_eq!(guard.answer(true), Some(QuitPath::Quit), "so its Discard still quits");
+        assert!(!guard.dirty());
+    }
+
+    #[test]
+    fn a_lost_question_is_still_announced_once_the_editor_is_dirty_again() {
+        // The page can be reloaded under the question (or the web content
+        // process killed), leaving Rust holding a slot the new page never saw.
+        // The clean flag that fresh page reports does not release it, so the
+        // slot is stale rather than gone — but that is no dead end: while the
+        // app is clean a request passes anyway, and the first edit after the
+        // reload is held again and re-announced, so the new page asks.
+        let guard = QuitGuard::new();
+        guard.set_dirty(true);
+        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        guard.set_dirty(false);
+        assert_eq!(guard.begin(QuitPath::Close), Hold::Through, "nothing unsaved: close straight away");
         guard.set_dirty(true);
         assert_eq!(
             guard.begin(QuitPath::Quit),
-            Hold::Ask,
-            "so the next request asks again instead of being held silently"
+            Hold::AlreadyAsking,
+            "held, not let through — and the wiring re-announces it, so a fresh page asks"
         );
     }
 

@@ -31,6 +31,11 @@ const MAIN_WINDOW: &str = "main";
 /// a Dock > Quit or a Cmd+H leaves the window minimised or the app hidden, and
 /// a held quit would otherwise render its dialog out of sight.
 fn raise_main_window(app: &AppHandle) {
+    // Cmd+H hides the whole application, and none of the window calls below
+    // unhides it: on macOS the app is shown first, with the one call that does
+    // it, so the window calls then land on a showing app.
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         return;
     };
