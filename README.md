@@ -15,7 +15,8 @@ app's only network use is the one-time download of the background-removal model.
 - Durable decisions: `docs/adr/` (0001 stack · 0002 independent copies · 0003 order-encoded
   filenames · 0004 crash-safe renames · 0005 editor hybrid split · 0006 background removal
   in Rust · 0007 Library upgrades on open · 0008 effect previews drawn by Rust · 0009
-  selection as a floating area · 0010 React + shadcn view layer · 0011 e2e harness)
+  selection as a floating area · 0010 React + shadcn view layer · 0011 e2e harness · 0012
+  close/quit guard)
 - Work items and live status: Trekker (`.trekker/trekker.db`), see `docs/agents/issue-tracker.md`
 
 ## What v1 does
