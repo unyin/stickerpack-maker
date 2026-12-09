@@ -77,7 +77,11 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
     asking = true;
     try {
       // The question's own answer: Discard lets the close or quit happen,
-      // Keep editing (its safe default) and Esc keep the app open.
+      // Keep editing (its safe default) and Esc keep the app open. If the
+      // Editor's own question is already up (its Close, opening another
+      // image, the Pack Manager's open), confirmDiscard joins that question
+      // instead of opening a second copy: the answer the owner gives there
+      // answers both askers (SPM-115, owner 2026-12-09).
       const discard = await ports.confirmDiscard();
       await answerQuitGuard(discard).catch(() => {});
     } finally {

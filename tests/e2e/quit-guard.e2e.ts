@@ -4,7 +4,9 @@
 // that do (the red close button, Alt+F4 and the taskbar's close; macOS's
 // Cmd+Q, the app menu's Quit and the Dock's Quit) are not events a page can
 // send. So what is tested here is the front end's half only: the answer it
-// sends to a held request, and the flag it keeps Rust's copy of. Whether a
+// sends to a held request, the flag it keeps Rust's copy of, and a held
+// request raised under the Editor's own unsaved-changes question, which joins
+// that question instead of opening a second copy of it. Whether a
 // real close or quit is held, and still closes and quits once discarded, is
 // the native hook's and is covered by the owner's Mac check.
 import { expect } from "bun:test";
@@ -86,6 +88,41 @@ e2e("[SPM-115] a held quit asks the same question, and Esc (the safe choice) kee
   await dlg.locator("button:has-text('Discard')").click();
   await e.settle(250);
   expect(await answers(e)).toEqual([false, true]);
+});
+
+e2e("[SPM-115] a held quit joins the Editor's own unsaved-changes question: one question on screen, and its one answer answers both", async (e) => {
+  await e.openImage(FIX.square);
+  await e.dragDoc([256, 256], [262, 258]); // one Move layer step: unsaved changes
+  expect(await e.dirty()).toBe(true);
+  const dlg = e.page.locator("[data-slot=dialog-content]");
+
+  // ---- The Editor's own question, from its Close ----
+  await e.btn("Close").click();
+  await dlg.waitFor();
+  expect(await dlg.count(), "the Editor's question").toBe(1);
+
+  // A held quit raised under it joins that question instead of stacking a second copy.
+  await request(e);
+  expect(await dlg.count(), "still exactly one question").toBe(1);
+  expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
+
+  // ---- Keep editing: every asker gets "keep" — the Editor stays, the quit is dropped ----
+  await dlg.locator("button:has-text('Keep editing')").click();
+  await e.settle(250);
+  expect(await dlg.count(), "the one question closed").toBe(0);
+  expect(await answers(e), "the held quit is dropped").toEqual([false]);
+  expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "the session is still open").toBe(1);
+  expect(await e.dirty(), "with its unsaved changes").toBe(true);
+
+  // ---- Discard: the Editor discards, and the held quit goes through ----
+  await e.btn("Close").click();
+  await dlg.waitFor();
+  await request(e);
+  expect(await dlg.count(), "one question again, not two").toBe(1);
+  await dlg.locator("button:has-text('Discard')").click();
+  await e.settle(250);
+  expect(await answers(e), "Discard answers the held quit").toEqual([false, true]);
+  expect(await dlg.count(), "and no second question follows").toBe(0);
 });
 
 e2e("[SPM-115] nothing unsaved: a held close or quit is answered at once, with no question", async (e) => {

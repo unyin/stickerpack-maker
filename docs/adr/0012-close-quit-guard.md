@@ -28,10 +28,19 @@ with the app's existing Unsaved changes dialog.**
   `quit_guard_set_dirty` on every change, and Rust decides synchronously. A clean app closes and
   quits with no question and no IPC at all, so Windows behaviour without unsaved changes is
   untouched.
-- **One request at a time, and the answer clears the flag.** The pending request is a single slot,
+- **One question at a time, and the answer clears the flag.** The pending request is a single slot,
   so a double Cmd+Q asks once; Discard both performs the request and forgets the unsaved flag, so a
   close request raised during the teardown passes instead of asking again (no close loop). Keep
   editing clears the slot only, so the next attempt asks again.
+- **There is never more than one Unsaved changes question on screen** (owner 2026-12-09). The
+  Editor's own question (its Close, opening another image, the Pack Manager's open) is the guard's
+  question — one function, `confirmDiscard`, which shares one in-flight promise. An asker that
+  arrives while it is up joins it rather than stacking an identical copy: a Cmd+Q, the red button or
+  a Dock Quit under the Editor's Close question asks nothing new, and an Editor Close under the
+  guard's question does not either. The one answer answers every asker — Discard does the Editor's
+  discard *and* lets the held close or quit proceed, Keep editing and Esc keep the session and drop
+  it. Any other dialog being open (a save, Settings) changes nothing; this question shows above it
+  as before. The sharing lives in the webview, so Rust's half is untouched.
 - **The app and the window are brought forward before the question, and a held request can be
   repeated.** A quit can arrive with the window minimised or the app hidden (Dock > Quit, Cmd+Q after
   Cmd+H), so the hold shows the application first (`AppHandle::show`, macOS's `unhide:`, on that
@@ -70,6 +79,14 @@ with the app's existing Unsaved changes dialog.**
   AppKit's own implementation, and whether a real Cmd+Q is held and still quits once discarded are
   not, and rest on the owner's check of the running app.
 - The mirror is one IPC call per unsaved-cleanness change, not per edit.
+- **A joined Discard reaches Rust while the Editor's own flow is still running, and that is safe.**
+  When the question was the Editor's and a close or quit joined it, Discard resolves two awaits from
+  one click: the Editor's close (or open-instead) flow, and the guard's answer, which closes the
+  window or exits. Whichever resumes first, nothing half-done is left behind: a discard writes
+  nothing — no save, no rename, no file on disk — and what the abandoned half still had to do is in
+  memory only (a React command, an image import's bookkeeping), so it goes with the webview. Nothing
+  asks a second time either: the answer clears Rust's flag itself, so the clean report the discarded
+  session sends afterwards finds nothing to hold.
 - Quitting through the guard runs `AppHandle::exit(0)` for the quit path, so AppKit's own
   `applicationWillTerminate:` does not run in that case; nothing in the app depends on it.
 - **Parked, as built pending the owner's decision: quitting does not ask the gone-origin question.**

@@ -257,6 +257,7 @@ the Windows system menu.
 - [SPM-115] A held close request with unsaved changes shows the app's existing Unsaved changes question (title, body and the Discard / Keep editing pair, word for word); Keep editing keeps the app open (the page answers Rust `proceed` false) and leaves the session open and unsaved, and a second request while the question is up asks nothing more; Discard lets the close through, once (the answer is `proceed` true), with no second question after it.
 - [SPM-115] A held quit request asks the same question; Esc, the safe choice, keeps the app open, and Discard lets the quit through.
 - [SPM-115] With nothing unsaved a held close or quit is let through at once, with no question — after an untouched open, and with no session at all.
+- [SPM-115] A held quit raised while the Editor's own Unsaved changes question is up (from its Close) joins it: exactly one question is on screen, not two. Keep editing keeps the app open (the page answers Rust `proceed` false) with the session still open and unsaved; Discard discards and lets the quit through (`proceed` true), with no second question after it.
 - [SPM-115] The Editor's flag reaches Rust: reported once at boot, true after an edit, false after a save, true after the next edit, false once Close ends the session.
 
 ### Native core and command contract (unit tests)

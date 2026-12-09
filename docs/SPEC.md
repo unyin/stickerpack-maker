@@ -1474,7 +1474,12 @@ pass.
   once, without a second question, **Keep editing** and Esc leave the app running with the session,
   its edits and its undo trail intact. With no unsaved changes the window closes and the app quits
   at once, as it always did. The question appears over whichever screen is showing: a session
-  survives switching tabs, so quitting from the Pack Manager discards it just the same. A save is
+  survives switching tabs, so quitting from the Pack Manager discards it just the same. There is
+  never more than one "Unsaved changes" question on screen (owner 2026-12-09): a close or quit
+  raised while the Editor's own one is already up — its Close, opening another image, the Pack
+  Manager's open — joins that question, and its one answer answers both, so Discard discards and
+  lets the close or quit through while Keep editing and Esc keep the session and drop it. Another
+  question being open (a save, Settings) changes nothing: this one still shows above it. A save is
   never started from this question — it offers exactly the two choices the Editor's own Close
   offers.
 - Thumbnail mode is the same editor with a canvas that starts at 100×100 (instead of

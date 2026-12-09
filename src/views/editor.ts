@@ -27,6 +27,7 @@ import { EXHAUSTED_TITLE } from "../editor/save";
 import { megabytes } from "../editor/view/download-text";
 import { EffectControls } from "../editor/view/effect-controls";
 import { confirmChoice } from "../react/app-dialog";
+import { sharedQuestion } from "../shared/shared-question";
 import type { StickerOrigin } from "../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../shared/thumbnail-origin";
 
@@ -149,13 +150,26 @@ export function openThumbnailFileInEditor(path: string, showEditor: () => void, 
   return editorController.openThumbnailFile(path, showEditor, origin);
 }
 
-/** The unsaved-changes question, worded for both Close and opening another image. */
-export function confirmDiscard(): Promise<boolean> {
-  return confirmChoice(
+/**
+ * The unsaved-changes question, worded for both Close and opening another
+ * image — and, since SPM-115, for a held window close or app quit, which asks
+ * through this same function. One at a time (owner 2026-12-09): a second asker
+ * that arrives while it is up joins the open question, and its one answer
+ * answers both. Sharing the promise is what keeps a Cmd+Q under the Editor's
+ * own question from stacking a second copy of it; the held close or quit then
+ * takes the same answer.
+ */
+const askUnsavedChanges = sharedQuestion((): Promise<boolean> =>
+  confirmChoice(
     "Unsaved changes",
     createElement("p", null, "The editor has unsaved changes. Do you want to discard these or continue editing?"),
     { actionLabel: "Discard", keepLabel: "Keep editing", danger: true },
-  );
+  ),
+);
+
+/** The unsaved-changes question; see `askUnsavedChanges` for the one-at-a-time rule. */
+export function confirmDiscard(): Promise<boolean> {
+  return askUnsavedChanges();
 }
 
 /**
