@@ -4191,6 +4191,7 @@ dependencies = [
  "fontdb",
  "image",
  "imageproc",
+ "objc2",
  "ort",
  "rusqlite",
  "rustybuzz",

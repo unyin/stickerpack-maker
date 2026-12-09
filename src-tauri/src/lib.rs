@@ -11,6 +11,11 @@ mod drag_commands;
 mod emoji_property;
 /// Pack Manager commands (SPM-3) over the Library core.
 mod pack_commands;
+/// The unsaved-changes guard on window close and app quit (SPM-115): its
+/// window-event hook, the macOS quit hook and the two commands.
+mod quit_commands;
+/// That guard's decision (SPM-115): Tauri-free, unit-tested.
+pub mod quit_guard;
 /// The Editor's save command (SPM-10): editor pixel work + the Library core.
 mod save_commands;
 /// The image clipboard (SPM-67): frame parsing and `ImageData` conversion,
@@ -117,6 +122,10 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(pack_commands::LibraryLock::default())
+        // The unsaved-changes guard (SPM-115): a close request is held while
+        // the Editor has unsaved changes, and this is where it is caught.
+        .manage(quit_guard::QuitGuard::new())
+        .on_window_event(quit_commands::on_window_event)
         .setup(|app| {
             build_main_window(app)?;
             let path = config_file_path(app.handle())?;
@@ -127,6 +136,11 @@ pub fn run() {
                 config: Mutex::new(cfg),
             });
             app.manage(ml::BackgroundRemover::new(model_cache_dir(app.handle())?, ml::model::MODEL));
+            // macOS quits through AppKit's own `terminate:` (Cmd+Q, the app
+            // menu, the Dock), which no Tauri event reports: the guard swaps
+            // it so a quit can be held (SPM-115, quit_commands::macos).
+            #[cfg(target_os = "macos")]
+            quit_commands::install_quit_hook(app.handle());
             #[cfg(feature = "e2e-seams")]
             e2e_seams::note("setup complete");
             Ok(())
@@ -187,6 +201,8 @@ pub fn run() {
             pack_commands::thumbnail_image,
             drag_commands::drag_sticker,
             drag_commands::drag_thumbnail,
+            quit_commands::quit_guard_set_dirty,
+            quit_commands::quit_guard_answer,
             #[cfg(feature = "e2e-seams")]
             e2e_seams::e2e_dialog_open,
         ])

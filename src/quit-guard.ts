@@ -1,0 +1,90 @@
+// The unsaved-changes guard on window close and app quit (SPM-115, SPEC §6):
+// the front end's half.
+//
+// The interception is Rust's (src-tauri/src/quit_commands.rs) because two of
+// the ways out cannot wait for a webview: on macOS, Cmd+Q, the app menu's Quit
+// and the Dock's Quit send `-[NSApplication terminate:]`, which quits in the
+// same call (and is NOT reported as Tauri's ExitRequested), and a window's
+// close request has to be prevented or the window is already gone. So Rust
+// holds the request, asks here, and performs it when told to.
+//
+// What this module does:
+// - keeps Rust's copy of "the Editor has unsaved changes" current: one flag on
+//   every change (`quit_guard_set_dirty`), so a clean app closes and quits with
+//   no question and no IPC at all;
+// - answers a held request (`spm://quit-requested`) with the app's existing
+//   unsaved-changes question — the one Close and the Pack Manager's open use —
+//   and reports the answer (`quit_guard_answer`): Discard closes or quits,
+//   Keep editing and Esc leave the app open.
+//
+// Installed once at app boot (src/main.ts), before the shell renders: the
+// Editor's controller is module state, so the flag follows a session whether
+// or not the Editor is the screen on show.
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { editorController } from "./editor/app/editor-controller";
+import { quitGuardAnswer, quitGuardDirty, quitGuardOutcome } from "./quit-guard-model";
+
+/** The event Rust sends when a close or quit is held (quit_commands.rs). */
+export const QUIT_REQUESTED_EVENT = "spm://quit-requested";
+
+/** Tell the Rust side whether the Editor has unsaved changes. */
+export function setQuitGuardDirty(dirty: boolean): Promise<void> {
+  return invoke<void>("quit_guard_set_dirty", { dirty });
+}
+
+/** Answer a held close or quit: true closes/quits, false keeps the app open. */
+export function answerQuitGuard(proceed: boolean): Promise<void> {
+  return invoke<void>("quit_guard_answer", { proceed });
+}
+
+/** What the guard asks of the app: the one question it shows. */
+export interface QuitGuardPorts {
+  /** The Editor's unsaved-changes question (src/views/editor.ts, the app's own). */
+  confirmDiscard(): Promise<boolean>;
+}
+
+/** The last flag Rust was told, so a notify that changed nothing sends nothing. */
+let reported: boolean | null = null;
+
+function reportDirty(): void {
+  const dirty = quitGuardDirty(editorController.session);
+  if (dirty === reported) return;
+  reported = dirty;
+  void setQuitGuardDirty(dirty).catch(() => {});
+}
+
+/**
+ * Install the guard's front end: the flag mirror and the answer to a held
+ * request. Called once, at app boot; outside a webview (a unit test, a plain
+ * page) the listen rejects and is ignored, and nothing else runs.
+ */
+export function installQuitGuard(ports: QuitGuardPorts): void {
+  // A request is being answered: its question is up, so a second request
+  // (a double Cmd+Q, a close while the question shows) changes nothing.
+  let asking = false;
+
+  async function handleRequest(): Promise<void> {
+    const outcome = quitGuardOutcome(quitGuardDirty(editorController.session), asking);
+    if (outcome.kind === "ignore") return;
+    if (outcome.kind === "proceed") {
+      // Nothing to lose (the changes were saved, discarded, or never made):
+      // no question, straight to the close or quit the user asked for.
+      await answerQuitGuard(true).catch(() => {});
+      return;
+    }
+    asking = true;
+    try {
+      const discard = await ports.confirmDiscard();
+      const proceed = quitGuardAnswer(discard) === "proceed";
+      await answerQuitGuard(proceed).catch(() => {});
+    } finally {
+      asking = false;
+    }
+  }
+
+  editorController.subscribe(reportDirty);
+  reportDirty();
+  void listen(QUIT_REQUESTED_EVENT, () => void handleRequest()).catch(() => {});
+}
