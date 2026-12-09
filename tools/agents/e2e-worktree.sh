@@ -36,6 +36,9 @@
 #   A fresh pid-less lock counts as held (its owner may not have written the pid yet).
 # - No process is ever looked up by a command-line pattern (no `pgrep -f`, no
 #   `ps | grep`): only pids that were captured are used.
+# - On macOS the run holds `caffeinate -i -w <script pid>` so the Mac cannot idle-sleep mid-run
+#   (SPM-122): a sleep freezes Chromium and bun, and the test that straddles it times out
+#   (a 58 s and a 152 s sleep were the 58 s and 152 s "timeouts"). It is stopped by pid.
 #
 # Portable: stock bash 3.2 (macOS) and bash 5 (Linux).
 
@@ -136,10 +139,18 @@ if ! mkdir "$lock" 2>/dev/null; then
   rm -rf "$lock.stale.$$"
   mkdir "$lock" 2>/dev/null || { echo "e2e-worktree: an e2e run is already in progress in $wt (it took the lock at the same moment)." >&2; exit 2; }
 fi
-trap 'rm -rf "$lock"' EXIT
+caff=
+trap 'rm -rf "$lock"; [ -n "$caff" ] && kill "$caff" 2>/dev/null' EXIT
 echo $$ > "$lock/pid" 2>/dev/null || { trap - EXIT; echo "e2e-worktree: lost the lock to another run in $wt; try again." >&2; exit 2; }
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# Keep the Mac awake for the life of this script (display sleep is fine, system idle sleep is not).
+# caffeinate exits by itself when the script's pid goes away, and the EXIT trap stops it by pid too.
+if [ "$(uname -s)" = Darwin ] && command -v caffeinate >/dev/null 2>&1; then
+  caffeinate -i -w $$ >/dev/null 2>&1 &
+  caff=$!
+fi
 
 logdir=${E2E_LOG_DIR:-${TMPDIR:-/tmp}}
 log="$logdir/spm-e2e-$(basename "$wt").out"
