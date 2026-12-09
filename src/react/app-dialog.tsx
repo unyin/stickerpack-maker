@@ -100,7 +100,13 @@ export function openDialog<T>(
     close(value) {
       if (done) return;
       done = true;
-      // Let the key or click finish bubbling with the modal guard still on.
+      // The entry leaves the stack only in a microtask, so the click or key
+      // that closed this dialog finds it still open while it bubbles to the
+      // elements around it. A listener on `document` may never see that event
+      // at all — the Esc a dialog dismisses itself with does not get there
+      // (SPM-115 review r8) — so that order must not be the only thing keeping
+      // such a listener off the canvas: the Editor's ladder also drops an Esc
+      // another handler has already consumed.
       queueMicrotask(() => {
         const index = stack.indexOf(entry);
         const wasTop = index === stack.length - 1;

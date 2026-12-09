@@ -35,6 +35,19 @@ function note(e: Ed) {
   return e.page.locator("[data-slot=dialog-content] [data-slot=quit-note]");
 }
 
+/**
+ * The cut region the view holds, in the shape the Editor's own Esc would
+ * change (it clears a region first): null when there is none.
+ */
+function cutRegion(e: Ed) {
+  return e.page.evaluate(() => {
+    const region = (globalThis as any).__spmController.session.region;
+    if (!region) return null;
+    if (region.kind === "compose") return { kind: "compose", contributions: region.contributions.length };
+    return { kind: region.kind, points: region.points.map((p: any) => [p.x, p.y]) };
+  });
+}
+
 /** The answers the page has sent Rust, in order: true closed/quit, false stayed. */
 function answers(e: Ed): Promise<boolean[]> {
   return e.backend((b) => b.calls.filter((c: any) => c.cmd === "quit_guard_answer").map((c: any) => c.info.proceed));
@@ -333,7 +346,7 @@ e2e("[SPM-115] the held flag reaches Rust: guarded after an edit, still guarded 
   expect(await flags(e), "Close leaves no session, so nothing to ask about").toEqual([false, true, false]);
 });
 
-e2e("[SPM-115] a dialog blocks the Editor's editing shortcuts: Cmd+Z under the question leaves the session and its undo trail alone, and undoes once the question is gone", async (e) => {
+e2e("[SPM-115] a dialog blocks the Editor's editing shortcuts and a paste under it: Cmd+Z and Ctrl+V leave the session, its undo trail and its layers alone, Ctrl+S still opens Save above the question, Esc closes the question and nothing behind it, and both keys are live once it is gone", async (e) => {
   await e.openImage(FIX.square);
   await e.dragDoc([256, 256], [262, 258]); // one Move layer step: unsaved changes
   expect(await e.dirty()).toBe(true);
@@ -359,6 +372,34 @@ e2e("[SPM-115] a dialog blocks the Editor's editing shortcuts: Cmd+Z under the q
   expect(await dlg.count(), "the question is still up").toBe(1);
   expect(await answers(e), "and nothing was answered for it").toEqual([]);
 
+  // ---- Ctrl+V under the question adds no layer either (SPM-115 review r8) ----
+  // A synthetic paste carrying a PNG, as canvas.e2e's and rightpanel.e2e's do;
+  // the real clipboard belongs to the owner.
+  const layersBefore = (await e.layers()).length;
+  await e.page.evaluate(() => {
+    const file = (window as any).__e2e.backend.files.get("C:\\fixtures\\small.png");
+    const dt = new DataTransfer();
+    dt.items.add(new File([file.bytes], "clip.png", { type: "image/png" }));
+    document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await e.settle(250);
+  expect(await e.layers(), "the paste under the question added nothing").toHaveLength(layersBefore);
+  expect(await dlg.count(), "and the question is still up").toBe(1);
+  expect(await e.dirty(), "with the session as unsaved as it was").toBe(true);
+
+  // ---- Ctrl+S is the one key that still works under it (the owner's rule) ----
+  await e.page.keyboard.press("ControlOrMeta+s");
+  await e.page.waitForSelector("[data-slot=dialog-content] h2:has-text('Save sticker')");
+  expect(await dlg.count(), "the save dialog opened above the question, which stays up").toBe(2);
+  expect(await e.page.locator("[data-slot=dialog-content] h2").allInnerTexts(), "in that order").toEqual([
+    "Unsaved changes",
+    "Save sticker",
+  ]);
+  await e.page.locator("[data-slot=dialog-content] button:has-text('Cancel')").click();
+  await e.settle(250);
+  expect(await dlg.count(), "dismissed, with the question still underneath").toBe(1);
+  expect(await dlg.locator("h2").innerText()).toBe("Unsaved changes");
+
   // ---- The question gone: the same two keys do what they always did ----
   await dlg.locator("button:has-text('Keep editing')").click();
   await e.settle(250);
@@ -370,4 +411,34 @@ e2e("[SPM-115] a dialog blocks the Editor's editing shortcuts: Cmd+Z under the q
   await e.page.keyboard.press("r");
   await e.settle(150);
   expect(await pressed(), "and the tool key is live again").toEqual(["Rectangle"]);
+
+  // ---- Esc under the question is the dialog's own, and stops there (SPM-115 review r8) ----
+  // A cut region and its tool, which the Editor's own Esc would take: it clears
+  // a cut region before anything else, so the region still being there is what
+  // proves the key that dismissed the question never reached the ladder.
+  await e.page.keyboard.press("v"); // Move, with no dialog: live again
+  await e.settle(150);
+  await e.dragDoc([256, 256], [270, 268]); // one more edit: unsaved again
+  await e.page.keyboard.press("r"); // Rectangle, for a cut region
+  await e.settle(150);
+  await e.dragDoc([200, 200], [300, 300]);
+  expect(await e.dirty(), "unsaved, so the close is held").toBe(true);
+  const cut = await cutRegion(e);
+  expect(cut, "a cut region to lose").not.toBeNull();
+
+  await request(e);
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText(), "the unsaved-changes question").toBe("Unsaved changes");
+  await e.page.keyboard.press("Escape");
+  await e.settle(250);
+  expect(await dlg.count(), "Esc closed the question, its own way").toBe(0);
+  expect(await answers(e), "and answered Keep editing, the safe choice").toEqual([false, false]);
+  expect(await cutRegion(e), "the region behind the question is untouched").toEqual(cut);
+  expect(await pressed(), "and so is the tool").toEqual(["Rectangle"]);
+
+  // With nothing open the same key does what it always did — so the region
+  // above was really there to lose, and the assertion above is not vacuous.
+  await e.page.keyboard.press("Escape");
+  await e.settle(200);
+  expect(await cutRegion(e), "with no dialog the Editor's own Esc clears it").toBeNull();
 });

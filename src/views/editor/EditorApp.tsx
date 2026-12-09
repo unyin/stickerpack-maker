@@ -90,6 +90,14 @@ export function EditorApp() {
   // and the shortcut contracts rest on it.
   useLayoutEffect(() => {
     const keydown = (e: KeyboardEvent): void => {
+      // An Esc another handler has already consumed is not this ladder's
+      // (SPM-115 review r8): a dialog dismisses itself with the Esc it takes,
+      // and that Esc must not also clear the selection, a cut region or an
+      // effect tool behind the question. Esc only — a blanket check is not
+      // safe: Base UI prevents every key it keeps inert on a disabled but
+      // focusable button (a Redo that just became disabled still holds focus),
+      // and Ctrl+S must keep saving under a question (owner 2026-12-09).
+      if (e.defaultPrevented && e.key === "Escape") return;
       const current = controller.session;
       // Ctrl+S never reaches the webview's own "save page", even while busy.
       if (isSaveShortcut(e)) e.preventDefault();
@@ -198,7 +206,12 @@ export function EditorApp() {
 
     // Ctrl+V with an image on the clipboard adds it as a layer (SPM-9).
     const paste = (e: ClipboardEvent): void => {
-      if (!controller.session || controller.busy || controller.textOverlay?.isOpen || isTextTarget(e.target)) return;
+      // A dialog blocks the paste too (SPM-115 review r8): the same rule as
+      // the ladder's gate above — the session must not change under a question
+      // being answered about it, and a pasted layer under the question is one.
+      // A paste into a field inside the dialog still returns here without
+      // `preventDefault`, so it types as it always did.
+      if (!controller.session || controller.busy || controller.textOverlay?.isOpen || isTextTarget(e.target) || dialogOpen()) return;
       const item = [...(e.clipboardData?.items ?? [])].find((i) => i.kind === "file" && i.type.startsWith("image/"));
       const file = item?.getAsFile();
       e.preventDefault();
