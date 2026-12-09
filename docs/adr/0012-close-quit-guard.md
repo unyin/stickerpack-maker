@@ -31,9 +31,12 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   nothing, however often it was pressed, and neither the guard nor the 2 s fallback ever got a press.
   So the guard swaps `-[NSApplication sendEvent:]` too, and hands a Cmd+Q key down to
   `[[NSApp mainMenu] performKeyEquivalent:]` first: taken, the event is finished; not taken, AppKit's
-  own `sendEvent:` runs as it always did. No other event is touched. Going through the menu keeps
-  AppKit's own rules — an item that is disabled or fails validation does not fire — and its Quit
-  action is `terminate:`, so every press lands in the guarded hook. tao runs the app as `TaoApp`, its
+  own `sendEvent:` runs as it always did. No other event is touched, and a Cmd+Q here is the plain
+  chord — Command+"q" with no Shift, Option or Control beside it, which is the Quit item's own key
+  equivalent. A chord that adds one of those quits nothing, so the hook leaves it, and its
+  autorepeats, to AppKit. Going through the menu keeps AppKit's own rules — an item that is disabled
+  or fails validation does not fire — and its Quit action is `terminate:`, so every press lands in the
+  guarded hook. tao runs the app as `TaoApp`, its
   own `NSApplication` subclass, whose `sendEvent:` override handles Command key-*ups* itself and
   passes everything else to `super`; the swap is on that path, after tao's own work, and affects no
   event tao handles itself. The Dock's Quit and the app menu's Quit are an Apple event and a menu
@@ -192,8 +195,11 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   predicates that decide what an event is; the install-once guard, the fall-throughs to AppKit's own
   implementations, and whether a real Cmd+Q — on a live page and on a page stuck in a script — is held
   and still quits once discarded are not, and rest on the owner's check of the running app.
-  A Cmd+Q under a native modal panel (the open/save panels the app raises) is offered to the menu the
-  same way; AppKit's own item validation decides, as it does for AppKit's route.
+  A Cmd+Q under the app's native open panel (the only native panel it raises; the Editor's Save is its
+  own HTML dialog) is offered to the menu the same way; AppKit's own item validation decides, as it
+  does for AppKit's route. That case is not driven — no test and no Mac-check row has a native panel
+  up while Cmd+Q is pressed — so it rests on the hook being in the dispatch path, not on an
+  observation.
 - **The second-press rule is decided in Rust and unit-tested there** (`QuitGuard::begin`, given the
   caller's `Instant` so the tests need no sleeping: a second close or quit under a shown question
   performs the held request; before the mark a press is held, and so is a quit that joins a held

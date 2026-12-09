@@ -259,6 +259,14 @@ mod macos {
     /// `NSEventModifierFlagCommand` (`1 << 20`), spelled out for the same
     /// reason.
     const MODIFIER_COMMAND: usize = 1 << 20;
+    /// `NSEventModifierFlagShift`, `NSEventModifierFlagControl` and
+    /// `NSEventModifierFlagOption` (`1 << 17`, `1 << 18`, `1 << 19`). A quit key
+    /// carries none of them: the Quit item's key equivalent is Command+"q"
+    /// alone.
+    const MODIFIER_SHIFT: usize = 1 << 17;
+    const MODIFIER_CONTROL: usize = 1 << 18;
+    const MODIFIER_OPTION: usize = 1 << 19;
+    const MODIFIER_NOT_A_QUIT: usize = MODIFIER_SHIFT | MODIFIER_CONTROL | MODIFIER_OPTION;
 
     pub fn install(app: &AppHandle) {
         let _ = APP.set(app.clone());
@@ -279,7 +287,9 @@ mod macos {
                 return;
             };
             let Some(send_event) = class.instance_method(sel!(sendEvent:)) else {
-                eprintln!("quit guard: NSApplication has no sendEvent:, so Cmd+Q waits on the page");
+                // Nothing is swapped below this point, so no quit is guarded at
+                // all — not just the Cmd+Q the sendEvent: half is for.
+                eprintln!("quit guard: NSApplication has no sendEvent:, so app quits are unguarded");
                 return;
             };
             if ORIGINAL.set(terminate.implementation()).is_err() {
@@ -313,11 +323,14 @@ mod macos {
     }
 
     /// Whether `event` is a Cmd+Q key down: a key down, Command among its
-    /// modifiers, and the character it types (its modifiers ignored) is "q".
-    /// Both the press and its autorepeats answer here; `is_autorepeat` tells
-    /// them apart. Everything else is none of the hook's business: another key
-    /// held down under Command, a key down that is not Cmd+Q, or an event of
-    /// any other kind at all.
+    /// modifiers and no Shift, Option or Control beside it, and the character it
+    /// types (its modifiers ignored) is "q". Both the press and its autorepeats
+    /// answer here; `is_autorepeat` tells them apart. Everything else is none of
+    /// the hook's business: another key held down under Command, a chord that
+    /// only adds a modifier to Command (`Shift+Cmd+Q` above all — the Quit item's
+    /// key equivalent is Command+"q" alone, so the menu takes none of those and
+    /// their autorepeats stay AppKit's), a key down that is not Cmd+Q, or an
+    /// event of any other kind at all.
     ///
     /// # Safety
     ///
@@ -337,7 +350,7 @@ mod macos {
                 return false;
             }
             let modifiers: usize = msg_send![event, modifierFlags];
-            if modifiers & MODIFIER_COMMAND == 0 {
+            if modifiers & MODIFIER_COMMAND == 0 || modifiers & MODIFIER_NOT_A_QUIT != 0 {
                 return false;
             }
             let typed: *mut AnyObject = msg_send![event, charactersIgnoringModifiers];
@@ -495,8 +508,9 @@ mod macos {
         /// A key-down `NSEvent` as AppKit builds one
         /// (`+keyEventWithType:location:…`), with no dispatch and no window:
         /// what the key types is both its characters and its
-        /// characters-ignoring-modifiers.
-        unsafe fn key_event(characters: &str, repeat: bool, command: bool) -> *mut AnyObject {
+        /// characters-ignoring-modifiers, and `modifiers` is the event's own
+        /// modifier flags (Command, and any other the chord carries).
+        unsafe fn key_event(characters: &str, repeat: bool, modifiers: usize) -> *mut AnyObject {
             let typed = CString::new(characters).expect("no NUL in a fixture");
             // SAFETY: an NSString from a valid C string, then an event from it;
             // NSEvent is registered by AppKit, which is loaded with the binary.
@@ -507,7 +521,7 @@ mod macos {
                     class(c"NSEvent"),
                     keyEventWithType: KEY_DOWN,
                     location: CGPoint { x: 0.0, y: 0.0 },
-                    modifierFlags: if command { MODIFIER_COMMAND } else { 0 },
+                    modifierFlags: modifiers,
                     timestamp: 0.0f64,
                     windowNumber: 0isize,
                     context: std::ptr::null_mut::<AnyObject>(),
@@ -529,32 +543,36 @@ mod macos {
             // read back by the predicate.
             unsafe {
                 assert!(
-                    repeat_of_quit_key(key_event("q", true, true)),
+                    repeat_of_quit_key(key_event("q", true, MODIFIER_COMMAND)),
                     "a held Cmd+Q: the answer must be one question and one quit, not one per repeat"
                 );
                 assert!(
-                    !repeat_of_quit_key(key_event("q", false, true)),
+                    !repeat_of_quit_key(key_event("q", false, MODIFIER_COMMAND)),
                     "the press itself is a request"
                 );
                 assert!(
-                    !repeat_of_quit_key(key_event("a", true, true)),
+                    !repeat_of_quit_key(key_event("a", true, MODIFIER_COMMAND)),
                     "another key autorepeating under Command"
                 );
                 assert!(
-                    !repeat_of_quit_key(key_event("a", true, false)),
+                    !repeat_of_quit_key(key_event("a", true, 0)),
                     "another key autorepeating without Command"
                 );
                 assert!(
-                    !repeat_of_quit_key(key_event("q", true, false)),
+                    !repeat_of_quit_key(key_event("q", true, 0)),
                     "q autorepeating without Command"
                 );
                 assert!(
-                    !repeat_of_quit_key(key_event("\u{7f}", true, true)),
+                    !repeat_of_quit_key(key_event("\u{7f}", true, MODIFIER_COMMAND)),
                     "a repeating Delete under Command"
                 );
                 assert!(
-                    repeat_of_quit_key(key_event("Q", true, true)),
-                    "Cmd+Shift+Q types a capital Q, and is still the quit key"
+                    repeat_of_quit_key(key_event("Q", true, MODIFIER_COMMAND)),
+                    "a capital Q under Command (Caps Lock, or a layout that spells it so) is the quit key"
+                );
+                assert!(
+                    !repeat_of_quit_key(key_event("q", true, MODIFIER_COMMAND | MODIFIER_SHIFT)),
+                    "Shift+Cmd+Q quits nothing, so its repeats stay AppKit's"
                 );
             }
         }
@@ -586,17 +604,35 @@ mod macos {
         /// a Cmd+Q key down is the quit key: every other event — a menu click's
         /// mouse-down with Command held above all — answers "not mine" without
         /// being asked a key-only question (AppKit raises for those, and the
-        /// raise drops the quit it was called for).
+        /// raise drops the quit it was called for). A chord that adds Shift,
+        /// Option or Control to Command is not the quit key either: the Quit
+        /// item's key equivalent is Command+"q" alone, so those chords take
+        /// AppKit's own route untouched, their autorepeats included.
         #[test]
         fn nothing_but_a_cmd_q_key_down_is_the_quit_key() {
             // SAFETY: every event below is built by AppKit itself and only
             // read back by the predicates.
             unsafe {
-                assert!(is_quit_key(key_event("q", false, true)), "the press");
-                assert!(is_quit_key(key_event("q", true, true)), "its autorepeats");
-                assert!(is_quit_key(key_event("Q", false, true)), "Shift+Cmd+Q types Q");
-                assert!(!is_quit_key(key_event("q", false, false)), "Q without Command");
-                assert!(!is_quit_key(key_event("a", false, true)), "another key under Command");
+                assert!(is_quit_key(key_event("q", false, MODIFIER_COMMAND)), "the press");
+                assert!(is_quit_key(key_event("q", true, MODIFIER_COMMAND)), "its autorepeats");
+                assert!(
+                    is_quit_key(key_event("Q", false, MODIFIER_COMMAND)),
+                    "a capital Q under Command is still the quit key"
+                );
+                assert!(!is_quit_key(key_event("q", false, 0)), "Q without Command");
+                assert!(!is_quit_key(key_event("a", false, MODIFIER_COMMAND)), "another key under Command");
+                assert!(
+                    !is_quit_key(key_event("Q", false, MODIFIER_COMMAND | MODIFIER_SHIFT)),
+                    "Shift+Cmd+Q is not the quit key"
+                );
+                assert!(
+                    !is_quit_key(key_event("q", false, MODIFIER_COMMAND | MODIFIER_OPTION)),
+                    "Option+Cmd+Q is not the quit key"
+                );
+                assert!(
+                    !is_quit_key(key_event("q", false, MODIFIER_COMMAND | MODIFIER_CONTROL)),
+                    "Ctrl+Cmd+Q is not the quit key"
+                );
                 assert!(!is_quit_key(mouse_event(true)), "a mouse event, Command held or not");
                 assert!(!is_quit_key(mouse_event(false)), "a mouse event, Command held or not");
                 assert!(!repeat_of_quit_key(mouse_event(true)), "and it is no repeat either");
