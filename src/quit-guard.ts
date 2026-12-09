@@ -26,8 +26,8 @@
 //   from then on a second Cmd+Q or a second window close is the owner's
 //   Discard: it closes or quits at once, with nothing more asked (owner
 //   2026-12-09) — and, once at boot, that this page has just loaded
-//   (`quit_guard_page_loaded`), so a page reloaded under the question inherits
-//   neither its mark nor the 2 seconds a press then has to count anyway.
+//   (`quit_guard_page_loaded`), which drops any request the page it replaced
+//   was asked: a reloaded page is never handed the question that page lost.
 //
 // Installed once at app boot (src/main.ts), before the shell renders: the
 // Editor's controller is module state, so the flag follows a session whether
@@ -45,9 +45,9 @@ import { setQuitNoteVisible } from "./shared/quit-note";
 export const QUIT_REQUESTED_EVENT = "spm://quit-requested";
 
 /**
- * What Rust says about the held request: whether it is a quit. Only a quit can
- * be discarded by pressing again, so only a quit's question carries the note
- * under the buttons (owner 2026-12-09).
+ * What Rust says about the held request: whether it is a quit. The note under
+ * the buttons names ⌘Q, so only a quit's question carries it — a second close
+ * discards just the same, but says nothing about a key (owner 2026-12-09).
  */
 export interface QuitRequested {
   readonly quit: boolean;
@@ -75,11 +75,12 @@ export function quitGuardShown(): Promise<void> {
 }
 
 /**
- * Tell Rust this page has just loaded and has nothing on screen: the mark a
- * page that reloaded under the question left must not survive it, or the next
- * quit press would quit a session nobody was asked about. Sent once, at boot —
- * never with a flag report, which the same page sends while its question stays
- * up.
+ * Tell Rust this page has just loaded and has nothing on screen. A request the
+ * page that was replaced was asked is dropped with it — the slot, its mark and
+ * its 2 seconds — because this page never saw it: the next guarded press takes
+ * a fresh slot and is announced here, so a reload can never hand a press the
+ * discard of a question nothing showed. Sent once, at boot — never with a flag
+ * report, which the same page sends while its question stays up.
  */
 export function quitGuardPageLoaded(): Promise<void> {
   return invoke<void>("quit_guard_page_loaded");
@@ -87,8 +88,9 @@ export function quitGuardPageLoaded(): Promise<void> {
 
 /**
  * The app's two questions, as the guard asks them: the Editor's own, from
- * src/views/editor.ts, where their wording lives (and where both are shared,
- * so a question already up is joined rather than stacked).
+ * src/views/editor.ts, where their wording lives (and where the two share one
+ * slot, so a question already up — of either kind — is joined rather than
+ * stacked).
  */
 export interface QuitGuardPorts {
   /** The Editor's unsaved-changes question. */

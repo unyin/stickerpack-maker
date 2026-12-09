@@ -66,7 +66,7 @@ const GONE_QUESTION =
 
 /**
  * Open the first sticker of `pack` with Edit, in the Pack Manager, and — when
- * `delete` is set — delete that sticker behind the app's back, as the sheet's
+ * `erase` is set — delete that sticker behind the app's back, as the sheet's
  * gone-origin slot does. Leaves a CLEAN session whose origin sticker is gone,
  * or still there.
  */
