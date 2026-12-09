@@ -6,7 +6,7 @@ variable. Each one runs on macOS's stock bash 3.2 and on Linux.
 
 | Script | Role |
 | --- | --- |
-| `e2e-worktree.sh <worktree> [port] [file ...]` | The only way to run the Playwright e2e suite in a worktree. Own port, full log to a file, summary printed. No file: the whole suite. |
+| `e2e-worktree.sh <worktree> [port] [file ...]` | The only way to run the Playwright e2e suite in a worktree. Own port, full log to a file, summary printed. On macOS it keeps the Mac awake for the run. No file: the whole suite. |
 | `run-vibe-task.sh <worktree> <brief> <tag>` | A brief in a fresh headless Vibe session. A Mistral `infrastructure_failure` is retried in a fresh session that continues the work, up to 8 times, 90 s apart. |
 | `vibe-watch.sh <worktree> ...` | Watchdog for runs started by `run-vibe-task.sh`: stalls, model-completion failures, Vibe's WARN/ERROR log lines, exits, a status line every 20 minutes. |
 | `run-opencode-task.sh <worktree> <brief> <tag> [provider/model#variant]` | A brief in a headless OpenCode session, with a time limit and a hang check (process CPU and file changes, never the log). |

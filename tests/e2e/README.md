@@ -20,8 +20,13 @@ the table, under a name that is a real file. The results of the last full run ar
 
 ## Run
 
+Run the suite through the script, from the main checkout: `tools/agents/e2e-worktree.sh <worktree> [port] [file ...]`
+(no file: everything, about 11 minutes; with files: just those). On a Mac it holds `caffeinate -i` for the run (see
+below). The raw commands below are for reference: on a Mac they must run inside `caffeinate -i`, or the Mac may
+idle-sleep mid-run.
+
 ```sh
-bun run e2e                 # everything, about 5-6 minutes
+bun run e2e                 # everything, about 11 minutes
 bun run e2e:sheet           # the screenshot sheet: one PNG per screen and dialog per theme, in tests/e2e/sheet-output/{light,dark}/ plus index.html (gitignored)
 bun test --preload ./tests/e2e/harness/preload.ts ./tests/e2e/text.e2e.ts   # one file
 bun test --preload ./tests/e2e/harness/preload.ts ./tests/e2e/*.e2e.ts -t "#32"   # one item
@@ -50,6 +55,7 @@ after Vite's socket drops). The Mac idle-sleeps on battery two minutes after the
 `caffeinate` held by an agent session lapses after a few minutes. `tools/agents/e2e-worktree.sh` therefore
 holds `caffeinate -i -w <its pid>` for the whole run: run e2e only through it. `pmset -g log` shows a sleep
 as "Entering Sleep state" / "Wake" lines; compare them with the run's time span when a test times out.
+Closing the lid still sleeps the Mac: `caffeinate -i` does not prevent clamshell sleep, so keep the lid open.
 
 ### S-02's reference images
 
