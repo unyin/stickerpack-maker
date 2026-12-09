@@ -145,6 +145,15 @@ pub fn quit_guard_shown(guard: tauri::State<'_, QuitGuard>) {
     guard.set_shown();
 }
 
+/// A freshly loaded page's report, sent once at boot (src/quit-guard.ts): it
+/// has nothing on screen, so the mark the page it replaced left is void and the
+/// next quit press is asked again. Sent by the page, never by a flag report:
+/// the same page keeps its question up while the flag changes under it.
+#[tauri::command]
+pub fn quit_guard_page_loaded(guard: tauri::State<'_, QuitGuard>) {
+    guard.page_loaded();
+}
+
 /// Hold a macOS quit (Cmd+Q, the app menu's Quit, the Dock's Quit) before
 /// AppKit terminates the app, and let it through again once the user answered
 /// Discard. Called once from `run()`'s setup, after the window exists.
@@ -197,18 +206,24 @@ mod macos {
         }
     }
 
-    /// Whether AppKit is delivering an autorepeat of a held-down key: the
-    /// application's current event is a key down whose `isARepeat` is YES.
-    /// Holding Cmd+Q down sends `terminate:` once per repeat, and a repeat is
-    /// not another press of the user's. No current event (a Dock or app-menu
-    /// click) and any event that is not a key down are real presses.
-    unsafe fn key_is_repeating(this: *mut AnyObject) -> bool {
+    /// Whether AppKit is delivering an autorepeat of Cmd+Q itself: the
+    /// application's current event is a key down, it is a repeat, Command is
+    /// among its modifiers, and the character it types (modifiers ignored) is
+    /// "q". Holding Cmd+Q down sends `terminate:` once per repeat, and a repeat
+    /// is not another press of the user's. Everything else is a press: no
+    /// current event (a Dock or app-menu click), another key held down while
+    /// Quit is chosen from a menu, or a key down that is not Cmd+Q.
+    unsafe fn quit_key_is_repeating(this: *mut AnyObject) -> bool {
         /// `NSEventTypeKeyDown`, spelled out so no AppKit bindings come with
         /// the swap (objc2-app-kit's `NSEventType::KeyDown` is 10).
         const KEY_DOWN: usize = 10;
+        /// `NSEventModifierFlagCommand` (`1 << 20`), spelled out for the same
+        /// reason.
+        const MODIFIER_COMMAND: usize = 1 << 20;
         // SAFETY: `this` is the NSApplication AppKit sent `terminate:` to;
-        // `-currentEvent` returns the event it is dispatching (or nil), and
-        // every NSEvent answers `-type` and `-isARepeat`.
+        // `-currentEvent` returns the event it is dispatching (or nil), and a
+        // key-down NSEvent answers `-type`, `-isARepeat`, `-modifierFlags` and
+        // `-charactersIgnoringModifiers` (an NSString, nil when there is none).
         unsafe {
             let event: *mut AnyObject = msg_send![this, currentEvent];
             if event.is_null() {
@@ -216,7 +231,31 @@ mod macos {
             }
             let kind: usize = msg_send![event, type];
             let repeat: bool = msg_send![event, isARepeat];
-            kind == KEY_DOWN && repeat
+            if kind != KEY_DOWN || !repeat {
+                return false;
+            }
+            let modifiers: usize = msg_send![event, modifierFlags];
+            if modifiers & MODIFIER_COMMAND == 0 {
+                return false;
+            }
+            let typed: *mut AnyObject = msg_send![event, charactersIgnoringModifiers];
+            if typed.is_null() {
+                return false;
+            }
+            // "q" however the layout or the shift state spells it: lowercase
+            // first, then the single character, through NSString's own
+            // `-lowercaseString`, `-length` and `-characterAtIndex:` so that no
+            // AppKit or Foundation bindings come with the swap.
+            let lowercased: *mut AnyObject = msg_send![typed, lowercaseString];
+            if lowercased.is_null() {
+                return false;
+            }
+            let length: usize = msg_send![lowercased, length];
+            if length != 1 {
+                return false;
+            }
+            let first: usize = msg_send![lowercased, characterAtIndex: 0usize];
+            first == usize::from(b'q')
         }
     }
 
@@ -227,7 +266,7 @@ mod macos {
         // Holding Cmd+Q down autorepeats, and every repeat arrives here as
         // another quit request: swallowed whole, so a held key asks one
         // question and quits nothing. Only the press itself is a request.
-        if unsafe { key_is_repeating(this) } {
+        if unsafe { quit_key_is_repeating(this) } {
             return;
         }
         if let Some(app) = APP.get() {

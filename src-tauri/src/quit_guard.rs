@@ -2,7 +2,7 @@
 //!
 //! One session may hold unsaved changes, and until this module nothing held a
 //! close or a quit: the window went away and the work with it. The guard is
-//! two facts and one decision:
+//! three facts and one decision:
 //!
 //! - `dirty` — the webview's copy of the Editor's unsaved-changes flag, sent
 //!   on every change (`quit_guard_set_dirty`). Rust has to know it
@@ -19,7 +19,8 @@
 //!   pressing Cmd+Q again under the quit's own question quits at once. Before
 //!   the report a press is only another request, because a page that lost its
 //!   question must be told again — never have the session quitted under it
-//!   unseen.
+//!   unseen. Only a freshly loaded page clears it (`quit_guard_page_loaded`):
+//!   that page is the running one, and it has nothing on screen.
 //!
 //! Tauri-free and unit-tested; `crate::quit_commands` wires it to the event
 //! loop, the commands and the macOS quit hook.
@@ -100,23 +101,30 @@ impl QuitGuard {
     }
 
     /// The Editor's unsaved-changes flag, as the webview last reported it.
-    /// Only the flag: a clean report leaves the pending slot alone, because the
-    /// question may still be up in the page (a save that finishes under it) and
-    /// its Discard has to perform the request the user asked for — nothing is
-    /// unsaved by then, so closing or quitting is exactly what a clean app does.
-    /// A request that arrives while clean passes anyway (`begin`), and a stale
-    /// slot is not a dead end: once the Editor is dirty again the next request
-    /// is held and re-announced, which tells a page that never saw the question
-    /// to ask it.
+    /// Nothing else: the flag can change under a question that is still on
+    /// screen (a save finishing above it, the undo after that save), and the
+    /// question keeps the answer the user is about to give, so neither the slot
+    /// nor the mark goes with it — a save that lands under the dialog leaves
+    /// its Discard performing the request the user asked for (nothing is
+    /// unsaved by then, so closing or quitting is exactly what a clean app
+    /// does), and an edit after it leaves the second press a Discard.
     ///
-    /// The shown mark goes with every report, because a report is the running
-    /// page's own word and the mark was the last page's: a page that reloaded
-    /// under the question reports its flag with nothing on screen, and the
-    /// press after it must ask again rather than quit unseen. A save under the
-    /// question clears the mark too, which costs nothing — the session it
-    /// leaves is clean, so the next quit passes wherever the mark stands.
+    /// A stale slot is not a dead end either: while the app is clean a request
+    /// passes anyway (`begin`), and once the Editor is dirty again the next
+    /// request is held and re-announced, which tells a page that never saw the
+    /// question to ask it.
     pub fn set_dirty(&self, dirty: bool) {
         self.dirty.store(dirty, Ordering::SeqCst);
+    }
+
+    /// A freshly loaded page is reporting in: whatever mark the page it
+    /// replaced left is void, because this page has nothing on screen yet. It
+    /// is the one report that speaks for a page rather than for the flag, so it
+    /// is what a reload under the question needs — the next press is held and
+    /// re-announced (asking again) instead of quitting a session nobody was
+    /// asked about. A flag report is not this: the same page keeps its question
+    /// up while the flag changes under it.
+    pub fn page_loaded(&self) {
         self.shown.store(false, Ordering::SeqCst);
     }
 
@@ -140,19 +148,22 @@ impl QuitGuard {
         self.shown.load(Ordering::SeqCst)
     }
 
-    /// Hold this request for the front end's answer, or let it through.
+    /// What to do with a close or quit request: hold it and ask the front end,
+    /// hold it because the front end is already being asked, let it through
+    /// (nothing is unsaved), or — a quit under its own question that the page
+    /// reported on screen — perform it here, as Discard performs it.
     pub fn begin(&self, path: QuitPath) -> Hold {
         if !self.dirty() {
             // The clean app's close and quit behave exactly as they did before
             // the guard existed: at once, with nothing asked.
             return Hold::Through;
         }
-        // Only the first request of a batch takes the slot; a second one (a
-        // double Cmd+Q, a close while the quit question is up) is held just
-        // the same — the user is already being asked — and asks no question of
-        // its own, so one question is up at a time and the second request
-        // cannot slip past it. The wiring repeats the announcement instead, so
-        // a page that never saw the first one still gets told.
+        // At most one request is asked about. A second one is held — never let
+        // through — and the wiring repeats the announcement instead, so a page
+        // that never saw the first one is still told; a quit that joins a held
+        // close takes the slot over, because a quit ends everything the close
+        // would; and a quit pressed again under its own question, once the page
+        // has said that question is on screen, is the user's Discard.
         match self.pending() {
             None => {
                 // One request takes the slot, even if two arrive together.
@@ -402,22 +413,42 @@ mod tests {
     }
 
     #[test]
-    fn a_page_that_reports_its_flag_again_has_nothing_on_screen() {
-        // The page can reload under the question; the fresh page reports the
-        // flag it starts from, and the mark of the page that is gone must not
-        // survive it — the next quit press has to be asked, not quitted unseen.
+    fn a_page_loaded_report_clears_the_mark_so_a_lost_question_is_asked_again() {
+        // The page can reload under the question; the fresh page reports in at
+        // boot with nothing on screen, and the mark of the page that is gone
+        // must not survive it — the next quit press has to be asked, not
+        // quitted unseen.
         let guard = QuitGuard::new();
         guard.set_dirty(true);
         assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
         guard.set_shown();
-        guard.set_dirty(false);
+        assert!(guard.shown());
+        guard.page_loaded();
         assert!(!guard.shown(), "the reloaded page showed nothing");
-        guard.set_dirty(true);
         assert_eq!(
             guard.begin(QuitPath::Quit),
             Hold::AlreadyAsking,
             "held and re-announced, so the new page asks — never discarded unseen"
         );
+    }
+
+    #[test]
+    fn a_save_and_an_edit_under_the_question_keep_its_second_press() {
+        // The flag can go clean and dirty again under a question that never
+        // left the screen (Cmd+S, then Cmd+Z, with the dialog still up). The
+        // question is the same one, so its second press stays its Discard: only
+        // a freshly loaded page clears the mark, never a flag report.
+        let guard = QuitGuard::new();
+        guard.set_dirty(true);
+        assert_eq!(guard.begin(QuitPath::Quit), Hold::Ask);
+        guard.set_shown();
+        guard.set_dirty(false);
+        assert!(guard.shown(), "a save under the question keeps it on screen");
+        guard.set_dirty(true);
+        assert!(guard.shown(), "and so does the edit after it");
+        assert_eq!(guard.begin(QuitPath::Quit), Hold::Discard, "the second press still quits");
+        assert!(!guard.dirty());
+        assert_eq!(guard.pending(), None);
     }
 
     #[test]

@@ -1068,10 +1068,12 @@ export class Backend {
         if (this.licenceFailure) throw new Error(this.licenceFailure);
         return null;
       // SPM-115: the close/quit guard. The page reports the Editor's flag,
-      // reports when the question it asks is on screen, and answers a held
-      // request; Rust does the closing, which no page can do, so the fake only
-      // records all three (the tests assert on the arguments and the order).
+      // reports that it has just loaded (nothing on screen yet), reports when
+      // the question it asks is on screen, and answers a held request; Rust
+      // does the closing, which no page can do, so the fake only records them
+      // (the tests assert on the arguments and the order).
       case "quit_guard_set_dirty":
+      case "quit_guard_page_loaded":
       case "quit_guard_shown":
       case "quit_guard_answer":
         return null;

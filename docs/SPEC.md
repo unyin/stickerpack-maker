@@ -1481,10 +1481,11 @@ pass.
   lets the close or quit through while Keep editing and Esc keep the session and drop it. Another
   question being open (a save, Settings) changes nothing: this one still shows above it. A save is
   never started from this question — it offers exactly the two choices the Editor's own Close
-  offers. **A second Cmd+Q while the quit's question is on screen quits at once, as Discard does,
-  without asking again** (owner 2026-12-09) — the first Cmd+Q under a close's or the Editor's own
-  question is still that first press and the next one quits, and holding the key down is one press
-  (a key repeat is not another Cmd+Q).
+  offers. **A second quit while the quit's question is on screen quits at once, as Discard does,
+  without asking again** (owner 2026-12-09) — Cmd+Q, or Quit chosen again from the app menu or the
+  Dock (owner 2026-12-09: any second quit discards) — while the first Cmd+Q under a close's or the
+  Editor's own question is still that first press and the next one quits, and holding the key down is
+  one press (a key repeat is not another Cmd+Q).
 - Thumbnail mode is the same editor with a canvas that starts at 100×100 (instead of
   512×512) and the thumbnail constraint set. Sizing tools 1, 2 and 4 take their side from
   the active constraint set: in Thumbnail mode they are **Fit in 100**, **Cover 100** and

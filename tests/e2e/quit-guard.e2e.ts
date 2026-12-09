@@ -75,8 +75,8 @@ e2e("[SPM-115] a held close with unsaved changes asks the app's own question: Ke
   expect(await answers(e), "and Rust is told to stay").toEqual([false]);
   expect(
     await guardTraffic(e),
-    "the page reported the flag at boot and the edit, then the question on screen, then the answer — in that order",
-  ).toEqual(["set_dirty", "set_dirty", "shown", "answer"]);
+    "the page reported itself loaded, then the flag at boot and the edit, then the question on screen, then the answer — in that order",
+  ).toEqual(["page_loaded", "set_dirty", "set_dirty", "shown", "answer"]);
   expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "the session is still open").toBe(1);
   expect(await e.dirty(), "still unsaved").toBe(true);
 

@@ -203,6 +203,7 @@ pub fn run() {
             drag_commands::drag_thumbnail,
             quit_commands::quit_guard_set_dirty,
             quit_commands::quit_guard_shown,
+            quit_commands::quit_guard_page_loaded,
             quit_commands::quit_guard_answer,
             #[cfg(feature = "e2e-seams")]
             e2e_seams::e2e_dialog_open,

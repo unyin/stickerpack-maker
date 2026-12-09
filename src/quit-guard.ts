@@ -18,7 +18,9 @@
 //   Keep editing and Esc leave the app open;
 // - tells Rust when that question is on screen (`quit_guard_shown`), because
 //   from then on a second Cmd+Q is the owner's Discard: it quits at once, with
-//   nothing more asked (owner 2026-12-09).
+//   nothing more asked (owner 2026-12-09), and — once at boot — that this page
+//   has just loaded (`quit_guard_page_loaded`), so a page reloaded under the
+//   question cannot inherit its mark.
 //
 // Installed once at app boot (src/main.ts), before the shell renders: the
 // Editor's controller is module state, so the flag follows a session whether
@@ -50,6 +52,17 @@ export function answerQuitGuard(proceed: boolean): Promise<void> {
  */
 export function quitGuardShown(): Promise<void> {
   return invoke<void>("quit_guard_shown");
+}
+
+/**
+ * Tell Rust this page has just loaded and has nothing on screen: the mark a
+ * page that reloaded under the question left must not survive it, or the next
+ * quit press would quit a session nobody was asked about. Sent once, at boot —
+ * never with a flag report, which the same page sends while its question stays
+ * up.
+ */
+export function quitGuardPageLoaded(): Promise<void> {
+  return invoke<void>("quit_guard_page_loaded");
 }
 
 /** What the guard asks of the app: the one question it shows. */
@@ -108,6 +121,9 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
     }
   }
 
+  // This page is the running one from here: whatever the page it replaced left
+  // on screen is gone, so Rust drops the mark before the flag is reported.
+  void quitGuardPageLoaded().catch(() => {});
   editorController.subscribe(reportDirty);
   reportDirty();
   void listen(QUIT_REQUESTED_EVENT, () => void handleRequest()).catch(() => {});
