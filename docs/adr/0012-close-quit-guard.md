@@ -75,8 +75,8 @@ with the app's existing Unsaved changes dialog.**
   question it shows one small muted line under the buttons: "Press ⌘Q a second time to quit". It is a
   live fact rather than a dialog option — the line subscribes to it (`src/shared/quit-note.ts`,
   rendered by `src/react/quit-note-line.tsx`), so a quit joining a question already on screen puts it
-  there without re-opening anything. A question raised by the red close button alone carries none, and nothing on
-  Windows does, where every request is a close.
+  there without re-opening anything. A question raised by the red close button alone carries none,
+  and nothing on Windows does, where every request is a close.
 - **The app and the window are brought forward before the question, and a held request can be
   repeated.** A quit can arrive with the window minimised or the app hidden (Dock > Quit, Cmd+Q after
   Cmd+H), so the hold shows the application first (`AppHandle::show`, macOS's `unhide:`, on that

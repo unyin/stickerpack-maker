@@ -22,9 +22,9 @@ export interface ConfirmSpec {
    */
   keepFirst?: boolean;
   /**
-   * A line under the action button: the quit question's "Press ⌘Q a second
+   * A line centred under the button row: the quit question's "Press ⌘Q a second
    * time to quit" (SPM-115, owner 2026-12-09), which the quit guard switches on
-   * and off while the question is open. Left out, the footer is what it was.
+   * and off while the question is open. Left out, the footer looks as it did.
    */
   actionNote?: ReactNode;
 }
@@ -33,7 +33,7 @@ export interface ConfirmButton {
   label: string;
   value: Choice;
   variant: "primary" | "danger" | "secondary";
-  /** The line that goes under this button; see `ConfirmSpec.actionNote`. */
+  /** A line shown centred under the button row; see `ConfirmSpec.actionNote`. */
   note?: ReactNode;
 }
 
