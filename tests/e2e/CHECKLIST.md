@@ -25,7 +25,7 @@ run with `tools/agents/e2e-worktree.sh <worktree> [port] [file ...]` (no file: t
 | `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
 | `S-NN` | The Sheet-reviewed items' measurable halves (WCAG contrast, bounds, columns, copy) | `sheet-review.e2e.ts` | `S-01`–`S-11` |
 | `O-NN` | The Owner-only items' automatable halves (the recorded commands' arguments, the app's wiring, the DOM state that follows) | `owner-only.e2e.ts` | `O-01`, `O-05`, `O-06`, `O-08`–`O-13`, `O-15`, `O-17` |
-| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts` + `tests/window-config.test.ts`, `pack-view.e2e.ts`, `pack-list.e2e.ts`, `toolbar.e2e.ts`, `scroll.e2e.ts`, `quit-guard.e2e.ts` | `SPM-93`, `SPM-94`, `SPM-98`, `SPM-102`, `SPM-103`, `SPM-108`, `SPM-112`, `SPM-114`, `SPM-115` |
+| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts` + `tests/window-config.test.ts`, `pack-view.e2e.ts`, `pack-list.e2e.ts`, `toolbar.e2e.ts`, `scroll.e2e.ts`, `quit-guard.e2e.ts`, `wheel-steps.e2e.ts` | `SPM-93`, `SPM-94`, `SPM-98`, `SPM-102`, `SPM-103`, `SPM-108`, `SPM-112`, `SPM-114`, `SPM-115`, `SPM-118` |
 
 The three buckets are: **Automated** (a running test asserts it), **Sheet-reviewed** (the screenshot
 sheet shows it and a running test measures its numbers), and **Owner-only on the real platform** (the
@@ -251,6 +251,9 @@ the Windows system menu.
 - [SPM-114] Pan (choice reaches the config): Ctrl+wheel and Cmd+wheel zoom, the zoom readout follows (`round(scale*100)%`); a Chromium pinch (ctrl+wheel with small deltas) zooms smoothly, under one wheel step per event, and holds the pointer's document point.
 - [SPM-114] Adaptive (choice reaches the config): a whole 120-pixel notch zooms, small fractional two-axis deltas pan, a pinch zooms.
 - [SPM-114] Settings offers Adaptive, Pan and Zoom under "Scroll on the canvas", starts on the config's value, and the help text says Adaptive can be unreliable. Reaching the config is asserted by the other four tests (backend.scrollMode); surviving a restart is the Rust config tests' (the fake backend resets on reload).
+- [SPM-118] Text tab Size and Outline width: hovering one (no focus) and a wheel notch steps it by exactly one, up increases, ten small two-axis trackpad deltas make one step (accumulated), and every wheel event is swallowed (defaultPrevented), also at the range limit.
+- [SPM-118] A focused number field that is scrolled shows the new value, and blur keeps it.
+- [SPM-118] A slider row (Outline Width) swallows every wheel event over its corners, edges and centre, including horizontal-only ones and ones at the range limit; a focused number box follows a scrolled slider and blur keeps the scrolled value and preview.
 
 `quit-guard.e2e.ts` (SPM-115, the close/quit guard; SPEC §6; the page's half only — a page cannot close its own window or quit the app, so which native events reach the guard, and the close and quit themselves, are the owner's Mac check's):
 

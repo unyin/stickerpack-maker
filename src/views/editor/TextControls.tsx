@@ -27,6 +27,7 @@ import { EYEDROPPER_STEM, EYEDROPPER_TITLE, eyedropperButton } from "../../edito
 import { FontPicker } from "../../editor/view/font-picker";
 import { editTextBlocker, fontChoices, textBlocker } from "../../editor/view/geometry";
 import { ImperativeNode } from "../../react/ImperativeNode";
+import { useWheelStep } from "./use-wheel-step";
 import { bindTextEditGuards, editText, keepEditOnLabelClick } from "./text-overlay";
 import { enteredOf, useControllerVersion, useNativeChange } from "./store";
 import { blockedTitle } from "./titles";
@@ -145,6 +146,8 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   }
   const { textEyedropper, outlineEyedropper, enrolled } = embeds.current;
 
+  useWheelStep(fontSizeInput);
+  useWheelStep(outlineWidthInput);
   useNativeChange(fontSizeInput, (input) => {
     const size = enteredOf(input.value);
     const problem = fontSizeProblem(size);

@@ -1170,8 +1170,8 @@ pass.
     Normal blending only (owner decision 2026-11-21). The preview is drawn by Rust with
     Apply's own code, so the preview is the result (ADR-0008).
   - The settings sliders take more than dragging (owner decision 2026-11-23): scrolling the
-    mousewheel over one steps its value by 1 within its range (hover is enough, up
-    increases, nothing else scrolls), and the value shown beside each slider is an
+    mousewheel or trackpad over one steps its value within its range (hover is enough, up
+    increases), and the value shown beside each slider is an
     editable field — a typed whole number commits on Enter or blur, clamped into the
     range; invalid or empty reverts, and Esc reverts and blurs; nothing reverts while typing.
     The sliders are the shadcn Slider (SPM-93) and the slider drops focus once a drag or key
@@ -1183,6 +1183,19 @@ pass.
     the Text tab's Size and Outline width, Brush, Tolerance and the effect sliders'
     number boxes; the free-resize side-length field is the one exception, its typed text
     never being rewritten (§Crop and sizing). Nothing reverts while typing.
+  - Scroll steps (owner decision 2026-12-10, SPM-118; replaces the old "one step per wheel
+    event" rule of 2026-11-23): the WHOLE slider row (name, track, number box and the gaps
+    between them) captures scroll, and so does every Editor number field itself (Text Size
+    and Outline width, Brush, Tolerance), by hover alone without focus: nothing over them
+    ever scrolls the panel, so every wheel event is swallowed, also ones that make no step
+    and ones at a range limit. Up increases, the value clamps to the control's range and
+    commits the way typing or dragging does. Never more than one step per notch: a
+    mouse-wheel notch is exactly one step; a trackpad's small deltas are accumulated, one
+    step per 100 px of scroll (about one notch; line and page deltas converted), the
+    remainder kept, and the accumulator resets when the direction reverses or after a 250 ms
+    pause. A scroll-driven change also updates the slider's number box while it is focused,
+    so blur keeps the scrolled value, and a scrolled focused number field shows the new
+    value and keeps it on blur.
   - Every colour picker in the Editor (outline, glow and text) has an eyedropper beside
     it (owner decision 2026-11-23; canvas-only per CMT-296: the browser EyeDropper API
     ships in WebView2 but its sampler does not work in the embedded runtime): clicking it

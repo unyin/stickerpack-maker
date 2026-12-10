@@ -38,6 +38,7 @@ import { TabLabel } from "./TabLabel";
 import { TextControls } from "./TextControls";
 import { enteredOf, useControllerVersion, useNativeChange } from "./store";
 import { useToolsBodyScroll } from "./use-tools-body-scroll";
+import { useWheelStep } from "./use-wheel-step";
 
 const TABS: readonly ToolsPanelTab[] = ["select", "paint", "effects", "text"];
 const TAB_LABELS: Record<ToolsPanelTab, string> = { select: "Select", paint: "Paint", effects: "Effects", text: "Text" };
@@ -100,6 +101,8 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
   const toleranceInput = useRef<HTMLInputElement>(null);
   const brushInput = useRef<HTMLInputElement>(null);
   const featherBox = useRef<HTMLElement>(null);
+  useWheelStep(toleranceInput);
+  useWheelStep(brushInput);
   useNativeChange(toleranceInput, (input) => {
     const value = enteredOf(input.value); // empty is refused, not 0 (0 is a valid tolerance and must be typed)
     const problem = toleranceProblem(value);
