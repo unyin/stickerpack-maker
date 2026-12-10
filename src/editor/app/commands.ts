@@ -1639,7 +1639,7 @@ export abstract class EditorCommands {
   }
 
   /** Re-render text layers with a style change, as ONE undo step. */
-  async restyleLayers(ids: readonly string[], patch: Partial<TextStyle>): Promise<void> {
+  async restyleLayers(ids: readonly string[], patch: Partial<TextStyle>, burst: string | null = null): Promise<void> {
     const current = this.session;
     if (!current) return;
     await this.editAsync(
@@ -1650,7 +1650,7 @@ export abstract class EditorCommands {
         const renders = await Promise.all(styles.map((c) => renderText(c.style)));
         return styles.map((c, i) => ({ ...c, render: renders[i] }));
       },
-      (changes) => current.apply("Restyle text", (d) => setTextStyles(d, changes)),
+      (changes) => current.apply("Restyle text", (d) => setTextStyles(d, changes), burst),
     );
   }
 
@@ -1661,9 +1661,10 @@ export abstract class EditorCommands {
    * owner decision 2026-11-30): the text being edited restyles live in the
    * overlay, the document and its history stay untouched, and the next-text
    * style is left alone — the commit carries the edit's style changes into it,
-   * while Esc (and a blank commit) drops them with the edit.
+   * while Esc (and a blank commit) drops them with the edit. `burst` keys a run
+   * of scroll steps that History keeps as ONE undo step (SPM-118).
    */
-  restyle(patch: Partial<NextStyle>): void {
+  restyle(patch: Partial<NextStyle>, burst: string | null = null): void {
     const edit = this.editStyle;
     if (edit) {
       this.command(() => {
@@ -1673,7 +1674,7 @@ export abstract class EditorCommands {
     }
     this.nextStyle = nextStyleAfter(this.nextStyle, patch);
     const ids = this.session ? this.session.selectedTexts.map((l) => l.id) : [];
-    if (ids.length > 0) void this.run(() => this.restyleLayers(ids, patch));
+    if (ids.length > 0) void this.run(() => this.restyleLayers(ids, patch, burst));
     else this.announce(); // was refresh(): the new style shows in the controls
   }
 

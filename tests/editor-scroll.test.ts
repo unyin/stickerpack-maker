@@ -1,7 +1,8 @@
 // Canvas scroll, trackpad and pinch rules (SPM-114): the wheel guess, the
 // (setting, event) -> action map, and the pinch scale math.
 import { expect, test } from "bun:test";
-import { panDelta, pinchFactor, looksLikeTrackpad, wheelAction, type WheelLike } from "../src/editor/view/scroll";
+import { panDelta } from "../src/lib/wheel-units";
+import { pinchFactor, looksLikeTrackpad, wheelAction, type WheelLike } from "../src/editor/view/scroll";
 import type { ScrollMode } from "../src/api";
 import { ZOOM_STEP, MAX_ZOOM, MIN_ZOOM, panBy, scaleAround, zoomAround } from "../src/editor/view/geometry";
 

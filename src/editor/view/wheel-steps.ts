@@ -3,15 +3,15 @@
 //
 // A mouse-wheel notch is exactly one step, whatever its pixel size. A trackpad
 // sends many small deltas: they are accumulated, one step per
-// WHEEL_NOTCH_PX of distance, the remainder kept. The accumulator resets when
+// TRACKPAD_STEP_PX of distance, the remainder kept. The accumulator resets when
 // the direction reverses and after a short idle gap, so a stale half-notch
 // never turns the next gesture into a step.
 //
 // Up (negative deltaY) increases, so a positive result means "more".
 import { looksLikeTrackpad, TRACKPAD_RECENT_MS, type WheelLike } from "./scroll";
 
-/** Pixels of trackpad scroll that make one step: about one mouse-wheel notch (Chromium reports 100). */
-export const WHEEL_NOTCH_PX = 100;
+/** Pixels of trackpad scroll that make one step. 12, from the owner's Mac recordings (2026-12-10): a slow swipe of 11 to 33 px should give 0 to 2 steps, a normal one of 56 to 123 px about 4 to 10. */
+export const TRACKPAD_STEP_PX = 12;
 /** A pause this long (ms) between events drops the accumulated remainder. */
 export const WHEEL_IDLE_RESET_MS = 250;
 
@@ -56,8 +56,8 @@ export function createWheelStepper(): WheelStepper {
       const delta = -e.deltaY; // up is positive
       if (idle || Math.sign(acc) === -dir) acc = 0;
       acc += delta;
-      const steps = Math.trunc(acc / WHEEL_NOTCH_PX);
-      acc -= steps * WHEEL_NOTCH_PX;
+      const steps = Math.trunc(acc / TRACKPAD_STEP_PX);
+      acc -= steps * TRACKPAD_STEP_PX;
       return steps + 0; // never -0
     },
   };

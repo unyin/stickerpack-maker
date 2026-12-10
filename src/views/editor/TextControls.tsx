@@ -29,7 +29,7 @@ import { editTextBlocker, fontChoices, textBlocker } from "../../editor/view/geo
 import { ImperativeNode } from "../../react/ImperativeNode";
 import { useWheelStep } from "./use-wheel-step";
 import { bindTextEditGuards, editText, keepEditOnLabelClick } from "./text-overlay";
-import { enteredOf, useControllerVersion, useNativeChange } from "./store";
+import { enteredOf, scrollStepOf, useControllerVersion, useNativeChange } from "./store";
 import { blockedTitle } from "./titles";
 
 // The text controls' Name stems (the §2 title contract): each control's
@@ -148,7 +148,8 @@ export const TextControls = memo(function TextControls({ section }: { section: R
 
   useWheelStep(fontSizeInput, () => shownTextStyle().fontSize);
   useWheelStep(outlineWidthInput, () => shownTextStyle().outline?.width ?? 0);
-  useNativeChange(fontSizeInput, (input) => {
+  useNativeChange(fontSizeInput, (input, event) => {
+    const scroll = scrollStepOf(event);
     const size = enteredOf(input.value);
     const problem = fontSizeProblem(size);
     if (problem) {
@@ -157,8 +158,8 @@ export const TextControls = memo(function TextControls({ section }: { section: R
       input.value = String(shownTextStyle().fontSize);
       return;
     }
-    controller.restyle({ fontSize: size });
-    afterStyleChange(input);
+    controller.restyle({ fontSize: size }, scroll?.scrollBurst ?? null);
+    if (!scroll) afterStyleChange(input); // a scrolled step keeps focus where it is (SPM-118)
   });
   useNativeChange(colorInput, (input) => {
     if (isHexColor(input.value)) commitTextColor(input.value.toLowerCase());
@@ -168,7 +169,8 @@ export const TextControls = memo(function TextControls({ section }: { section: R
     if (isHexColor(input.value)) commitOutlineColor(input.value.toLowerCase());
     afterStyleChange(input);
   });
-  useNativeChange(outlineWidthInput, (input) => {
+  useNativeChange(outlineWidthInput, (input, event) => {
+    const scroll = scrollStepOf(event);
     // Empty reverts like every slider field's rule (SPEC §6, owner decision
     // 2026-11-23): it never means 0, which would silently remove the outline.
     const width = enteredOf(input.value);
@@ -182,8 +184,8 @@ export const TextControls = memo(function TextControls({ section }: { section: R
     // The colour the picker shows rides along, so width first, colour
     // second is the natural order; 0 removes the outline (the null style).
     const color = outlineColorInput.current!.value.toLowerCase();
-    controller.restyle({ outline: width === 0 ? null : { color, width } });
-    afterStyleChange(input);
+    controller.restyle({ outline: width === 0 ? null : { color, width } }, scroll?.scrollBurst ?? null);
+    if (!scroll) afterStyleChange(input);
   });
 
   // The edit-keeping guards (SPM-87) for as long as these controls are mounted.

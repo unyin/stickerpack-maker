@@ -47,11 +47,11 @@ e2e("[SPM-118] hovering the Text tab's Size and Outline width: a notch steps by 
     await wheel(field, [{ deltaY: 100 }]);
     await e.settle(80);
     expect(await read(), `${label}: a notch down is one step back`).toBe(start);
-    // A trackpad swipe: ten small two-axis deltas make one step, not ten.
-    const swipe = Array.from({ length: 10 }, () => ({ deltaX: 1, deltaY: -10.5 }));
+    // A trackpad swipe: eight small two-axis deltas (12 px in all) make one step, not eight.
+    const swipe = Array.from({ length: 8 }, () => ({ deltaX: 1, deltaY: -1.5 }));
     expect(await wheel(field, swipe)).toEqual(swipe.map(() => true));
     await e.settle(80);
-    expect(await read(), `${label}: ten small trackpad deltas are one step`).toBe(start + 1);
+    expect(await read(), `${label}: eight small trackpad deltas are one step`).toBe(start + 1);
   }
   // At the range limit the event is still swallowed.
   const outline = e.field("Text outline width");
@@ -164,4 +164,147 @@ e2e("[SPM-118] a scroll over a box with typed text steps from valid text, else f
   await wheel(row, [{ deltaY: 100 }]);
   await e.settle(100);
   expect(await field.inputValue(), "garbage falls back to the committed value").toBe("20");
+});
+
+e2e("[SPM-118] a scrolled number field keeps focus: a field clicked into stays focused, scrolling or not", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.toolTab("Text");
+  const focusedLabel = () => e.page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+  for (const label of ["Font size", "Text outline width"]) {
+    const field = e.field(label);
+    await field.click();
+    expect(await focusedLabel()).toBe(label);
+    await wheel(field, [NOTCH, NOTCH]);
+    await e.settle(150);
+    expect(await focusedLabel(), `${label} keeps focus after scrolled steps`).toBe(label);
+    // Typing and Enter still behave as before: the commit gives focus up.
+    await field.fill("12");
+    await field.press("Enter");
+    await e.settle(100);
+    expect(await focusedLabel(), `${label}: a typed Enter still blurs`).toBe("");
+  }
+  for (const [tab, label] of [["Paint", "Brush"], ["Select", "Tolerance"]] as const) {
+    await e.toolTab(tab);
+    const field = e.field(label);
+    await field.click();
+    await wheel(field, [NOTCH]);
+    await e.settle(100);
+    expect(await focusedLabel(), `${label} keeps focus after a scrolled step`).toBe(label);
+  }
+});
+
+e2e("[SPM-118] a wheel over a tooltip acts as if it were not there: the control beneath steps, the event is cancelled", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.page.locator(".editor-layers-list li").first().click();
+  await e.toolTab("Effects");
+  await e.tool("Outline").click();
+  const root = e.page.locator('[role=group][aria-label="Outline settings"]');
+  const row = root.locator("label.editor-slider").first();
+  const range = root.locator('input[type=range][aria-label="Width"]');
+  const start = Number(await range.inputValue());
+  // Open a tooltip that overlaps the row: hover a control, then dispatch at the popup itself.
+  await e.hoverTip(e.tool("Outline"));
+  const tip = e.page.locator("[data-slot=tooltip-content]").last();
+  const result = await e.page.evaluate(
+    ([rowBox]) => {
+      const popup = document.querySelector("[data-slot=tooltip-content]") as HTMLElement;
+      // Park the popup over the slider row so the point under it is the row.
+      const positioner = popup.parentElement as HTMLElement;
+      const r = (rowBox as { x: number; y: number; width: number; height: number });
+      positioner.style.transform = "none";
+      positioner.style.position = "fixed";
+      positioner.style.left = `${r.x + 2}px`;
+      positioner.style.top = `${r.y}px`;
+      const p = popup.getBoundingClientRect();
+      const x = p.left + p.width / 2;
+      const y = r.y + r.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      const ev = new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: x, clientY: y, deltaY: -100 });
+      (hit ?? popup).dispatchEvent(ev);
+      return { onPopup: !!hit && popup.contains(hit), prevented: ev.defaultPrevented };
+    },
+    [await row.boundingBox()] as const,
+  );
+  await e.settle(150);
+  expect(result.onPopup, "the popup really sits under the pointer").toBe(true);
+  expect(result.prevented).toBe(true);
+  expect(Number(await range.inputValue()), "the slider under the tooltip stepped").toBe(start + 1);
+  await tip.waitFor({ state: "attached" });
+});
+
+e2e("[SPM-118] a burst of scrolls on Text Size is one undo step; a pause over a second splits it", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.addText("burst");
+  const size = e.field("Font size");
+  const start = Number(await size.inputValue());
+  const trail = async () => (await e.actions()).filter((a) => a === "Restyle text").length;
+  const layerSize = async () => (await e.sessionDoc()).layers.find((l: any) => l.kind === "text")!.fontSize;
+  for (let i = 0; i < 5; i++) {
+    await wheel(size, [NOTCH]);
+    await e.settle(60);
+  }
+  await e.settle(300);
+  expect(await layerSize(), "every step updated the layer live").toBe(start + 5);
+  expect(await trail(), "five steps, one history entry").toBe(1);
+  await e.btn("Undo").click();
+  await e.settle(300);
+  expect(await layerSize(), "one undo restores the pre-scroll size").toBe(start);
+  // Redo, then a pause splits a second burst off.
+  await e.btn("Redo").click();
+  await e.settle(300);
+  await wheel(size, [NOTCH]);
+  await e.settle(1200);
+  await wheel(size, [NOTCH]);
+  await e.settle(300);
+  expect(await layerSize()).toBe(start + 7);
+  await e.btn("Undo").click();
+  await e.settle(300);
+  expect(await layerSize(), "a pause over 1 s makes a separate entry").toBe(start + 6);
+  // Scrolling a different control ends the burst too.
+  await e.btn("Redo").click();
+  await e.settle(300);
+  await wheel(size, [NOTCH]);
+  await e.settle(100);
+  await wheel(e.field("Text outline width"), [NOTCH]);
+  await e.settle(100);
+  await wheel(size, [NOTCH]);
+  await e.settle(300);
+  expect(await trail()).toBe(2 + 1 + 3);
+});
+
+e2e("[SPM-118] a tooltip popping up under the pointer does not end a scroll burst; stacked tooltips do not loop", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.addText("tip");
+  const size = e.field("Font size");
+  const start = Number(await size.inputValue());
+  const trail = async () => (await e.actions()).filter((a) => a === "Restyle text").length;
+  await wheel(size, [NOTCH]);
+  await e.settle(80);
+  await e.hoverTip(e.btn("Undo"));
+  // The pointer "leaves" the label onto the popup, as a tooltip appearing under it does.
+  await e.page.evaluate(() => {
+    const popup = document.querySelector("[data-slot=tooltip-content]") as HTMLElement;
+    const label = document.querySelector('input[aria-label="Font size"]')!.closest("label")!;
+    label.dispatchEvent(new PointerEvent("pointerleave", { relatedTarget: popup }));
+  });
+  await wheel(size, [NOTCH]);
+  await e.settle(300);
+  expect(await trail(), "one burst on one control is one history entry").toBe(1);
+  // Two stacked popups: a wheel on each must terminate (no mutual forwarding).
+  const done = await e.page.evaluate(() => {
+    const popup = document.querySelector("[data-slot=tooltip-content]") as HTMLElement;
+    const positioner = popup.parentElement as HTMLElement;
+    const twin = positioner.cloneNode(true) as HTMLElement;
+    positioner.after(twin);
+    const r = popup.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    for (const p of document.querySelectorAll("[data-slot=tooltip-content]")) {
+      p.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: x, clientY: y, deltaY: 1 }));
+    }
+    twin.remove();
+    return true;
+  });
+  expect(done).toBe(true);
+  expect(Number(await size.inputValue())).toBe(start + 2);
 });

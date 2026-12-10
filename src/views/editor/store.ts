@@ -30,13 +30,24 @@ export function enteredOf(text: string): number {
   return text.trim() === "" ? NaN : Number(text);
 }
 
+/** What a scrolled step's `change` event carries (SPM-118): the burst its steps share in History. */
+export interface ScrollStepDetail {
+  readonly scrollBurst: string;
+}
+
+/** The scroll step a `change` event is, or null for a typed commit (Enter or blur). */
+export function scrollStepOf(event: Event): ScrollStepDetail | null {
+  const detail = (event as CustomEvent<ScrollStepDetail | undefined>).detail;
+  return detail && typeof detail.scrollBurst === "string" ? detail : null;
+}
+
 /**
  * A number or colour field's commit is the native `change` event (Enter or
  * leaving the field), which React's `onChange` is not (that fires on every
  * keystroke): the listener is attached to the element itself, and moved to
  * the new element whenever the one behind the ref changes (a remount).
  */
-export function useNativeChange(ref: RefObject<HTMLInputElement | null>, handler: (input: HTMLInputElement) => void): void {
+export function useNativeChange(ref: RefObject<HTMLInputElement | null>, handler: (input: HTMLInputElement, event: Event) => void): void {
   const latest = useRef(handler);
   latest.current = handler;
   const attached = useRef<{ input: HTMLInputElement; detach: () => void } | null>(null);
@@ -48,7 +59,7 @@ export function useNativeChange(ref: RefObject<HTMLInputElement | null>, handler
     attached.current?.detach();
     attached.current = null;
     if (input === null) return;
-    const listener = (): void => latest.current(input);
+    const listener = (event: Event): void => latest.current(input, event);
     input.addEventListener("change", listener);
     attached.current = { input, detach: () => input.removeEventListener("change", listener) };
   });

@@ -962,9 +962,11 @@ pass.
   zooms on every plain scroll (shift+scroll included, as before); a trackpad's scroll then
   zooms step by step, which is why macOS defaults to Pan. **Pan** pans on every scroll, both
   axes, like a middle-drag. **Adaptive** guesses mouse wheel against trackpad from the event's
-  deltas: a wheel zooms, a trackpad scroll pans. It is a guess and can be wrong, and Settings
-  says so. The default is Pan on macOS and Zoom on Windows (and any other platform); a config
-  without the field gets that platform default. A pinch always zooms, in every setting,
+  deltas: a wheel zooms, a trackpad scroll pans (the Mac mouse notch, a deltaY that is a whole
+  multiple of WebKit's 4.000244140625 line step, is recognised as a mouse; owner Mac recordings
+  2026-12-10, SPM-118). It is a guess and can be wrong, and Settings says so. The default is Pan
+  on macOS and Zoom on Windows (and any other platform); a config without the field gets that
+  platform default. A pinch always zooms, in every setting,
   smoothly and around the fingers' centre: Chromium sends it as ctrl+wheel, WebKit (the Mac) as
   gesture events, and the page itself never magnifies. A scroll pan counts as a manual view
   change like a middle-drag pan (an automatic fit never overrides it; only Reset view re-fits),
@@ -1191,12 +1193,23 @@ pass.
     and ones at a range limit. Up increases, the value clamps to the control's range and
     commits the way typing or dragging does. Never more than one step per notch: a
     mouse-wheel notch is exactly one step; a trackpad's small deltas are accumulated, one
-    step per 100 px of scroll (about one notch; a line or page delta is a mouse wheel, one
-    step per event), the remainder kept, and the accumulator resets when the direction reverses or after a 250 ms
-    pause. A scrolled number field commits each step at once, as typing and Enter would, and
-    gives up focus (or returns it to the open text overlay); a slider's paired box shows
-    the scrolled value and keeps it on blur. A scroll over a field holding typed text steps
-    from that text when it is a valid number, else from the last committed value.
+    step per 12 px of scroll (tuned on owner Mac recordings 2026-12-10, SPM-118: a slow short
+    swipe of 11 to 33 px gives 0 to 2 steps, a normal one of 56 to 123 px gives 4 to 10; a line
+    or page delta is a mouse wheel, one step per event, and so is the Mac mouse notch, which the
+    Adaptive guess recognises by its deltaY of 4.000244140625 or a whole multiple), the
+    remainder kept, and the accumulator resets when the direction reverses or after a 250 ms
+    pause. A scrolled number field commits each step at once, as typing and Enter would, but
+    scrolling never moves focus: a field the owner clicked into keeps it (typing and Enter or
+    blur behave as before, blurring or returning to the text overlay); a slider's paired box
+    shows the scrolled value and keeps it on blur. Tooltips are ignored for scrolling: a wheel
+    over a tooltip acts as if it were not there (the control or panel under it gets the wheel),
+    while a click on the tooltip still dismisses it. A burst of scroll steps on one control is
+    ONE History entry: it ends after about 1 s without a step on that control, when the pointer
+    leaves the control, or when another control is scrolled; Undo then reverts the whole
+    scrolled adjustment (owner decision 2026-12-10, SPM-118; the entries that exist are the text
+    restyles, Size and Outline width: the sliders, Brush and Tolerance are settings, not undo
+    steps). Each step still updates the canvas live. A scroll over a field holding typed text
+    steps from that text when it is a valid number, else from the last committed value.
   - Every colour picker in the Editor (outline, glow and text) has an eyedropper beside
     it (owner decision 2026-11-23; canvas-only per CMT-296: the browser EyeDropper API
     ships in WebView2 but its sampler does not work in the embedded runtime): clicking it

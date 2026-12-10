@@ -718,3 +718,35 @@ test("a scaled side within 1e-3 of a whole pixel snaps like the Rust merge (342.
   expect([scaled.width, scaled.height]).toEqual([512, 342]);
   expect(scaleLongestSide(scaled, contentBounds(scaled), 512)).toBe(scaled);
 });
+
+test("commits sharing a burst key are ONE undo step; any other commit, undo or redo ends the burst (SPM-118)", () => {
+  const h = new History<number>(0, { budgetBytes: Infinity, buffersOf: () => [] });
+  h.commit("s", 1, "a");
+  h.commit("s", 2, "a");
+  h.commit("s", 3, "a");
+  expect(h.present).toBe(3);
+  expect(h.actionTrail().labels).toEqual([null, "s"]);
+  h.commit("s", 4, "b"); // a new burst stacks
+  expect(h.actionTrail().labels).toEqual([null, "s", "s"]);
+  h.commit("other", 5); // an unkeyed commit ends it
+  h.commit("s", 6, "b");
+  expect(h.actionTrail().labels).toEqual([null, "s", "s", "other", "s"]);
+  h.undo();
+  h.redo();
+  h.commit("s", 7, "b"); // undo/redo ended it too
+  expect(h.actionTrail().labels).toHaveLength(6);
+  h.undo();
+  expect(h.present).toBe(6);
+});
+
+test("a coalesced burst commit still respects the memory budget (SPM-118)", () => {
+  const MB = 1024 * 1024;
+  const a = new ArrayBuffer(MB);
+  const b = new ArrayBuffer(MB);
+  const h = new History<{ buffer: ArrayBuffer; n: number }>({ buffer: a, n: 0 }, { budgetBytes: 0, buffersOf: (s) => [s.buffer] });
+  h.commit("s", { buffer: a, n: 1 }, "x"); // shares the buffer with the past: retains nothing
+  expect(h.retainedBytes).toBe(0);
+  h.commit("s", { buffer: b, n: 2 }, "x"); // coalesced; the present no longer shares it, so the past would retain 1 MB
+  expect(h.retainedBytes).toBe(0);
+  expect(h.canUndo).toBe(false); // the over-budget step was dropped
+});

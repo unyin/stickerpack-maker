@@ -6,9 +6,20 @@
 // disabled input gets no wheel events in Chromium/WebKit), and swallows EVERY
 // wheel event over it, so nothing scrolls the panel (a step or not, at a range
 // limit or not, busy or not). Only an enabled field steps.
+//
+// The step's `change` event is a CustomEvent carrying the scroll burst (see
+// scroll-burst.ts): the commit handler keeps focus where it is for it (no blur,
+// no refocus of the text overlay) and keys its History entry with the burst,
+// so a burst of steps is one undo step (owner decision 2026-12-10).
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { clamp, createWheelStepper } from "../../editor/view/wheel-steps";
-import { enteredOf } from "./store";
+import { insideTooltip } from "../../lib/wheel-through";
+import { createBurstTracker } from "../../editor/view/scroll-burst";
+import { enteredOf, type ScrollStepDetail } from "./store";
+
+// One tracker for every field: scrolling another field ends the burst.
+const bursts = createBurstTracker();
+let fields = 0;
 
 /**
  * `committed` is the field's last committed value: a scroll over a field
@@ -30,6 +41,14 @@ export function useWheelStep(ref: RefObject<HTMLInputElement | null>, committed:
     // The input itself only if it renders outside a label.
     const wrapper: HTMLElement = input.closest("label") ?? input;
     const stepper = createWheelStepper();
+    const key = `field-${fields++}`;
+    // A tooltip popping up under the pointer fires pointerleave on the label
+    // but is ignored for scrolling (owner 2026-12-10): it must not end the burst.
+    const leave = (event: PointerEvent): void => {
+      const to = event.relatedTarget;
+      if (to instanceof Element && insideTooltip(to)) return;
+      bursts.end();
+    };
     const wheel = (event: WheelEvent): void => {
       event.preventDefault();
       if (input.disabled) return;
@@ -43,10 +62,18 @@ export function useWheelStep(ref: RefObject<HTMLInputElement | null>, committed:
       // Nothing to commit only when the box already shows the committed value.
       if (next === latest.current() && input.value === String(next)) return;
       input.value = String(next);
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      const detail: ScrollStepDetail = { scrollBurst: `${key}#${bursts.touch(key)}` };
+      input.dispatchEvent(new CustomEvent("change", { bubbles: true, detail }));
     };
     wrapper.addEventListener("wheel", wheel, { passive: false });
-    attached.current = { input, detach: () => wrapper.removeEventListener("wheel", wheel) };
+    wrapper.addEventListener("pointerleave", leave);
+    attached.current = {
+      input,
+      detach: () => {
+        wrapper.removeEventListener("wheel", wheel);
+        wrapper.removeEventListener("pointerleave", leave);
+      },
+    };
   });
   useLayoutEffect(() => () => {
     attached.current?.detach();
