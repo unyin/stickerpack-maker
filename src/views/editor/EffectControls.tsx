@@ -30,6 +30,7 @@ import { isHexColor } from "../../editor/model/text";
 import { WARP_RADIUS, WARP_STRENGTH } from "../../editor/model/warp";
 import type { EffectControls } from "../../editor/view/effect-controls";
 import { eyedropperButton } from "../../editor/view/eyedropper";
+import { clamp, createWheelStepper } from "../../editor/view/wheel-steps";
 import { ImperativeNode } from "../../react/ImperativeNode";
 
 /**
@@ -77,8 +78,8 @@ export function effectTargetView(): EffectTargetView {
 
 /**
  * A whole-number slider with its value in an editable field beside it (owner
- * decision 2026-11-23): dragging, the mousewheel over the row (hover suffices,
- * one step per wheel event, up increases) and typing all set the same value. A
+ * decision 2026-11-23): dragging, the mousewheel or trackpad over the row (hover
+ * suffices, whole steps per wheel-steps.ts, up increases) and typing all set the same value. A
  * typed number commits on Enter or blur, clamped into the range; invalid or
  * empty reverts; Esc reverts and blurs; nothing reverts while typing. The row's
  * own wheel listener is native and non-passive, so the value steps instead of
@@ -116,10 +117,13 @@ function SliderRow({
   change.current = onChange;
   const setValue = (next: number): void => {
     latest.current = next;
+    // The box shows it even while focused (SPM-118): a scroll or a drag that
+    // lands while the box is focused must not leave stale text for the blur to commit.
+    if (field.current) field.current.value = String(next);
     change.current(next);
   };
 
-  // Never clobber what is being typed (as the font size field does).
+  // A re-render never clobbers what is being typed (as the font size field does); a drag or scroll writes the box itself, in setValue.
   useLayoutEffect(() => {
     if (field.current && document.activeElement !== field.current) field.current.value = String(latest.current);
   }, [value]);
@@ -135,20 +139,26 @@ function SliderRow({
       revert(); // invalid, empty or unchanged: back to the setting's value
       return;
     }
-    if (field.current) field.current.value = String(entered); // the field shows the clamped value
-    setValue(entered);
+    setValue(entered); // writes the clamped value into the box too
   };
 
-  // The wheel rides on the whole row, registered once: a disabled slider (busy)
-  // shows the same hover but does nothing (SPEC §2), and the value steps by one
-  // instead of anything scrolling.
+  // The wheel rides on the whole row, registered once (label, track, box and
+  // the gaps between them all belong to it): EVERY wheel event over it is
+  // swallowed so nothing scrolls the panel, a step or not, at a range limit or
+  // not, even while the slider is disabled (busy: SPEC §2, same hover, no
+  // effect). Steps follow wheel-steps.ts (SPM-118).
   useLayoutEffect(() => {
     const element = row.current!;
+    const stepper = createWheelStepper();
     const wheel = (event: WheelEvent): void => {
-      if (disabledRef.current) return;
       event.preventDefault();
-      const next = Math.max(range.min, Math.min(range.max, latest.current + (event.deltaY < 0 ? 1 : -1)));
-      if (next !== latest.current) setValue(next);
+      if (disabledRef.current) return;
+      const steps = stepper.step(event);
+      if (steps === 0) return;
+      // Valid typed text in the box is the base; otherwise the committed value.
+      const base = typedSliderValue(field.current?.value ?? "", range) ?? latest.current;
+      const next = clamp(base + steps, range.min, range.max);
+      if (next !== latest.current || field.current?.value !== String(next)) setValue(next);
     };
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);

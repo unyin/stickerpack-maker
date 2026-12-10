@@ -22,6 +22,7 @@ import { layerIndex, layerInput, type ResizeSide, type TextStyle } from "../mode
 import { nextEffectBasis, outlineTextPatch, type EffectBasis, type EffectResult } from "../model/effects";
 import { SessionEmoji, type EmojiStore } from "../model/emoji";
 import type { EditorSession } from "../model/session";
+import type { QueuedRestyle } from "./restyle-queue";
 import { DEFAULT_FONT_SIZE, DEFAULT_TEXT_COLOR, type NextStyle } from "../model/text";
 import type { CanvasTool } from "../model/tools";
 import { TOLERANCE } from "../model/wand";
@@ -89,6 +90,11 @@ export class EditorController extends EditorCommands {
   // changes on every pan/zoom frame and must not re-render the Editor.
   zoom = 1;
   busy = false;
+  // A restyle that a scroll step started is drawing (SPM-118, owner 2026-12-10):
+  // busy as far as the document goes, but the Size and Outline fields stay
+  // enabled (the pointer must not flash to not-allowed) and later steps queue
+  // here (see restyle-queue.ts) instead of being dropped; null when none runs.
+  scrollQueue: QueuedRestyle[] | null = null;
   // A save is running (SPM-115): its own mark, so a Ctrl+S under a dialog's
   // question — which runs while the question's asker holds `busy` — still
   // starts only one save.

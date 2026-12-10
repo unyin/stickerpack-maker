@@ -97,6 +97,20 @@ test("busy disables the controls but not the Edit text rule's own reason", () =>
   expect(tagOf(html, 'title="Text colour — The colour of the next text"')).toContain('disabled=""');
 });
 
+test("during a scroll restyle only Size and Outline width stay enabled (SPM-118)", () => {
+  controller.busy = true;
+  controller.scrollQueue = [];
+  try {
+    const html = markup();
+    expect(tagOf(html, 'aria-label="Font size"')).not.toContain('disabled=""');
+    expect(tagOf(html, 'aria-label="Text outline width"')).not.toContain('disabled=""');
+    expect(tagOf(html, 'data-tooltip="Add text —')).toContain('disabled=""');
+    expect(tagOf(html, 'title="Text colour — The colour of the next text"')).toContain('disabled=""');
+  } finally {
+    controller.scrollQueue = null;
+  }
+});
+
 // ---- The SPM-87 guards ----
 
 type Listener = (e: never) => void;

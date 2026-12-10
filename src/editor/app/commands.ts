@@ -82,7 +82,9 @@ import {
   type TextRender,
   type TextStyle,
   type Transform,
+  textLayersOf,
 } from "../model/document";
+import { enqueueRestyle, type QueuedRestyle } from "./restyle-queue";
 import {
   cantOpenMessage,
   DROP_BUSY_NOTE,
@@ -321,6 +323,19 @@ export abstract class EditorCommands {
   declare viewTransform: ViewTransform | null;
   declare warpRadius: number;
   declare busy: boolean;
+  /** Steps queued behind a scroll-started restyle that is drawing; null when none is (SPM-118). */
+  declare scrollQueue: QueuedRestyle[] | null;
+  /**
+   * Error lines say() has written, ever: run() compares it across an action to tell a
+   * refusal from success. It counts every error said while the action awaits, its own or
+   * not (a refused typed entry, a blocked shortcut), so such an overlap counts as a failure
+   * too; for a scroll restyle that only drops its queued steps, the complaint staying shown.
+   */
+  private errorsSaid = 0;
+  /** A scroll-started restyle is drawing: Size and Outline width stay enabled, later steps queue. */
+  get scrollRestyling(): boolean {
+    return this.scrollQueue !== null;
+  }
   /**
    * A save is running (`saveSession`'s own one-at-a-time mark): `busy` cannot
    * carry it, because a save under a dialog's question runs while the asker
@@ -379,6 +394,7 @@ export abstract class EditorCommands {
    * so the error `run()`'s catch writes always shows in the error tone.
    */
   say(text: string, tone: "error" | "note" = "error", ...extra: (SavedLink | string)[]): void {
+    if (tone === "error" && text !== "") this.errorsSaid++;
     this.command(() => {
       this.message = { text, tone, links: extra };
     });
@@ -399,9 +415,17 @@ export abstract class EditorCommands {
     if (this.message.tone === "note") this.say("");
   }
 
-  /** Run an async action with one-at-a-time busy handling and error reporting. */
-  async run(action: () => Promise<void>): Promise<void> {
-    if (this.busy) return;
+  /**
+   * Run an async action with one-at-a-time busy handling and error reporting.
+   * Resolves true when the action completed without an error: false when it threw,
+   * an error line was said while it ran (editAsync's stale-layers refusal says one;
+   * see errorsSaid for errors said by others meanwhile), or run() refused as busy.
+   * Callers that don't care ignore it.
+   */
+  async run(action: () => Promise<void>): Promise<boolean> {
+    if (this.busy) return false;
+    const saidBefore = this.errorsSaid;
+    let ok = true;
     this.busy = true;
     this.stage?.setInteractive(false); // nothing is edited while an action works
     // Its own notifies are exactly two: the start bracket below (busy on, after
@@ -419,11 +443,13 @@ export abstract class EditorCommands {
       await working;
     } catch (err) {
       this.setMessageText(errorMessage(err)); // the old helper's catch: the text alone, the tone untouched
+      ok = false;
     } finally {
       this.busy = false;
       this.stage?.setInteractive(true);
       this.announce(); // run's second own notify (busy off)
     }
+    return ok && this.errorsSaid === saidBefore;
   }
 
   /**
@@ -1639,7 +1665,7 @@ export abstract class EditorCommands {
   }
 
   /** Re-render text layers with a style change, as ONE undo step. */
-  async restyleLayers(ids: readonly string[], patch: Partial<TextStyle>): Promise<void> {
+  async restyleLayers(ids: readonly string[], patch: Partial<TextStyle>, burst: string | null = null): Promise<void> {
     const current = this.session;
     if (!current) return;
     await this.editAsync(
@@ -1650,7 +1676,7 @@ export abstract class EditorCommands {
         const renders = await Promise.all(styles.map((c) => renderText(c.style)));
         return styles.map((c, i) => ({ ...c, render: renders[i] }));
       },
-      (changes) => current.apply("Restyle text", (d) => setTextStyles(d, changes)),
+      (changes) => current.apply("Restyle text", (d) => setTextStyles(d, changes), burst),
     );
   }
 
@@ -1661,9 +1687,10 @@ export abstract class EditorCommands {
    * owner decision 2026-11-30): the text being edited restyles live in the
    * overlay, the document and its history stay untouched, and the next-text
    * style is left alone — the commit carries the edit's style changes into it,
-   * while Esc (and a blank commit) drops them with the edit.
+   * while Esc (and a blank commit) drops them with the edit. `burst` keys a run
+   * of scroll steps that History keeps as ONE undo step (SPM-118).
    */
-  restyle(patch: Partial<NextStyle>): void {
+  restyle(patch: Partial<NextStyle>, burst: string | null = null): void {
     const edit = this.editStyle;
     if (edit) {
       this.command(() => {
@@ -1672,9 +1699,42 @@ export abstract class EditorCommands {
       return; // the render pass restyles the open overlay from it
     }
     this.nextStyle = nextStyleAfter(this.nextStyle, patch);
-    const ids = this.session ? this.session.selectedTexts.map((l) => l.id) : [];
-    if (ids.length > 0) void this.run(() => this.restyleLayers(ids, patch));
-    else this.announce(); // was refresh(): the new style shows in the controls
+    const session = this.session;
+    const ids = session ? session.selectedTexts.map((l) => l.id) : [];
+    if (this.scrollQueue) {
+      // A scroll-started restyle is still drawing (SPM-118): queue this step
+      // against the layers it was aimed at, to apply in order when that run ends.
+      if (session && ids.length > 0) enqueueRestyle(this.scrollQueue, { session, ids, patch, burst });
+      return;
+    }
+    if (ids.length > 0) {
+      if (burst !== null && !this.busy) this.scrollQueue = [];
+      void this.run(() => this.restyleLayers(ids, patch, burst)).then((ok) => this.drainScrollQueue(ok));
+    } else this.announce(); // was refresh(): the new style shows in the controls
+  }
+
+  /**
+   * Replay the queued scroll steps one run at a time, then lift the scroll-restyle
+   * mark (always, even if a replay throws). A run that failed (`startedOk` false for
+   * the original, run()'s result for each replay) stops the drain and drops the rest:
+   * run() clears the message line as each action starts, so going on would wipe the
+   * error that run just wrote.
+   */
+  private async drainScrollQueue(startedOk: boolean): Promise<void> {
+    const queue = this.scrollQueue;
+    if (!queue) return;
+    try {
+      if (!startedOk) queue.length = 0;
+      for (let entry = queue.shift(); entry; entry = queue.shift()) {
+        // A step aimed at another session, or at layers an undo removed, is dropped.
+        const doc = this.session?.doc;
+        if (!doc || this.session !== entry.session || textLayersOf(doc, entry.ids).length === 0) continue;
+        if (!(await this.run(() => this.restyleLayers(entry.ids, entry.patch, entry.burst)))) break;
+      }
+    } finally {
+      this.scrollQueue = null;
+      this.announce(); // the fields were not disabled while it ran: sync their values
+    }
   }
 
   /** Load the installed fonts once (Rust scans them); the text tool waits for them. */
@@ -1900,11 +1960,12 @@ export abstract class EditorCommands {
         return this.say(cantOpenMessage(plan.name, plan.more));
       case "open": {
         const { path, name, more } = plan;
-        return this.run(async () => note((await this.openImage(path)) ? "opened" : "declined", name, more));
+        await this.run(async () => note((await this.openImage(path)) ? "opened" : "declined", name, more));
+        return;
       }
       case "ask": {
         const { path, name, more, thumbnail } = plan;
-        return this.run(async () => {
+        await this.run(async () => {
           const lines = dropDialogBody(name, thumbnail, this.thumbnailOrigin?.packTitle ?? "");
           // The body is React's: one muted-or-plain paragraph per line.
           const body = createElement(
@@ -1921,6 +1982,7 @@ export abstract class EditorCommands {
             note(opened ? (thumbnail ? "openedAsSticker" : "opened") : "declined", name, more);
           } else note("declined", name, more);
         });
+        return;
       }
     }
   }
@@ -1928,15 +1990,15 @@ export abstract class EditorCommands {
   // ---- The Pack Manager's hooks (SPM-3, SPM-12) ----
 
   /** An open session asks its questions first, then the Editor shows, then the file opens. */
-  openFile(path: string, showEditor: () => void, origin?: StickerOrigin): Promise<void> {
-    return this.run(async () => {
+  async openFile(path: string, showEditor: () => void, origin?: StickerOrigin): Promise<void> {
+    await this.run(async () => {
       await this.closeThenOpen(() => this.openImage(path, origin ?? null), showEditor);
     });
   }
 
   /** The thumbnail slot's hook (SPM-12): the same questions, then Thumbnail mode. */
-  openThumbnailFile(path: string, showEditor: () => void, from: ThumbnailOrigin): Promise<void> {
-    return this.run(async () => {
+  async openThumbnailFile(path: string, showEditor: () => void, from: ThumbnailOrigin): Promise<void> {
+    await this.run(async () => {
       await this.closeThenOpen(() => this.openThumbnail(path, from), showEditor);
     });
   }

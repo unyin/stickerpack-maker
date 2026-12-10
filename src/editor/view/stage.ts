@@ -22,7 +22,8 @@ import type { CanvasTool } from "../model/tools";
 import { TEXT_EDIT_CLASS } from "./text-edit";
 import { fitView, hexOf, panBy, panView, scaleAround, selectModeFor, zoomAround, type ViewTransform } from "./geometry";
 import { getScrollMode } from "../../scroll-mode";
-import { panDelta, pinchFactor, wheelAction, looksLikeTrackpad, TRACKPAD_RECENT_MS } from "./scroll";
+import { panDelta } from "../../lib/wheel-units";
+import { pinchFactor, wheelAction, looksLikeTrackpad, TRACKPAD_RECENT_MS } from "./scroll";
 import { distance, lassoDoubleClick, lassoDrag, lassoPress, lassoPreview, lassoRelease, lassoUndo, type LassoDraft } from "./lasso";
 
 function isBrushTool(tool: CanvasTool): tool is BrushMode {

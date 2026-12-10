@@ -173,8 +173,9 @@ dragged straight out of the app or from the explorer.
     the full width — and only the popup's own rounded corners trim the first and last row (owner
     finding, 2026-12-02, SPM-102); and every
     control's tooltip renders through `src/components/Tip.tsx` (shadcn Tooltip, one
-    `TooltipProvider` per React root, 500ms). A disabled shadcn Button shows the same styled
-    tooltip (SPM-93): Chromium suppresses the mouse events of a natively disabled control,
+    `TipProvider` per React root, with no Base UI delay group; the open delay is 2000 ms on every
+    tooltip, owner decision 2026-12-10, SPM-118, the one constant `TOOLTIP_OPEN_DELAY` in `Tip.tsx`). A disabled shadcn Button
+    shows the same styled tooltip (SPM-93): Chromium suppresses the mouse events of a natively disabled control,
     so `Tip` renders such a Button focusable-when-disabled — `aria-disabled` and
     `data-disabled` instead of the `disabled` attribute, no wrapper element — and Base UI
     blocks its click and keys. Its box is the enabled button's: the `[SPM-93]` tests in
@@ -254,7 +255,12 @@ dragged straight out of the app or from the explorer.
   - Every control's tooltip reads **Name (Shortcut) — one-line description**; when the control
     is disabled, the blocker reason replaces the description entirely, so the tooltip still
     says what is missing (owner decision 2026-11-25). Tooltips open on hover only (not on
-    focus) and stay open while hovered, so they can be clicked: the popup takes the pointer
+    focus), after the open delay of 2 s (owner decision 2026-12-10, SPM-118; it was 0.5 s, then 1 s)
+    and never sooner: a tooltip that has shown does not make its neighbours open instantly, and
+    it does not follow the pointer to other controls. Using a control (press, drag, wheel
+    or scroll-stepping over it, a key) closes its tooltip and keeps it shut, pending opening
+    included, until the pointer leaves that control and comes back (owner 2026-12-10, SPM-118).
+    Open tooltips stay open while hovered, so they can be clicked: the popup takes the pointer
     (owner, 2026-12-02). Clicking the popup dismisses it and that click never reaches the
     control beneath; clicking the trigger closes its tooltip, and moving the pointer off both
     the trigger and the popup closes it. A disabled control still takes the pointer (no
@@ -962,9 +968,11 @@ pass.
   zooms on every plain scroll (shift+scroll included, as before); a trackpad's scroll then
   zooms step by step, which is why macOS defaults to Pan. **Pan** pans on every scroll, both
   axes, like a middle-drag. **Adaptive** guesses mouse wheel against trackpad from the event's
-  deltas: a wheel zooms, a trackpad scroll pans. It is a guess and can be wrong, and Settings
-  says so. The default is Pan on macOS and Zoom on Windows (and any other platform); a config
-  without the field gets that platform default. A pinch always zooms, in every setting,
+  deltas: a wheel zooms, a trackpad scroll pans (the Mac mouse notch, a deltaY that is a whole
+  multiple of WebKit's 4.000244140625 line step, is recognised as a mouse; owner Mac recordings
+  2026-12-10, SPM-118). It is a guess and can be wrong, and Settings says so. The default is Pan
+  on macOS and Zoom on Windows (and any other platform); a config without the field gets that
+  platform default. A pinch always zooms, in every setting,
   smoothly and around the fingers' centre: Chromium sends it as ctrl+wheel, WebKit (the Mac) as
   gesture events, and the page itself never magnifies. A scroll pan counts as a manual view
   change like a middle-drag pan (an automatic fit never overrides it; only Reset view re-fits),
@@ -1170,8 +1178,8 @@ pass.
     Normal blending only (owner decision 2026-11-21). The preview is drawn by Rust with
     Apply's own code, so the preview is the result (ADR-0008).
   - The settings sliders take more than dragging (owner decision 2026-11-23): scrolling the
-    mousewheel over one steps its value by 1 within its range (hover is enough, up
-    increases, nothing else scrolls), and the value shown beside each slider is an
+    mousewheel or trackpad over one steps its value within its range (hover is enough, up
+    increases), and the value shown beside each slider is an
     editable field — a typed whole number commits on Enter or blur, clamped into the
     range; invalid or empty reverts, and Esc reverts and blurs; nothing reverts while typing.
     The sliders are the shadcn Slider (SPM-93) and the slider drops focus once a drag or key
@@ -1183,6 +1191,43 @@ pass.
     the Text tab's Size and Outline width, Brush, Tolerance and the effect sliders'
     number boxes; the free-resize side-length field is the one exception, its typed text
     never being rewritten (§Crop and sizing). Nothing reverts while typing.
+  - Scroll steps (owner decision 2026-12-10, SPM-118; replaces the old "one step per wheel
+    event" rule of 2026-11-23): the WHOLE slider row (name, track, number box and the gaps
+    between them) captures scroll, and so does every Editor number field's row, its label (Text Size
+    and Outline width, Brush, Tolerance), by hover alone without focus: nothing over them
+    ever scrolls the panel, so every wheel event is swallowed, also ones that make no step
+    and ones at a range limit. Up increases, the value clamps to the control's range and
+    commits the way typing or dragging does. Never more than one step per notch: a
+    mouse-wheel notch is exactly one step; a trackpad's small deltas are accumulated, one
+    step per 12 px of scroll (tuned on owner Mac recordings 2026-12-10, SPM-118: a slow short
+    swipe of 11 to 33 px gives 0 to 2 steps, a normal one of 56 to 123 px gives 4 to 10; a line
+    or page delta is a mouse wheel, one step per event, and so is the Mac mouse notch, which the
+    Adaptive guess recognises by its deltaY of 4.000244140625 or a whole multiple; on macOS a fast
+    spin's accelerated, fractional events still count one step each while they keep arriving
+    within 250 ms, owner recordings 2026-12-10; such a burst lasts while the events stay
+    fractional with deltaX 0, and a whole-number delta (the WebKit trackpad signature) or any
+    deltaX ends it and is classified afresh), the
+    remainder kept, and the accumulator resets when the direction reverses or after a 250 ms
+    pause. A scrolled number field commits each step at once, as typing and Enter would, but
+    scrolling never moves focus: a field the owner clicked into keeps it (typing and Enter or
+    blur behave as before, blurring or returning to the text overlay); a slider's paired box
+    shows the scrolled value and keeps it on blur. Tooltips are ignored for scrolling: a wheel
+    over a tooltip acts as if it were not there (the control or panel under it gets the wheel),
+    while a click on the tooltip still dismisses it. A burst of scroll steps on one control is
+    ONE History entry: it ends after about 1 s without a step on that control, when the pointer
+    leaves the control, or when another control is scrolled; Undo then reverts the whole
+    scrolled adjustment (owner decision 2026-12-10, SPM-118; the entries that exist are the text
+    restyles, Size and Outline width: the sliders, Brush and Tolerance are settings, not undo
+    steps). Each step still updates the canvas live. A scroll over a field holding typed text
+    steps from that text when it is a valid number, else from the last committed value.
+    A text restyle started by a scroll step (Size, Outline width) keeps its two fields enabled
+    while it draws (the rest of the Text cluster stays disabled), so the pointer never flips to the
+    not-allowed cursor under a scroll; steps that arrive meanwhile are queued against the
+    layers they were aimed at and applied in order when it ends (consecutive steps of one burst
+    on the same layers merge, the newest value of each setting winning; each burst stays its
+    own undo step), so a fast scroll loses no step (owner finding 2026-12-10, SPM-118). A
+    control that is truly unavailable (no fonts, another action running) still shows
+    not-allowed.
   - Every colour picker in the Editor (outline, glow and text) has an eyedropper beside
     it (owner decision 2026-11-23; canvas-only per CMT-296: the browser EyeDropper API
     ships in WebView2 but its sampler does not work in the embedded runtime): clicking it
@@ -1292,7 +1337,12 @@ pass.
     the range in src/shared/limits.json (0–100); 0 means no outline — also how an outline
     is removed — and a new text starts with none. The width is in the layer's own px like
     the font size, so a resized text layer scales its outline with it, and the outline
-    colour applies when a width is set. The font, size, colour and outline controls
+    colour applies when a width is set. The outline colour picker keeps its colour when the
+    width goes to 0 (by scroll or typing; owner decision 2026-12-10, SPM-118), so raising
+    the width again brings the same colour back; selecting a text layer that has an outline
+    shows that layer's colour, one without keeps the picker's colour. The next-text carry-over
+    holds the outline as the style's own null at width 0, and the picker's colour is what the
+    next width above 0 uses. The font, size, colour and outline controls
     restyle the selected text layers (one undo step) — unless that layer is open in the
     typing overlay, where they restyle the PENDING edit instead (SPM-87, above) — and
     every committed change also sticks for the next new text, so the last font, size,

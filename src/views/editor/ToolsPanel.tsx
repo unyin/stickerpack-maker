@@ -36,8 +36,9 @@ import { blockedTitle, toolTitle } from "./titles";
 import { EffectActions, EffectSettings, WarpSettings, effectTargetView } from "./EffectControls";
 import { TabLabel } from "./TabLabel";
 import { TextControls } from "./TextControls";
-import { enteredOf, useControllerVersion, useNativeChange } from "./store";
+import { enteredOf, scrollStepOf, useControllerVersion, useNativeChange } from "./store";
 import { useToolsBodyScroll } from "./use-tools-body-scroll";
+import { useWheelStep } from "./use-wheel-step";
 
 const TABS: readonly ToolsPanelTab[] = ["select", "paint", "effects", "text"];
 const TAB_LABELS: Record<ToolsPanelTab, string> = { select: "Select", paint: "Paint", effects: "Effects", text: "Text" };
@@ -100,7 +101,9 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
   const toleranceInput = useRef<HTMLInputElement>(null);
   const brushInput = useRef<HTMLInputElement>(null);
   const featherBox = useRef<HTMLElement>(null);
-  useNativeChange(toleranceInput, (input) => {
+  useWheelStep(toleranceInput, () => controller.tolerance);
+  useWheelStep(brushInput, () => controller.brushSize);
+  useNativeChange(toleranceInput, (input, event) => {
     const value = enteredOf(input.value); // empty is refused, not 0 (0 is a valid tolerance and must be typed)
     const problem = toleranceProblem(value);
     if (problem) {
@@ -109,9 +112,9 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
       return;
     }
     controller.setTolerance(value); // a valid tolerance replaces an earlier complaint, as any command does
-    input.blur();
+    if (!scrollStepOf(event)) input.blur(); // a scrolled step keeps focus (SPM-118)
   });
-  useNativeChange(brushInput, (input) => {
+  useNativeChange(brushInput, (input, event) => {
     const size = enteredOf(input.value);
     const problem = brushSizeProblem(size);
     if (problem) {
@@ -120,7 +123,7 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
       return;
     }
     controller.setBrushSize(size); // a valid size replaces an earlier complaint, as any command does
-    input.blur();
+    if (!scrollStepOf(event)) input.blur(); // a scrolled step keeps focus (SPM-118)
   });
 
   const session = controller.session;

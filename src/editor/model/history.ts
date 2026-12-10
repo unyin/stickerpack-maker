@@ -44,6 +44,8 @@ export class History<S> {
   private future: Entry<S>[] = [];
   private current: Entry<S>;
   private saved: S;
+  /** The open coalescing burst: while it is the last thing that happened, a commit with the same key replaces the present instead of stacking. */
+  private burst: string | null = null;
 
   constructor(
     initial: S,
@@ -70,8 +72,19 @@ export class History<S> {
     return this.current.state !== this.saved;
   }
 
-  /** Make `next` the present as one undoable step labelled `label`; clears redo. */
-  commit(label: string, next: S): void {
+  /**
+   * Make `next` the present as one undoable step labelled `label`; clears redo.
+   * With a `burst` key equal to the previous commit's (and no commit without it,
+   * undo or redo since) the present is replaced instead: a burst of commits is
+   * ONE step (SPM-118).
+   */
+  commit(label: string, next: S, burst: string | null = null): void {
+    if (burst !== null && burst === this.burst) {
+      this.current = { state: next, label };
+      this.enforceBudget();
+      return;
+    }
+    this.burst = burst;
     this.past.push(this.current);
     this.current = { state: next, label };
     this.future = [];
@@ -81,6 +94,7 @@ export class History<S> {
   undo(): void {
     const previous = this.past.pop();
     if (previous === undefined) return;
+    this.burst = null;
     this.future.push(this.current);
     this.current = previous;
   }
@@ -88,6 +102,7 @@ export class History<S> {
   redo(): void {
     const next = this.future.pop();
     if (next === undefined) return;
+    this.burst = null;
     this.past.push(this.current);
     this.current = next;
   }

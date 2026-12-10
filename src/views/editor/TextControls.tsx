@@ -27,8 +27,9 @@ import { EYEDROPPER_STEM, EYEDROPPER_TITLE, eyedropperButton } from "../../edito
 import { FontPicker } from "../../editor/view/font-picker";
 import { editTextBlocker, fontChoices, textBlocker } from "../../editor/view/geometry";
 import { ImperativeNode } from "../../react/ImperativeNode";
+import { useWheelStep } from "./use-wheel-step";
 import { bindTextEditGuards, editText, keepEditOnLabelClick } from "./text-overlay";
-import { enteredOf, useControllerVersion, useNativeChange } from "./store";
+import { enteredOf, scrollStepOf, useControllerVersion, useNativeChange } from "./store";
 import { blockedTitle } from "./titles";
 
 // The text controls' Name stems (the §2 title contract): each control's
@@ -145,7 +146,10 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   }
   const { textEyedropper, outlineEyedropper, enrolled } = embeds.current;
 
-  useNativeChange(fontSizeInput, (input) => {
+  useWheelStep(fontSizeInput, () => shownTextStyle().fontSize);
+  useWheelStep(outlineWidthInput, () => shownTextStyle().outline?.width ?? 0);
+  useNativeChange(fontSizeInput, (input, event) => {
+    const scroll = scrollStepOf(event);
     const size = enteredOf(input.value);
     const problem = fontSizeProblem(size);
     if (problem) {
@@ -154,8 +158,8 @@ export const TextControls = memo(function TextControls({ section }: { section: R
       input.value = String(shownTextStyle().fontSize);
       return;
     }
-    controller.restyle({ fontSize: size });
-    afterStyleChange(input);
+    controller.restyle({ fontSize: size }, scroll?.scrollBurst ?? null);
+    if (!scroll) afterStyleChange(input); // a scrolled step keeps focus where it is (SPM-118)
   });
   useNativeChange(colorInput, (input) => {
     if (isHexColor(input.value)) commitTextColor(input.value.toLowerCase());
@@ -165,7 +169,8 @@ export const TextControls = memo(function TextControls({ section }: { section: R
     if (isHexColor(input.value)) commitOutlineColor(input.value.toLowerCase());
     afterStyleChange(input);
   });
-  useNativeChange(outlineWidthInput, (input) => {
+  useNativeChange(outlineWidthInput, (input, event) => {
+    const scroll = scrollStepOf(event);
     // Empty reverts like every slider field's rule (SPEC §6, owner decision
     // 2026-11-23): it never means 0, which would silently remove the outline.
     const width = enteredOf(input.value);
@@ -179,8 +184,8 @@ export const TextControls = memo(function TextControls({ section }: { section: R
     // The colour the picker shows rides along, so width first, colour
     // second is the natural order; 0 removes the outline (the null style).
     const color = outlineColorInput.current!.value.toLowerCase();
-    controller.restyle({ outline: width === 0 ? null : { color, width } });
-    afterStyleChange(input);
+    controller.restyle({ outline: width === 0 ? null : { color, width } }, scroll?.scrollBurst ?? null);
+    if (!scroll) afterStyleChange(input);
   });
 
   // The edit-keeping guards (SPM-87) for as long as these controls are mounted.
@@ -212,6 +217,11 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   // (SPM-87), else the first selected text layer's, else the next new text's.
   const target = { edit: "the text being edited", selected: "the selected text", next: "the next text" }[shownStyleSource()];
   const disabled = busy || textReason !== null;
+  // A restyle that scroll steps started is busy but not blocked for the two
+  // scrollable fields, Size and Outline width: they stay enabled (no not-allowed
+  // cursor flash under the pointer, no dropped steps). Everything else in the
+  // cluster stays disabled meanwhile.
+  const scrollFieldDisabled = (busy && !controller.scrollRestyling) || textReason !== null;
   // The font field renders from this same state. With no session it stays empty,
   // as the imperative picker's did (its sync ran only while a session existed).
   const shown = shownTextStyle();
@@ -221,11 +231,17 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   useLayoutEffect(() => {
     if (!controller.session) return;
     const now = shownTextStyle();
-    if (document.activeElement !== fontSizeInput.current) fontSizeInput.current!.value = String(now.fontSize);
+    // While scroll steps are still applying, the boxes hold the scrolled-to
+    // target, not the older committed value (SPM-118).
+    const scrolling = controller.scrollRestyling;
+    if (!scrolling && document.activeElement !== fontSizeInput.current) fontSizeInput.current!.value = String(now.fontSize);
     colorInput.current!.value = now.color;
     // The outline controls (SPM-18): width 0 stands for the style's null.
-    if (document.activeElement !== outlineWidthInput.current) outlineWidthInput.current!.value = String(now.outline?.width ?? 0);
-    outlineColorInput.current!.value = now.outline?.color ?? DEFAULT_OUTLINE_COLOR;
+    if (!scrolling && document.activeElement !== outlineWidthInput.current) outlineWidthInput.current!.value = String(now.outline?.width ?? 0);
+    // The picker keeps its colour while the style has no outline (owner decision
+    // 2026-12-10, SPM-118): width 0 must not forget it, so raising the width
+    // again brings the same colour back. A style with an outline shows its own.
+    if (now.outline) outlineColorInput.current!.value = now.outline.color;
     // The open overlay follows the pending style in this same pass (SPM-87):
     // a control used mid-edit restyles the text being edited live. The
     // outline stays off the overlay — the committed render is the only place
@@ -291,7 +307,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
             step="1"
             defaultValue={String(initial.current.fontSize)}
             aria-label={fontSizeStem}
-            disabled={disabled}
+            disabled={scrollFieldDisabled}
           />
         </Tip>
         {" px"}
@@ -340,7 +356,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
             step="1"
             defaultValue={String(initial.current.outline?.width ?? 0)}
             aria-label={textOutlineWidthStem}
-            disabled={disabled}
+            disabled={scrollFieldDisabled}
           />
         </Tip>
         {" px"}

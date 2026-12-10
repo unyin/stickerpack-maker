@@ -183,10 +183,10 @@ export class EditorSession {
   }
 
   /** Apply one operation as an undoable step, labelled for the Actions panel (SPM-15). A throwing operation changes nothing. */
-  apply(label: string, operation: (doc: Doc) => Doc): void {
+  apply(label: string, operation: (doc: Doc) => Doc, burst: string | null = null): void {
     const next = operation(this.doc);
     if (next === this.doc) return;
-    this.history.commit(label, next);
+    this.history.commit(label, next, burst);
     this.dropFloatingRegion();
     // A document EDIT clears the selection's step trail whatever remains of it
     // (owner, 2026-11-24: "Esc should clear it all, as should document
