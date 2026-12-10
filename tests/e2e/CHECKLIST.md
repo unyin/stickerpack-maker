@@ -25,7 +25,7 @@ run with `tools/agents/e2e-worktree.sh <worktree> [port] [file ...]` (no file: t
 | `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
 | `S-NN` | The Sheet-reviewed items' measurable halves (WCAG contrast, bounds, columns, copy) | `sheet-review.e2e.ts` | `S-01`–`S-11` |
 | `O-NN` | The Owner-only items' automatable halves (the recorded commands' arguments, the app's wiring, the DOM state that follows) | `owner-only.e2e.ts` | `O-01`, `O-05`, `O-06`, `O-08`–`O-13`, `O-15`, `O-17` |
-| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts` + `tests/window-config.test.ts`, `pack-view.e2e.ts`, `pack-list.e2e.ts`, `toolbar.e2e.ts`, `scroll.e2e.ts`, `quit-guard.e2e.ts`, `wheel-steps.e2e.ts` | `SPM-93`, `SPM-94`, `SPM-98`, `SPM-102`, `SPM-103`, `SPM-108`, `SPM-112`, `SPM-114`, `SPM-115`, `SPM-118` |
+| `SPM-NN` | Regression tests outside the checklist, named by Trekker task | `title-wrap.e2e.ts`, `picker.e2e.ts`, `panel-jump.e2e.ts`, `disabled-hover.e2e.ts`, `window.e2e.ts` + `tests/window-config.test.ts`, `pack-view.e2e.ts`, `pack-list.e2e.ts`, `toolbar.e2e.ts`, `scroll.e2e.ts`, `quit-guard.e2e.ts`, `wheel-steps.e2e.ts`, `tooltip-timing.e2e.ts` | `SPM-93`, `SPM-94`, `SPM-98`, `SPM-102`, `SPM-103`, `SPM-108`, `SPM-112`, `SPM-114`, `SPM-115`, `SPM-118` |
 
 The three buckets are: **Automated** (a running test asserts it), **Sheet-reviewed** (the screenshot
 sheet shows it and a running test measures its numbers), and **Owner-only on the real platform** (the
@@ -254,6 +254,7 @@ the Windows system menu.
 - [SPM-118] Text tab Size and Outline width: hovering one (no focus) and a wheel notch steps it by exactly one, up increases, ten small two-axis trackpad deltas make one step (accumulated), and every wheel event is swallowed (defaultPrevented), also at the range limit.
 - [SPM-118] A focused number field that is scrolled shows the new value, and blur keeps it.
 - [SPM-118] A slider row (Outline Width) swallows every wheel event over its corners, edges and centre, including horizontal-only ones and ones at the range limit; a focused number box follows a scrolled slider and blur keeps the scrolled value and preview.
+- [SPM-118] Tooltip timing (tooltip-timing.e2e.ts): a tooltip opens only after 2 s of hover; a neighbour after one showed waits the full 2 s too; a pressed, scrolled or typed-in control shows no tooltip (open or pending) until the pointer leaves it and returns.
 
 `quit-guard.e2e.ts` (SPM-115, the close/quit guard; SPEC §6; the page's half only — a page cannot close its own window or quit the app, so which native events reach the guard, and the close and quit themselves, are the owner's Mac check's):
 

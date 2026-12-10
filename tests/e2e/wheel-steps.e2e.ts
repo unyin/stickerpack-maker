@@ -204,7 +204,6 @@ e2e("[SPM-118] a wheel over a tooltip acts as if it were not there: the control 
   const start = Number(await range.inputValue());
   // Open a tooltip that overlaps the row: hover a control, then dispatch at the popup itself.
   await e.hoverTip(e.tool("Outline"));
-  const tip = e.page.locator("[data-slot=tooltip-content]").last();
   const result = await e.page.evaluate(
     ([rowBox]) => {
       const popup = document.querySelector("[data-slot=tooltip-content]") as HTMLElement;
@@ -229,7 +228,7 @@ e2e("[SPM-118] a wheel over a tooltip acts as if it were not there: the control 
   expect(result.onPopup, "the popup really sits under the pointer").toBe(true);
   expect(result.prevented).toBe(true);
   expect(Number(await range.inputValue()), "the slider under the tooltip stepped").toBe(start + 1);
-  await tip.waitFor({ state: "attached" });
+  expect(await e.page.locator("[data-slot=tooltip-content][data-open]").count(), "the wheel closed the tooltip").toBe(0);
 });
 
 e2e("[SPM-118] a burst of scrolls on Text Size is one undo step; a pause over a second splits it", async (e) => {
@@ -278,7 +277,7 @@ e2e("[SPM-118] a tooltip popping up under the pointer does not end a scroll burs
   const size = e.field("Font size");
   const start = Number(await size.inputValue());
   const trail = async () => (await e.actions()).filter((a) => a === "Restyle text").length;
-  // The tooltip opens only after its 1 s delay, longer than a burst's 1 s pause: open it first.
+  // The tooltip opens only after its 2 s delay, longer than a burst's 1 s pause: open it first.
   await e.hoverTip(e.btn("Undo"));
   await wheel(size, [NOTCH]);
   await e.settle(80);

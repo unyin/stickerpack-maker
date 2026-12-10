@@ -251,7 +251,7 @@ export class Ed {
   async title(loc: Locator): Promise<string> {
     return (await loc.getAttribute("data-tooltip")) ?? (await loc.getAttribute("title")) ?? "";
   }
-  /** Hover a control and return the text of the styled Tooltip that opens (SPEC §2; the 500 ms delay is waited out). */
+  /** Hover a control and return the text of the styled Tooltip that opens (SPEC §2; the 2 s delay is waited out). */
   async hoverTip(loc: Locator): Promise<string> {
     await this.page.mouse.move(0, 0);
     await loc.hover();

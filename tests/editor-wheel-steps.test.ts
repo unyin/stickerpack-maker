@@ -123,3 +123,32 @@ test("Mac recording: normal trackpad swipes give 4 to 10 steps in the swipe's di
     expect(Math.sign(n)).toBe(i % 2 === 0 ? 1 : -1); // up, down, up, down
   });
 });
+
+// A fast mouse spin on macOS: one event per notch, the later deltas accelerated
+// and fractional (owner recordings 2026-12-10, SPM-118).
+test("Mac recording: a fast mouse spin counts one step per event", () => {
+  expect(sum(replay(load("mouse-fast-2")).flat())).toBe(2);
+  expect(sum(replay(load("mouse-fast-4")).flat())).toBe(4);
+  expect(sum(replay(load("mouse-fast-8")).flat())).toBe(11);
+  expect(replay(load("mouse-fast")).map(sum)).toEqual([7, -8]);
+});
+
+/** The Mac mouse notch: deltaY 4.000244140625 (wheelDeltaY 12 per notch). */
+const MOUSE_NOTCH = { deltaY: -4.000244140625, deltaX: 0, deltaMode: 0, wheelDeltaY: 12 };
+
+test("a whole-number trackpad event right after a mouse burst accumulates as a trackpad", () => {
+  const s = createWheelStepper();
+  expect(s.step(MOUSE_NOTCH, 0)).toBe(1);
+  expect(s.step({ deltaY: -167.07, deltaX: 0, deltaMode: 0, wheelDeltaY: 500 }, 20)).toBe(1);
+  // Whole number: ends the burst, so 5 px is a quarter of a step, not one.
+  expect(s.step({ deltaY: -5, deltaX: 0, deltaMode: 0, wheelDeltaY: 15 }, 40)).toBe(0);
+  expect(s.step({ deltaY: -9, deltaX: 0, deltaMode: 0, wheelDeltaY: 27 }, 60)).toBe(1);
+});
+
+test("a mouse burst ends after an idle gap and on a direction reversal it is one step the new way", () => {
+  const s = createWheelStepper();
+  s.step(MOUSE_NOTCH, 0);
+  expect(s.step({ deltaY: 100.5, deltaX: 0, deltaMode: 0, wheelDeltaY: -300 }, 20)).toBe(-1);
+  // After an idle gap the fractional event is classified afresh (a trackpad: accumulates).
+  expect(s.step({ deltaY: -3.5, deltaX: 0, deltaMode: 0, wheelDeltaY: 10 }, 20 + WHEEL_IDLE_RESET_MS + 10)).toBe(0);
+});

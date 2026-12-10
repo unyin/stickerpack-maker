@@ -173,8 +173,8 @@ dragged straight out of the app or from the explorer.
     the full width — and only the popup's own rounded corners trim the first and last row (owner
     finding, 2026-12-02, SPM-102); and every
     control's tooltip renders through `src/components/Tip.tsx` (shadcn Tooltip, one
-    `TooltipProvider` per React root; the open delay is 1000 ms, owner decision 2026-12-10,
-    SPM-118, the one constant `TOOLTIP_OPEN_DELAY` in `Tip.tsx`). A disabled shadcn Button
+    `TipProvider` per React root, with no Base UI delay group; the open delay is 2000 ms on every
+    tooltip, owner decision 2026-12-10, SPM-118, the one constant `TOOLTIP_OPEN_DELAY` in `Tip.tsx`). A disabled shadcn Button
     shows the same styled tooltip (SPM-93): Chromium suppresses the mouse events of a natively disabled control,
     so `Tip` renders such a Button focusable-when-disabled — `aria-disabled` and
     `data-disabled` instead of the `disabled` attribute, no wrapper element — and Base UI
@@ -255,8 +255,12 @@ dragged straight out of the app or from the explorer.
   - Every control's tooltip reads **Name (Shortcut) — one-line description**; when the control
     is disabled, the blocker reason replaces the description entirely, so the tooltip still
     says what is missing (owner decision 2026-11-25). Tooltips open on hover only (not on
-    focus), after the open delay of 1 s (owner decision 2026-12-10, SPM-118; it was 0.5 s) and
-    stay open while hovered, so they can be clicked: the popup takes the pointer
+    focus), after the open delay of 2 s (owner decision 2026-12-10, SPM-118; it was 0.5 s, then 1 s)
+    and never sooner: a tooltip that has shown does not make its neighbours open instantly, and
+    it does not follow the pointer to other controls. Using a control (press, drag, wheel
+    or scroll-stepping over it, a key) closes its tooltip and keeps it shut, pending opening
+    included, until the pointer leaves that control and comes back (owner 2026-12-10, SPM-118).
+    Open tooltips stay open while hovered, so they can be clicked: the popup takes the pointer
     (owner, 2026-12-02). Clicking the popup dismisses it and that click never reaches the
     control beneath; clicking the trigger closes its tooltip, and moving the pointer off both
     the trigger and the popup closes it. A disabled control still takes the pointer (no
@@ -1198,7 +1202,11 @@ pass.
     step per 12 px of scroll (tuned on owner Mac recordings 2026-12-10, SPM-118: a slow short
     swipe of 11 to 33 px gives 0 to 2 steps, a normal one of 56 to 123 px gives 4 to 10; a line
     or page delta is a mouse wheel, one step per event, and so is the Mac mouse notch, which the
-    Adaptive guess recognises by its deltaY of 4.000244140625 or a whole multiple), the
+    Adaptive guess recognises by its deltaY of 4.000244140625 or a whole multiple; on macOS a fast
+    spin's accelerated, fractional events still count one step each while they keep arriving
+    within 250 ms, owner recordings 2026-12-10; such a burst lasts while the events stay
+    fractional with deltaX 0, and a whole-number delta (the WebKit trackpad signature) or any
+    deltaX ends it and is classified afresh), the
     remainder kept, and the accumulator resets when the direction reverses or after a 250 ms
     pause. A scrolled number field commits each step at once, as typing and Enter would, but
     scrolling never moves focus: a field the owner clicked into keeps it (typing and Enter or

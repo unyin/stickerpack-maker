@@ -5,7 +5,7 @@
 // focus are the owner's to see (SPEC §2's exit criteria are the manual test).
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Tip } from "../src/components/Tip";
+import { Tip, TipProvider, TOOLTIP_OPEN_DELAY, createTipGate } from "../src/components/Tip";
 import { Button } from "../src/components/ui/button";
 import { Slider } from "../src/components/ui/slider";
 import { Picker } from "../src/components/picker";
@@ -135,4 +135,32 @@ test("the app's button variants map onto shadcn's, the plain one last", () => {
 test("no dialog is open until one is opened", () => {
   // The keyboard guards and the drop handlers poll this; the stack is module state.
   expect(dialogOpen()).toBe(false);
+});
+
+// ---- Tooltip timing and interaction gate (SPM-118, owner 2026-12-10) ----
+
+test("every tooltip waits 2 s", () => {
+  expect(TOOLTIP_OPEN_DELAY).toBe(2000);
+});
+
+test("a used control's tooltip is suppressed until the pointer leaves it", () => {
+  const gate = createTipGate();
+  expect(gate.allows(), "a fresh hover may open").toBe(true);
+  gate.interact();
+  expect(gate.allows(), "a press, wheel or key shuts it").toBe(false);
+  gate.interact();
+  expect(gate.allows(), "more use keeps it shut").toBe(false);
+  gate.rearm();
+  expect(gate.allows(), "leaving and returning re-allows it").toBe(true);
+});
+
+test("a Tip renders its control through TipProvider with the contract text on it", () => {
+  const html = renderToStaticMarkup(
+    <TipProvider>
+      <Tip text="A — a">
+        <button>a</button>
+      </Tip>
+    </TipProvider>,
+  );
+  expect(html).toContain('data-tooltip="A — a"');
 });

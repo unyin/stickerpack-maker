@@ -7,6 +7,15 @@
 // the direction reverses and after a short idle gap, so a stale half-notch
 // never turns the next gesture into a step.
 //
+// On macOS WebKit a fast mouse spin accelerates: after the first notch (a
+// multiple of 4.000244) the deltas are fractional and large (±40, ±167, ±231…, growing in either direction),
+// which look like a trackpad. Owner recordings 2026-12-10 show one event per
+// notch, so once an event is classified as a mouse, later events stay mouse (one
+// step each, whatever their size) while they keep coming within
+// WHEEL_IDLE_RESET_MS with no deltaX, deltaMode 0 and a fractional deltaY. A
+// whole-number deltaY, any deltaX or an idle gap ends that burst (the whole
+// number is WebKit's trackpad signature).
+//
 // Up (negative deltaY) increases, so a positive result means "more".
 import { looksLikeTrackpad, TRACKPAD_RECENT_MS, type WheelLike } from "./scroll";
 
@@ -33,8 +42,10 @@ export function createWheelStepper(): WheelStepper {
   let acc = 0;
   let last = -Infinity;
   let lastTrackpad = -Infinity;
+  let mouseBurst = false;
   return {
     reset() {
+      mouseBurst = false;
       acc = 0;
       last = -Infinity;
       lastTrackpad = -Infinity;
@@ -44,12 +55,19 @@ export function createWheelStepper(): WheelStepper {
       if (dir === 0) return 0;
       const idle = now - last > WHEEL_IDLE_RESET_MS;
       last = now;
+      const fractional = e.deltaX === 0 && e.deltaMode === 0 && !Number.isInteger(e.deltaY);
+      if (mouseBurst && !idle && fractional) {
+        acc = 0;
+        return dir;
+      }
+      mouseBurst = false;
       // Field by field: a real WheelEvent keeps its fields on the prototype, so a spread would lose them.
       const full: WheelLike = { deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, wheelDeltaY: e.wheelDeltaY, ctrlKey: false, metaKey: false };
       const trackpad = looksLikeTrackpad(full, now - lastTrackpad <= TRACKPAD_RECENT_MS);
       if (!trackpad) {
         // A mouse wheel: one notch, one step; nothing carries over.
         acc = 0;
+        mouseBurst = fractional;
         return dir;
       }
       lastTrackpad = now;

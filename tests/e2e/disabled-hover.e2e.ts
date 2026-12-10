@@ -42,7 +42,7 @@ async function expectHoverable(control: Locator, name: string, reason: string): 
     const page = control.page();
     await control.hover();
     const popup = page.locator("[data-slot=tooltip-content]");
-    await popup.first().waitFor({ state: "visible", timeout: 3000 });
+    await popup.first().waitFor({ state: "visible", timeout: 5000 });
     expect(await popup.allInnerTexts(), `${name}: the styled tooltip text`).toEqual([reason]);
     await popup.first().click();
     await popup.first().waitFor({ state: "detached", timeout: 3000 });
