@@ -29,7 +29,6 @@ test("trackpad deltas accumulate: one step per notch of distance, remainder kept
   let total = 0;
   for (let i = 0; i < 9; i++) {
     expect(s.step(ev(-10, { deltaX: 1 }), i * 16)).toBe(0); // 90px so far
-    total = 0;
   }
   expect(s.step(ev(-15, { deltaX: 1 }), 9 * 16)).toBe(1); // 105: one step, 5 left
   for (let i = 0; i < 9; i++) total += s.step(ev(-10, { deltaX: 1 }), (10 + i) * 16);

@@ -1185,17 +1185,18 @@ pass.
     never being rewritten (§Crop and sizing). Nothing reverts while typing.
   - Scroll steps (owner decision 2026-12-10, SPM-118; replaces the old "one step per wheel
     event" rule of 2026-11-23): the WHOLE slider row (name, track, number box and the gaps
-    between them) captures scroll, and so does every Editor number field itself (Text Size
+    between them) captures scroll, and so does every Editor number field's row, its label (Text Size
     and Outline width, Brush, Tolerance), by hover alone without focus: nothing over them
     ever scrolls the panel, so every wheel event is swallowed, also ones that make no step
     and ones at a range limit. Up increases, the value clamps to the control's range and
     commits the way typing or dragging does. Never more than one step per notch: a
     mouse-wheel notch is exactly one step; a trackpad's small deltas are accumulated, one
-    step per 100 px of scroll (about one notch; line and page deltas converted), the
-    remainder kept, and the accumulator resets when the direction reverses or after a 250 ms
-    pause. A scroll-driven change also updates the slider's number box while it is focused,
-    so blur keeps the scrolled value, and a scrolled focused number field shows the new
-    value and keeps it on blur.
+    step per 100 px of scroll (about one notch; a line or page delta is a mouse wheel, one
+    step per event), the remainder kept, and the accumulator resets when the direction reverses or after a 250 ms
+    pause. A scrolled number field commits each step at once, as typing and Enter would, and
+    gives up focus (or returns it to the open text overlay); a slider's paired box shows
+    the scrolled value and keeps it on blur. A scroll over a field holding typed text steps
+    from that text when it is a valid number, else from the last committed value.
   - Every colour picker in the Editor (outline, glow and text) has an eyedropper beside
     it (owner decision 2026-11-23; canvas-only per CMT-296: the browser EyeDropper API
     ships in WebView2 but its sampler does not work in the embedded runtime): clicking it

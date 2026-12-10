@@ -12,14 +12,16 @@ import { looksLikeTrackpad, TRACKPAD_RECENT_MS, type WheelLike } from "./scroll"
 
 /** Pixels of trackpad scroll that make one step: about one mouse-wheel notch (Chromium reports 100). */
 export const WHEEL_NOTCH_PX = 100;
-/** Pixels one line of a line-mode delta stands for. */
-const LINE_PX = 16;
-/** Pixels one page of a page-mode delta stands for. */
-const PAGE_PX = 400;
 /** A pause this long (ms) between events drops the accumulated remainder. */
 export const WHEEL_IDLE_RESET_MS = 250;
 
-export type WheelStepEvent = Pick<WheelLike, "deltaX" | "deltaY" | "deltaMode"> & Partial<Pick<WheelLike, "ctrlKey" | "metaKey" | "wheelDeltaY">>;
+/** The wheel fields `step` reads (line and page deltas are a mouse: one step per event). */
+export type WheelStepEvent = Pick<WheelLike, "deltaX" | "deltaY" | "deltaMode" | "wheelDeltaY">;
+
+/** `value` held within [min, max]. */
+export function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
 
 export interface WheelStepper {
   /** Steps this event adds: positive for up (increase), negative for down, 0 when it does not complete a step. */
@@ -51,8 +53,7 @@ export function createWheelStepper(): WheelStepper {
         return dir;
       }
       lastTrackpad = now;
-      const unit = e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? PAGE_PX : 1;
-      const delta = -e.deltaY * unit; // up is positive
+      const delta = -e.deltaY; // up is positive
       if (idle || Math.sign(acc) === -dir) acc = 0;
       acc += delta;
       const steps = Math.trunc(acc / WHEEL_NOTCH_PX);

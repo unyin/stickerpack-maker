@@ -101,8 +101,8 @@ export const ToolsPanel = memo(function ToolsPanel({ effectControls }: { effectC
   const toleranceInput = useRef<HTMLInputElement>(null);
   const brushInput = useRef<HTMLInputElement>(null);
   const featherBox = useRef<HTMLElement>(null);
-  useWheelStep(toleranceInput);
-  useWheelStep(brushInput);
+  useWheelStep(toleranceInput, () => controller.tolerance);
+  useWheelStep(brushInput, () => controller.brushSize);
   useNativeChange(toleranceInput, (input) => {
     const value = enteredOf(input.value); // empty is refused, not 0 (0 is a valid tolerance and must be typed)
     const problem = toleranceProblem(value);

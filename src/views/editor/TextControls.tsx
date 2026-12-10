@@ -146,8 +146,8 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   }
   const { textEyedropper, outlineEyedropper, enrolled } = embeds.current;
 
-  useWheelStep(fontSizeInput);
-  useWheelStep(outlineWidthInput);
+  useWheelStep(fontSizeInput, () => shownTextStyle().fontSize);
+  useWheelStep(outlineWidthInput, () => shownTextStyle().outline?.width ?? 0);
   useNativeChange(fontSizeInput, (input) => {
     const size = enteredOf(input.value);
     const problem = fontSizeProblem(size);

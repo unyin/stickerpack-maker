@@ -30,7 +30,7 @@ import { isHexColor } from "../../editor/model/text";
 import { WARP_RADIUS, WARP_STRENGTH } from "../../editor/model/warp";
 import type { EffectControls } from "../../editor/view/effect-controls";
 import { eyedropperButton } from "../../editor/view/eyedropper";
-import { createWheelStepper } from "../../editor/view/wheel-steps";
+import { clamp, createWheelStepper } from "../../editor/view/wheel-steps";
 import { ImperativeNode } from "../../react/ImperativeNode";
 
 /**
@@ -123,7 +123,7 @@ function SliderRow({
     change.current(next);
   };
 
-  // Never clobber what is being typed (as the font size field does).
+  // A re-render never clobbers what is being typed (as the font size field does); a drag or scroll writes the box itself, in setValue.
   useLayoutEffect(() => {
     if (field.current && document.activeElement !== field.current) field.current.value = String(latest.current);
   }, [value]);
@@ -139,8 +139,7 @@ function SliderRow({
       revert(); // invalid, empty or unchanged: back to the setting's value
       return;
     }
-    if (field.current) field.current.value = String(entered); // the field shows the clamped value
-    setValue(entered);
+    setValue(entered); // writes the clamped value into the box too
   };
 
   // The wheel rides on the whole row, registered once (label, track, box and
@@ -156,8 +155,10 @@ function SliderRow({
       if (disabledRef.current) return;
       const steps = stepper.step(event);
       if (steps === 0) return;
-      const next = Math.max(range.min, Math.min(range.max, latest.current + steps));
-      if (next !== latest.current) setValue(next);
+      // Valid typed text in the box is the base; otherwise the committed value.
+      const base = typedSliderValue(field.current?.value ?? "", range) ?? latest.current;
+      const next = clamp(base + steps, range.min, range.max);
+      if (next !== latest.current || field.current?.value !== String(next)) setValue(next);
     };
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);

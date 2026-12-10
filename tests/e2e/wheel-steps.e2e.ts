@@ -43,7 +43,7 @@ e2e("[SPM-118] hovering the Text tab's Size and Outline width: a notch steps by 
     await e.settle(80);
     expect(await read(), `${label}: a notch up is one step`).toBe(start + 1);
     expect(await field.inputValue()).toBe(String(start + 1));
-    expect(await e.page.evaluate(() => document.activeElement === document.querySelector("input:focus"))).toBe(false);
+    expect(await e.page.evaluate(() => document.activeElement?.tagName === "INPUT")).toBe(false);
     await wheel(field, [{ deltaY: 100 }]);
     await e.settle(80);
     expect(await read(), `${label}: a notch down is one step back`).toBe(start);
@@ -60,6 +60,16 @@ e2e("[SPM-118] hovering the Text tab's Size and Outline width: a notch steps by 
   await e.settle(80);
   expect(await wheel(outline, [{ deltaY: 100 }])).toEqual([true]);
   expect(await outline.inputValue()).toBe("0");
+  // Typed (uncommitted) text at a limit still commits when scrolled toward it.
+  await outline.fill("5");
+  await outline.press("Enter");
+  await e.settle(80);
+  expect((await nextStyle(e)).outline?.width).toBe(5);
+  await outline.fill("0");
+  expect(await wheel(outline, [{ deltaY: 100 }])).toEqual([true]);
+  await e.settle(80);
+  expect(await outline.inputValue()).toBe("0");
+  expect((await nextStyle(e)).outline?.width ?? 0).toBe(0);
 });
 
 e2e("[SPM-118] a focused number field scrolled shows the new value and blur keeps it", async (e) => {
@@ -120,4 +130,38 @@ e2e("[SPM-118] the whole slider row captures scroll (name, gaps, ends, limits), 
   expect(await field.inputValue()).toBe("98");
   expect(await range.inputValue()).toBe("98");
   expect(((await e.metas("editor_apply_effect")).at(-1) as any).effect.width).toBe(98);
+});
+
+e2e("[SPM-118] no gap between slider rows leaks scroll to the panel", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.page.locator(".editor-layers-list li").first().click();
+  await e.toolTab("Effects");
+  await e.tool("Glow").click();
+  const rows = e.page.locator('[role=group][aria-label="Glow settings"] label.editor-slider');
+  const a = (await rows.nth(0).boundingBox())!;
+  const b = (await rows.nth(1).boundingBox())!;
+  expect(b.y - (a.y + a.height), "rows touch: no pixel between them is owned by no row").toBeLessThanOrEqual(0.5);
+  const mid = (a.y + a.height + b.y) / 2 - a.y;
+  expect(await wheel(rows.nth(0), [{ deltaY: 0, deltaX: 3 }, { deltaY: 100 }, NOTCH], { x: a.width / 2, y: mid })).toEqual([true, true, true]);
+  expect(await wheel(rows.nth(0), [NOTCH], { x: a.width / 2, y: mid - 0.5 })).toEqual([true]);
+  expect(await wheel(rows.nth(0), [NOTCH], { x: a.width / 2, y: mid + 0.5 })).toEqual([true]);
+});
+
+e2e("[SPM-118] a scroll over a box with typed text steps from valid text, else from the committed value", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.page.locator(".editor-layers-list li").first().click();
+  await e.toolTab("Effects");
+  await e.tool("Outline").click();
+  const root = e.page.locator('[role=group][aria-label="Outline settings"]');
+  const row = root.locator("label.editor-slider").first();
+  const field = root.locator('input[aria-label="Width value"]');
+  await field.click();
+  await field.fill("20");
+  await wheel(row, [NOTCH]);
+  await e.settle(100);
+  expect(await field.inputValue(), "valid typed text is the base").toBe("21");
+  await field.fill("abc");
+  await wheel(row, [{ deltaY: 100 }]);
+  await e.settle(100);
+  expect(await field.inputValue(), "garbage falls back to the committed value").toBe("20");
 });

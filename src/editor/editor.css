@@ -726,7 +726,21 @@
 .editor-effect-settings {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+}
+
+/* The 6px between children is each child's own 3px padding, not a container
+   gap, so every pixel between two slider rows belongs to a row and the
+   row-wide wheel capture has no hole (SPM-118). */
+.editor-effect-settings > * {
+  padding-block: 3px;
+}
+
+.editor-effect-settings > :first-child {
+  padding-top: 0;
+}
+
+.editor-effect-settings > :last-child {
+  padding-bottom: 0;
 }
 
 /* Apply and Cancel are centred in the panel body (owner revision r3). */
