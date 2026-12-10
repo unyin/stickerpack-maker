@@ -27,6 +27,8 @@ import { EXHAUSTED_TITLE } from "../editor/save";
 import { megabytes } from "../editor/view/download-text";
 import { EffectControls } from "../editor/view/effect-controls";
 import { confirmChoice } from "../react/app-dialog";
+import { QuitNote } from "../react/quit-note-line";
+import { sharedQuestionSlot } from "../shared/shared-question";
 import type { StickerOrigin } from "../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../shared/thumbnail-origin";
 
@@ -149,30 +151,66 @@ export function openThumbnailFileInEditor(path: string, showEditor: () => void, 
   return editorController.openThumbnailFile(path, showEditor, origin);
 }
 
-/** The unsaved-changes question, worded for both Close and opening another image. */
+/**
+ * The Editor's two questions, one slot between them (owner 2026-12-09): no two
+ * of them are ever on screen together. An asker that arrives while either one
+ * is up joins that question — its wording, its buttons — rather than opening
+ * the other kind above it, and its one answer answers both. Each ask is still
+ * its own question with its own copy.
+ */
+const askEditorQuestion = sharedQuestionSlot<boolean, "unsavedChanges" | "originGone">({
+  unsavedChanges: (): Promise<boolean> =>
+    confirmChoice(
+      "Unsaved changes",
+      createElement("p", null, "The editor has unsaved changes. Do you want to discard these or continue editing?"),
+      { actionLabel: "Discard", keepLabel: "Keep editing", danger: true, actionNote: createElement(QuitNote) },
+    ),
+  originGone: (): Promise<boolean> =>
+    confirmChoice(
+      "Sticker no longer exists",
+      createElement(
+        "p",
+        null,
+        "The sticker this session was editing is no longer in the Library. Closing the editor discards this copy of the image.",
+      ),
+      { actionLabel: "Close anyway", keepLabel: "Keep editing", danger: true, actionNote: createElement(QuitNote) },
+    ),
+});
+
+/**
+ * The unsaved-changes question, worded for both Close and opening another
+ * image — and, since SPM-115, for a held window close or app quit, which asks
+ * through this same function. One at a time (owner 2026-12-09): a second asker
+ * that arrives while it is up joins the open question, and its one answer
+ * answers both — the gone-origin question too, since the two share one slot
+ * (`askEditorQuestion`), so a quit under the Editor's "Sticker no longer
+ * exists" joins that question instead of stacking this one on top of it.
+ *
+ * The line under the buttons is the quit guard's (SPM-115, owner 2026-12-09): it
+ * says a second ⌘Q quits, and shows only while a QUIT is the request this
+ * question is asking about — so it appears on this very question the moment a
+ * quit joins it, and a red-button close alone never gets it.
+ */
 export function confirmDiscard(): Promise<boolean> {
-  return confirmChoice(
-    "Unsaved changes",
-    createElement("p", null, "The editor has unsaved changes. Do you want to discard these or continue editing?"),
-    { actionLabel: "Discard", keepLabel: "Keep editing", danger: true },
-  );
+  return askEditorQuestion.unsavedChanges();
 }
 
 /**
  * The clean-session close question when the origin sticker is gone (owner
  * decision 2026-11-23, CMT-291; the copy is owner-vetoable at the re-test
  * and lives here, in one place): closing discards this copy of the image.
+ * Since SPM-115 a held window close or app quit asks it too, when the request
+ * is a clean session whose origin is gone (owner 2026-12-09) — and one at a
+ * time, the same way as the unsaved-changes question, which it shares a slot
+ * with: a close or quit raised under either question joins that question, so
+ * the two are never on screen together.
+ *
+ * The line under the buttons is the quit guard's, exactly as on
+ * `confirmDiscard`: when a quit is the request this question is asking about,
+ * its Close anyway is the Discard a second ⌘Q gives, so the question says so.
  */
 export function confirmCloseOriginGone(): Promise<boolean> {
-  return confirmChoice(
-    "Sticker no longer exists",
-    createElement(
-      "p",
-      null,
-      "The sticker this session was editing is no longer in the Library. Closing the editor discards this copy of the image.",
-    ),
-    { actionLabel: "Close anyway", keepLabel: "Keep editing", danger: true },
-  );
+  return askEditorQuestion.originGone();
 }
 
 /** The model's first Remove background asks before its one-time download (ADR-0006); Cancel is the safe choice. */

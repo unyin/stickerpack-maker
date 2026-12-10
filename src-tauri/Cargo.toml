@@ -79,6 +79,14 @@ rustybuzz = "0.20"
 [target.'cfg(windows)'.dependencies]
 drag = "2.1.1"
 
+# The macOS quit hook (SPM-115): Cmd+Q, the app menu's Quit and the Dock's
+# Quit all send `-[NSApplication terminate:]`, which no Tauri event reports,
+# so the guard swaps that method. `objc2` is already in the tree via tao (the
+# same 0.6), and the class is looked up by name, so no AppKit bindings come
+# with it.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
 [dev-dependencies]
 tempfile = "3"
 tauri = { version = "2", features = ["test"] }

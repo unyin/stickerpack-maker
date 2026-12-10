@@ -89,6 +89,10 @@ export class EditorController extends EditorCommands {
   // changes on every pan/zoom frame and must not re-render the Editor.
   zoom = 1;
   busy = false;
+  // A save is running (SPM-115): its own mark, so a Ctrl+S under a dialog's
+  // question — which runs while the question's asker holds `busy` — still
+  // starts only one save.
+  saving = false;
   // The crop box overlay is on by default (owner, 2026-11-20).
   showBox = true;
   // What the left button does on the canvas: move layers, or draw the cut selection.

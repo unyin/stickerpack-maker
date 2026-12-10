@@ -321,6 +321,12 @@ export abstract class EditorCommands {
   declare viewTransform: ViewTransform | null;
   declare warpRadius: number;
   declare busy: boolean;
+  /**
+   * A save is running (`saveSession`'s own one-at-a-time mark): `busy` cannot
+   * carry it, because a save under a dialog's question runs while the asker
+   * that raised the question holds `busy` (SPM-115, `saveUnderDialog`).
+   */
+  declare saving: boolean;
   declare showBox: boolean;
   declare tool: CanvasTool;
   declare overlayLayerId: string | null;
@@ -417,6 +423,33 @@ export abstract class EditorCommands {
       this.busy = false;
       this.stage?.setInteractive(true);
       this.announce(); // run's second own notify (busy off)
+    }
+  }
+
+  /**
+   * Ctrl+S while a dialog holds the Editor's keyboard (SPEC §6): the same save
+   * `run(() => saveSession())` performs, for the one case `run` refuses it —
+   * the question is the CLOSE's own, and the Close is a `run` command that
+   * stays busy while it waits on that question (owner 2026-12-09, SPM-115 Mac
+   * check row 10). A quit's question costs no busy, which is why Ctrl+S already
+   * worked there and not under a Close, an Open or a Pack Manager open.
+   *
+   * So the save runs outside that bracket: `run`'s busy flag and the stage's
+   * interactivity stay the asker's (`busy` is true throughout, and the dialog
+   * gate blocks every other key), while `saveSession`'s own mark keeps it to
+   * one save — a second Ctrl+S under the question opens no second dialog — and
+   * this wrapper gives it `run`'s start-of-action clearing of the message and
+   * its error line.
+   */
+  async saveUnderDialog(): Promise<void> {
+    try {
+      this.say(""); // as run()'s start does, so a note never colours the save's error
+      await this.saveSession();
+    } catch (err) {
+      this.setMessageText(errorMessage(err));
+      // run() renders its error line in its own finally; this wrapper has no
+      // later notify of its own, so the line would wait for the asker's.
+      this.announce();
     }
   }
 
@@ -643,6 +676,11 @@ export abstract class EditorCommands {
     if (!this.session) return true;
     // An unapplied effect preview alone is not a change (CMT-186): it is dropped.
     if (this.session.isDirty && !(await this.dialogs.confirmDiscard())) return false;
+    // A save can run under that question now (Ctrl+S, SPM-115 Mac check row 10),
+    // and one that ends in "give up" ends the session there: the session is read
+    // again after the await, and none left means there is nothing to close.
+    const session = this.session;
+    if (!session) return true;
     // A CLEAN session whose origin sticker is gone (deleted, sent away with
     // Move, or the Library changed) asks before closing throws its last
     // copy away (owner decision 2026-11-23). The save dialog's own lookup
@@ -653,8 +691,11 @@ export abstract class EditorCommands {
     // a pack, not the only copy of an image (SPEC §6 warns for origin
     // stickers only), and `origin` stays null there.
     const origin = this.origin;
-    if (!this.session.isDirty && origin && originGoneCloseWarning(origin, await originNow(origin))) {
+    if (!session.isDirty && origin && originGoneCloseWarning(origin, await originNow(origin))) {
       if (!(await this.dialogs.confirmCloseOriginGone())) return false;
+      // The same can happen under this second question: read it again, so a
+      // session already gone is not ended a second time.
+      if (!this.session) return true;
     }
     this.endSession();
     return true;
@@ -742,7 +783,11 @@ export abstract class EditorCommands {
    */
   async saveSession(): Promise<void> {
     const current = this.session;
-    if (!current) return;
+    // One save at a time, whichever entry point started it: `run` refuses a
+    // second one while it holds busy, but a save under a dialog's question
+    // runs outside that bracket (`saveUnderDialog`), so the mark that keeps a
+    // second Ctrl+S from stacking another Save dialog has to be the save's own.
+    if (!current || this.saving) return;
     // A mid-press stroke — Erase/Restore (SPM-7) or Warp (SPM-8) — owns pixels
     // the model does not have yet: the dialog would save the document without
     // them, and the stroke's release would commit them under it. Both save
@@ -751,6 +796,20 @@ export abstract class EditorCommands {
     const refusal = saveRefusal(this.stage?.strokeInProgress() ?? false, current.doc, this.constraints);
     if (refusal) return this.say(refusal);
     const doc = current.doc;
+    this.saving = true;
+    try {
+      await this.saveByDialog(current, doc);
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  /**
+   * `saveSession`'s dialog half: the Emoji load the dialog's hint reads, the
+   * dialog itself and the questions that follow it. Separate so the save's
+   * one-at-a-time mark brackets it and nothing else.
+   */
+  private async saveByDialog(current: EditorSession, doc: Doc): Promise<void> {
     // The Emoji tab's value the dialog's hint reads; for an origin session a
     // "Save as a new sticker" carries the sticker's own string (SPEC §6).
     await this.emoji?.load();

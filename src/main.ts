@@ -3,11 +3,13 @@ import "./shadcn.css";
 import { createElement } from "react";
 import { getAppState } from "./api";
 import { applyEmojiStyle } from "./emoji-style";
+import { installQuitGuard } from "./quit-guard";
 import { applyScrollMode } from "./scroll-mode";
 import { renderShell } from "./shell";
 import type { ViewId } from "./shell-model";
 import { initTheme } from "./theme";
 import { mountView, unmountShell, unmountViews } from "./react/mount";
+import { confirmCloseOriginGone, confirmDiscard } from "./views/editor";
 import { FirstRun } from "./views/first-run";
 import { el, errorMessage } from "./ui";
 
@@ -59,4 +61,8 @@ async function boot(preferred?: ViewId): Promise<void> {
 }
 
 initTheme();
+// The unsaved-changes guard on close and quit (SPM-115, SPEC §6): installed
+// before the shell renders, so the flag Rust holds is current from the first
+// edit. The questions it asks are the Editor's own.
+installQuitGuard({ confirmDiscard, confirmCloseOriginGone });
 void boot();

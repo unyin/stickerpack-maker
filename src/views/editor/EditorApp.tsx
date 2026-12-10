@@ -90,6 +90,18 @@ export function EditorApp() {
   // and the shortcut contracts rest on it.
   useLayoutEffect(() => {
     const keydown = (e: KeyboardEvent): void => {
+      // An Esc another handler has already consumed is not this ladder's
+      // (SPM-115 review r8): a dialog dismisses itself with the Esc it takes,
+      // and that Esc must not also clear the selection, a cut region or an
+      // effect tool behind the question. Esc only — a blanket check is not
+      // safe: Base UI prevents every key it keeps inert on a disabled but
+      // focusable button (a Redo that just became disabled still holds focus),
+      // and Ctrl+S must keep saving under a question (owner 2026-12-09).
+      // This is a floor, not the mechanism: a Base UI dialog stops its own Esc
+      // below `document`, and with focus outside the popup the dialog gate
+      // below returns first. It holds for a handler that consumes an Esc and
+      // lets it bubble.
+      if (e.defaultPrevented && e.key === "Escape") return;
       const current = controller.session;
       // Ctrl+S never reaches the webview's own "save page", even while busy.
       if (isSaveShortcut(e)) e.preventDefault();
@@ -102,6 +114,14 @@ export function EditorApp() {
       // the character as their key, not "Alt", and a text field keeps the
       // default (AltGr types there).
       if (e.key === "Alt" && !isTextTarget(e.target)) e.preventDefault();
+      // While any app dialog is open nothing below runs (owner 2026-12-09): the
+      // question on screen — the Editor's own Unsaved changes or "Sticker no
+      // longer exists", a save, Settings — must never be answered about a
+      // session that changed under it, so undo, redo, the tool keys, Cut,
+      // Delete and Esc all do nothing here. Ctrl+S is the one exception (a save
+      // under the question is allowed, SPEC §6), and a key typed into a field
+      // inside the dialog is left alone: nothing is suppressed for it.
+      if (dialogOpen() && !isSaveShortcut(e)) return;
       // While the typing overlay is open its own keydown handler owns the
       // keyboard, with two exceptions (SPM-87): a canvas colour pick begun from
       // the text eyedroppers takes Esc, as it does with the overlay closed (the
@@ -117,10 +137,23 @@ export function EditorApp() {
         }
         return;
       }
-      // While the toolbar is busy, Ctrl+S still says why (SPEC §6): the model
-      // download is the one wait long enough to need it; other keys wait too.
+      // While the toolbar is busy, the keys wait — Ctrl+S excepted under a
+      // question (SPEC §6): the Editor's own Close (and the Open and Pack
+      // Manager paths) run as busy commands that are waiting on that very
+      // question, so gating the save on `busy` made Cmd+S dead under a Close's
+      // question while it worked under a quit's, which holds no busy (owner
+      // 2026-12-09, SPM-115 Mac check row 10). The save runs through its own
+      // one-at-a-time command instead; every other key stays blocked, and a
+      // save typed into a field inside the dialog is left alone.
       if (controller.busy) {
-        if (isSaveShortcut(e) && controller.downloadNote) controller.say(controller.downloadNote, "note");
+        if (!isSaveShortcut(e)) return;
+        // The model download is the one wait long enough to say why (SPEC §6).
+        if (controller.downloadNote) {
+          controller.say(controller.downloadNote, "note");
+          return;
+        }
+        if (!dialogOpen() || isTextTarget(e.target)) return;
+        void controller.saveUnderDialog();
         return;
       }
       if (isTextTarget(e.target)) return;
@@ -190,7 +223,12 @@ export function EditorApp() {
 
     // Ctrl+V with an image on the clipboard adds it as a layer (SPM-9).
     const paste = (e: ClipboardEvent): void => {
-      if (!controller.session || controller.busy || controller.textOverlay?.isOpen || isTextTarget(e.target)) return;
+      // A dialog blocks the paste too (SPM-115 review r8): the same rule as
+      // the ladder's gate above — the session must not change under a question
+      // being answered about it, and a pasted layer under the question is one.
+      // A paste into a field inside the dialog still returns here without
+      // `preventDefault`, so it types as it always did.
+      if (!controller.session || controller.busy || controller.textOverlay?.isOpen || isTextTarget(e.target) || dialogOpen()) return;
       const item = [...(e.clipboardData?.items ?? [])].find((i) => i.kind === "file" && i.type.startsWith("image/"));
       const file = item?.getAsFile();
       e.preventDefault();
