@@ -278,9 +278,10 @@ e2e("[SPM-118] a tooltip popping up under the pointer does not end a scroll burs
   const size = e.field("Font size");
   const start = Number(await size.inputValue());
   const trail = async () => (await e.actions()).filter((a) => a === "Restyle text").length;
+  // The tooltip opens only after its 1 s delay, longer than a burst's 1 s pause: open it first.
+  await e.hoverTip(e.btn("Undo"));
   await wheel(size, [NOTCH]);
   await e.settle(80);
-  await e.hoverTip(e.btn("Undo"));
   // The pointer "leaves" the label onto the popup, as a tooltip appearing under it does.
   await e.page.evaluate(() => {
     const popup = document.querySelector("[data-slot=tooltip-content]") as HTMLElement;
@@ -307,4 +308,83 @@ e2e("[SPM-118] a tooltip popping up under the pointer does not end a scroll burs
   });
   expect(done).toBe(true);
   expect(Number(await size.inputValue())).toBe(start + 2);
+});
+
+e2e("[SPM-118] the outline colour is kept when the width reaches 0 (scroll or typing) and comes back when the width rises again (owner 2026-12-10)", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.toolTab("Text");
+  const width = e.field("Text outline width");
+  const picker = e.field("Text outline colour");
+  await picker.fill("#00ff00");
+  // Scroll up from 0 to 1: the chosen colour is used.
+  await wheel(width, [NOTCH]);
+  await e.settle(80);
+  expect((await nextStyle(e)).outline).toEqual({ color: "#00ff00", width: 1 });
+  // Scroll down to 0: no outline, but the picker keeps its colour.
+  await wheel(width, [{ deltaY: 100 }]);
+  await e.settle(80);
+  expect((await nextStyle(e)).outline).toBeNull();
+  expect(await picker.inputValue()).toBe("#00ff00");
+  await wheel(width, [NOTCH]);
+  await e.settle(80);
+  expect((await nextStyle(e)).outline).toEqual({ color: "#00ff00", width: 1 });
+  // Typing 0 does the same.
+  await width.fill("0");
+  await width.press("Enter");
+  await e.settle(80);
+  expect((await nextStyle(e)).outline).toBeNull();
+  expect(await picker.inputValue()).toBe("#00ff00");
+  await width.fill("4");
+  await width.press("Enter");
+  await e.settle(80);
+  expect((await nextStyle(e)).outline).toEqual({ color: "#00ff00", width: 4 });
+});
+
+e2e("[SPM-118] a fast scroll over Size keeps the field enabled and loses no step while the restyle draws", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.toolTab("Text");
+  await e.addText("fast");
+  const size = e.field("Font size");
+  const start = Number(await size.inputValue());
+  let everDisabled = false;
+  await e.page.exposeFunction("__spmSeenDisabled", () => (everDisabled = true));
+  await e.page.evaluate(() => {
+    const input = document.querySelector('input[aria-label="Font size"]') as HTMLInputElement;
+    new MutationObserver(() => input.disabled && (globalThis as any).__spmSeenDisabled()).observe(input, { attributes: true, attributeFilter: ["disabled"] });
+  });
+  // Ten notches in a row, faster than a text render finishes.
+  expect(await wheel(size, Array.from({ length: 10 }, () => NOTCH))).toEqual(Array.from({ length: 10 }, () => true));
+  await e.settle(1500);
+  expect(everDisabled, "the field never went disabled while scrolling").toBe(false);
+  expect(await size.inputValue()).toBe(String(start + 10));
+  const layers = (await e.sessionDoc()).layers.filter((l) => l.kind === "text") as { fontSize: number }[];
+  expect(layers[0].fontSize, "the layer holds the final scrolled size").toBe(start + 10);
+  expect((await e.actions()).filter((a) => a === "Restyle text").length, "ten steps, one history entry").toBe(1);
+  await e.btn("Undo").click();
+  await e.settle(500);
+  expect(await size.inputValue(), "one undo returns Size to the start").toBe(String(start));
+});
+
+e2e("[SPM-118] Size then Outline width scrolled mid-run are two history entries, each undo restores its own control", async (e) => {
+  await e.openImage(FIX.photo);
+  await e.toolTab("Text");
+  await e.addText("two");
+  const size = e.field("Font size");
+  const width = e.field("Text outline width");
+  const start = Number(await size.inputValue());
+  const startWidth = Number(await width.inputValue());
+  const layer = async () => (await e.sessionDoc()).layers.find((l: any) => l.kind === "text") as any;
+  await wheel(size, Array.from({ length: 4 }, () => NOTCH));
+  await wheel(width, Array.from({ length: 3 }, () => NOTCH)); // straight away, while Size's restyle still draws
+  await e.settle(1500);
+  expect((await layer()).fontSize).toBe(start + 4);
+  expect((await layer()).outline?.width ?? 0).toBe(startWidth + 3);
+  expect((await e.actions()).filter((a) => a === "Restyle text").length, "one entry per control").toBe(2);
+  await e.btn("Undo").click();
+  await e.settle(500);
+  expect((await layer()).outline?.width ?? 0, "the first undo restores Outline width").toBe(startWidth);
+  expect((await layer()).fontSize, "and leaves Size").toBe(start + 4);
+  await e.btn("Undo").click();
+  await e.settle(500);
+  expect((await layer()).fontSize, "the second undo restores Size").toBe(start);
 });

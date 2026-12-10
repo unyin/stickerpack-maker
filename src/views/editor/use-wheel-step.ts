@@ -5,7 +5,9 @@
 // non-passive and sits on the field's label (an always-enabled ancestor: a
 // disabled input gets no wheel events in Chromium/WebKit), and swallows EVERY
 // wheel event over it, so nothing scrolls the panel (a step or not, at a range
-// limit or not, busy or not). Only an enabled field steps.
+// limit or not, busy or not). Only an enabled field steps: a field stays enabled
+// and steps during its own scroll restyle (the steps queue, see restyle-queue.ts),
+// while other busy states disable it.
 //
 // The step's `change` event is a CustomEvent carrying the scroll burst (see
 // scroll-burst.ts): the commit handler keeps focus where it is for it (no blur,

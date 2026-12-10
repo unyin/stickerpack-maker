@@ -217,6 +217,11 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   // (SPM-87), else the first selected text layer's, else the next new text's.
   const target = { edit: "the text being edited", selected: "the selected text", next: "the next text" }[shownStyleSource()];
   const disabled = busy || textReason !== null;
+  // A restyle that scroll steps started is busy but not blocked for the two
+  // scrollable fields, Size and Outline width: they stay enabled (no not-allowed
+  // cursor flash under the pointer, no dropped steps). Everything else in the
+  // cluster stays disabled meanwhile.
+  const scrollFieldDisabled = (busy && !controller.scrollRestyling) || textReason !== null;
   // The font field renders from this same state. With no session it stays empty,
   // as the imperative picker's did (its sync ran only while a session existed).
   const shown = shownTextStyle();
@@ -226,11 +231,17 @@ export const TextControls = memo(function TextControls({ section }: { section: R
   useLayoutEffect(() => {
     if (!controller.session) return;
     const now = shownTextStyle();
-    if (document.activeElement !== fontSizeInput.current) fontSizeInput.current!.value = String(now.fontSize);
+    // While scroll steps are still applying, the boxes hold the scrolled-to
+    // target, not the older committed value (SPM-118).
+    const scrolling = controller.scrollRestyling;
+    if (!scrolling && document.activeElement !== fontSizeInput.current) fontSizeInput.current!.value = String(now.fontSize);
     colorInput.current!.value = now.color;
     // The outline controls (SPM-18): width 0 stands for the style's null.
-    if (document.activeElement !== outlineWidthInput.current) outlineWidthInput.current!.value = String(now.outline?.width ?? 0);
-    outlineColorInput.current!.value = now.outline?.color ?? DEFAULT_OUTLINE_COLOR;
+    if (!scrolling && document.activeElement !== outlineWidthInput.current) outlineWidthInput.current!.value = String(now.outline?.width ?? 0);
+    // The picker keeps its colour while the style has no outline (owner decision
+    // 2026-12-10, SPM-118): width 0 must not forget it, so raising the width
+    // again brings the same colour back. A style with an outline shows its own.
+    if (now.outline) outlineColorInput.current!.value = now.outline.color;
     // The open overlay follows the pending style in this same pass (SPM-87):
     // a control used mid-edit restyles the text being edited live. The
     // outline stays off the overlay — the committed render is the only place
@@ -296,7 +307,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
             step="1"
             defaultValue={String(initial.current.fontSize)}
             aria-label={fontSizeStem}
-            disabled={disabled}
+            disabled={scrollFieldDisabled}
           />
         </Tip>
         {" px"}
@@ -345,7 +356,7 @@ export const TextControls = memo(function TextControls({ section }: { section: R
             step="1"
             defaultValue={String(initial.current.outline?.width ?? 0)}
             aria-label={textOutlineWidthStem}
-            disabled={disabled}
+            disabled={scrollFieldDisabled}
           />
         </Tip>
         {" px"}

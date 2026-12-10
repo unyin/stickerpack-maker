@@ -23,8 +23,11 @@ import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipProvider } from "./ui/tooltip";
 
-/** Hover delay before a tooltip opens, in ms (parked decision CMT-837). */
-const OPEN_DELAY = 500;
+/**
+ * Hover delay before a tooltip opens, in ms: the one place to change it (owner
+ * decision 2026-12-10, SPM-118: at least 1 s; it was 500, parked decision CMT-837).
+ */
+export const TOOLTIP_OPEN_DELAY = 1000;
 
 interface TipProps {
   /** The tooltip's text; without one the child renders untouched. */
@@ -43,7 +46,7 @@ interface TipTarget {
 /** The app's tooltip around one control. */
 export function Tip({ text, children }: TipProps) {
   // Base UI's imperative handle on this one tooltip, so the popup's click can
-  // close it without making `open` ours to drive: hover, the 500 ms delay and
+  // close it without making `open` ours to drive: hover, the open delay and
   // the grouping of neighbours stay Base UI's.
   const actions = useRef<TooltipPrimitive.Root.Actions | null>(null);
   if (text === undefined || text === "") return children;
@@ -95,5 +98,5 @@ export function Tip({ text, children }: TipProps) {
  * Base UI's grouping keeps neighbours instant once one is showing.
  */
 export function TipProvider({ children }: { children: ReactNode }) {
-  return <TooltipProvider delay={OPEN_DELAY}>{children}</TooltipProvider>;
+  return <TooltipProvider delay={TOOLTIP_OPEN_DELAY}>{children}</TooltipProvider>;
 }

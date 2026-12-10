@@ -173,8 +173,9 @@ dragged straight out of the app or from the explorer.
     the full width — and only the popup's own rounded corners trim the first and last row (owner
     finding, 2026-12-02, SPM-102); and every
     control's tooltip renders through `src/components/Tip.tsx` (shadcn Tooltip, one
-    `TooltipProvider` per React root, 500ms). A disabled shadcn Button shows the same styled
-    tooltip (SPM-93): Chromium suppresses the mouse events of a natively disabled control,
+    `TooltipProvider` per React root; the open delay is 1000 ms, owner decision 2026-12-10,
+    SPM-118, the one constant `TOOLTIP_OPEN_DELAY` in `Tip.tsx`). A disabled shadcn Button
+    shows the same styled tooltip (SPM-93): Chromium suppresses the mouse events of a natively disabled control,
     so `Tip` renders such a Button focusable-when-disabled — `aria-disabled` and
     `data-disabled` instead of the `disabled` attribute, no wrapper element — and Base UI
     blocks its click and keys. Its box is the enabled button's: the `[SPM-93]` tests in
@@ -254,7 +255,8 @@ dragged straight out of the app or from the explorer.
   - Every control's tooltip reads **Name (Shortcut) — one-line description**; when the control
     is disabled, the blocker reason replaces the description entirely, so the tooltip still
     says what is missing (owner decision 2026-11-25). Tooltips open on hover only (not on
-    focus) and stay open while hovered, so they can be clicked: the popup takes the pointer
+    focus), after the open delay of 1 s (owner decision 2026-12-10, SPM-118; it was 0.5 s) and
+    stay open while hovered, so they can be clicked: the popup takes the pointer
     (owner, 2026-12-02). Clicking the popup dismisses it and that click never reaches the
     control beneath; clicking the trigger closes its tooltip, and moving the pointer off both
     the trigger and the popup closes it. A disabled control still takes the pointer (no
@@ -1210,6 +1212,14 @@ pass.
     restyles, Size and Outline width: the sliders, Brush and Tolerance are settings, not undo
     steps). Each step still updates the canvas live. A scroll over a field holding typed text
     steps from that text when it is a valid number, else from the last committed value.
+    A text restyle started by a scroll step (Size, Outline width) keeps its two fields enabled
+    while it draws (the rest of the Text cluster stays disabled), so the pointer never flips to the
+    not-allowed cursor under a scroll; steps that arrive meanwhile are queued against the
+    layers they were aimed at and applied in order when it ends (consecutive steps of one burst
+    on the same layers merge, the newest value of each setting winning; each burst stays its
+    own undo step), so a fast scroll loses no step (owner finding 2026-12-10, SPM-118). A
+    control that is truly unavailable (no fonts, another action running) still shows
+    not-allowed.
   - Every colour picker in the Editor (outline, glow and text) has an eyedropper beside
     it (owner decision 2026-11-23; canvas-only per CMT-296: the browser EyeDropper API
     ships in WebView2 but its sampler does not work in the embedded runtime): clicking it
@@ -1319,7 +1329,12 @@ pass.
     the range in src/shared/limits.json (0–100); 0 means no outline — also how an outline
     is removed — and a new text starts with none. The width is in the layer's own px like
     the font size, so a resized text layer scales its outline with it, and the outline
-    colour applies when a width is set. The font, size, colour and outline controls
+    colour applies when a width is set. The outline colour picker keeps its colour when the
+    width goes to 0 (by scroll or typing; owner decision 2026-12-10, SPM-118), so raising
+    the width again brings the same colour back; selecting a text layer that has an outline
+    shows that layer's colour, one without keeps the picker's colour. The next-text carry-over
+    holds the outline as the style's own null at width 0, and the picker's colour is what the
+    next width above 0 uses. The font, size, colour and outline controls
     restyle the selected text layers (one undo step) — unless that layer is open in the
     typing overlay, where they restyle the PENDING edit instead (SPM-87, above) — and
     every committed change also sticks for the next new text, so the last font, size,
