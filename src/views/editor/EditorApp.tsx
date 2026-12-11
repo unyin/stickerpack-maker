@@ -21,7 +21,7 @@ import { IMPORT_MAX_SIDE } from "../../editor/api";
 import { editorController as controller, type SavedLink } from "../../editor/app/editor-controller";
 import { dropPlan } from "../../editor/model/drop";
 import { escDiscardsEffect } from "../../editor/model/effects";
-import { shortcutOf } from "../../editor/model/shortcuts";
+import { historyShortcutOf, shortcutOf } from "../../editor/model/shortcuts";
 import { saveRefusal, showStickerLink, showThumbnailLink } from "../../editor/save";
 import { cutBlocker, escapeTarget, isCutShortcut } from "../../editor/view/geometry";
 import { isSaveShortcut, renderEditor } from "../editor";
@@ -177,23 +177,23 @@ export function EditorApp() {
         e.preventDefault();
         return;
       }
-      const key = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && key === "z" && !e.shiftKey) {
+      const history = historyShortcutOf(e);
+      if (history === "undo") {
         controller.clearNote();
         current.undoSelectionFirst();
       }
-      else if ((e.ctrlKey || e.metaKey) && (key === "y" || (key === "z" && e.shiftKey))) {
+      else if (history === "redo") {
         controller.clearNote();
         current.redoSelectionFirst();
       }
-      // Ctrl+S saves; a blocked save says why (SPEC §6: hard-blocked), and a
+      // Cmd+S (Ctrl+S on Windows) saves; a blocked save says why (SPEC §6: hard-blocked), and a
       // mid-press brush stroke is refused before the dialog can open.
       else if (isSaveShortcut(e)) {
         const reason = saveRefusal(controller.stage?.strokeInProgress() ?? false, current.doc, controller.constraints);
         if (reason) controller.say(reason);
         else void controller.run(() => controller.saveSession());
       }
-      // Ctrl+X is the Cut tool, not the clipboard; a blocked cut says why.
+      // Cmd+X (Ctrl+X on Windows) is the Cut tool, not the clipboard; a blocked cut says why.
       else if (isCutShortcut(e)) {
         const reason = cutBlocker(current.doc, current.selection, current.region);
         if (reason) controller.say(reason);

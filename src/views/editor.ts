@@ -25,6 +25,7 @@ import { IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
 import { editorController, type EditorNav } from "../editor/app/editor-controller";
 import { EXHAUSTED_TITLE } from "../editor/save";
 import { megabytes } from "../editor/view/download-text";
+import { isMacPlatform, isPrimaryModifier } from "../platform";
 import { EffectControls } from "../editor/view/effect-controls";
 import { confirmChoice } from "../react/app-dialog";
 import { QuitNote } from "../react/quit-note-line";
@@ -241,9 +242,9 @@ export function confirmGiveUp(text: string): Promise<boolean> {
   });
 }
 
-/** Ctrl+S (Cmd+S): Save. EditorApp's keyboard ladder is its caller. */
-export function isSaveShortcut(e: KeyboardEvent): boolean {
-  return (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s";
+/** Cmd+S on a Mac, Ctrl+S (or Cmd+S) elsewhere: Save. EditorApp's keyboard ladder is its caller. */
+export function isSaveShortcut(e: KeyboardEvent, mac: boolean = isMacPlatform()): boolean {
+  return isPrimaryModifier(e, mac) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s";
 }
 
 /** A PNG over the size cap (owner decision 2026-11-21): offer WEBP; Cancel, the safe choice, keeps the dialog. */

@@ -17,6 +17,7 @@ import { Input } from "../../components/ui/input";
 import { Icon } from "../../react/Icon";
 import { Tip } from "../../components/Tip";
 import { errorMessage } from "../../ui";
+import { fileManagerText } from "../../platform";
 import { revealPack, type PackListEntry } from "../api";
 import { noPackMatchText, packCountText, statusLabel, statusVariant, thumbnailFormat } from "../model/messages";
 import { statusBadgeOf } from "../model/pack-issues";
@@ -154,7 +155,7 @@ function PackRow({
   const cache = store.previews.get(pack.id)!;
   const choice = rowThumbnail(pack);
   const badge = statusBadgeOf(pack);
-  const folderLabel = `Open the folder of “${pack.title}” in Explorer`;
+  const folderLabel = fileManagerText().packFolderLabel(pack.title);
   return (
     <li
       ref={itemRef}
@@ -226,7 +227,7 @@ function PackRow({
             revealPack(pack.id).catch((err) => store.showError(errorMessage(err)));
           }}
         >
-          {"Open in explorer"}
+          {fileManagerText().button}
           <Icon name="external" />
         </Button>
       </Tip>

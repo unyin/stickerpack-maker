@@ -3,6 +3,8 @@
 // anchor, Esc clears. The thumbnail slot is selected on its own: it has no
 // position, so it never joins a sticker selection or a range.
 
+import { isMacPlatform, isPrimaryModifier } from "../../platform";
+
 export interface SelectionState {
   /** Selected sticker ids, in pack order. */
   readonly ids: readonly number[];
@@ -22,9 +24,9 @@ export const NO_SELECTION: SelectionState = { ids: [], thumbnail: false, anchor:
 /** Which panel the selection shows (SPEC §5). */
 export type Panel = "none" | "detail" | "aggregate" | "thumbnail";
 
-/** Modifiers from a mouse event; Cmd counts as Ctrl for a later macOS build. */
-export function modifiersOf(e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): ClickModifiers {
-  return { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey };
+/** Modifiers from a mouse event: `ctrl` is the platform's primary modifier (Cmd on a Mac, where Ctrl+click is the right-click; Ctrl or Cmd elsewhere). */
+export function modifiersOf(e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, mac: boolean = isMacPlatform()): ClickModifiers {
+  return { ctrl: isPrimaryModifier(e, mac), shift: e.shiftKey };
 }
 
 function inOrder(ids: Iterable<number>, order: readonly number[]): number[] {

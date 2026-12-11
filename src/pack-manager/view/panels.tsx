@@ -8,6 +8,7 @@ import { Icon } from "../../react/Icon";
 import { Tip } from "../../components/Tip";
 import { useMounted } from "../../react/use-mounted";
 import type { PackView, StickerView } from "../api";
+import { fileManagerText, modifierClickLabel } from "../../platform";
 import { emojiCount, emojiWarning, EMOJI_MAX } from "../model/emoji";
 import {
   combinedSize,
@@ -95,7 +96,7 @@ export function EmptyPanel({ reorder }: { reorder: boolean }) {
           Press Esc or Done to finish.
         </p>
       ) : (
-        <p>Click a sticker to see its details. Ctrl+click adds or removes one, Shift+click selects a range, Esc clears.</p>
+        <p>Click a sticker to see its details. {modifierClickLabel("+")} adds or removes one, Shift+click selects a range, Esc clears.</p>
       )}
       <p className="muted">Drop PNG or WEBP stickers onto the pack to add them at the end.</p>
     </div>
@@ -237,13 +238,13 @@ export function DetailPanel({ sticker, previews, actions }: { sticker: StickerVi
         <PanelAction
           label={
             <>
-              {"Open in explorer"}
+              {fileManagerText().button}
               <Icon name="external" />
             </>
           }
           onClick={() => actions.reveal(sticker)}
           reason={missingReason}
-          title="Open the pack folder in Explorer with this file selected"
+          title={fileManagerText().panelFileTitle}
         />
         <PanelAction label="Delete" onClick={() => actions.remove([sticker])} reason={null} title="Delete this sticker (Delete key)" variant="danger" />
       </div>
@@ -266,7 +267,7 @@ export function AggregatePanel({ stickers, actions }: { stickers: StickerView[];
         />
         <PanelAction label="Delete" onClick={() => actions.remove(stickers)} reason={null} title="Delete these stickers (Delete key)" variant="danger" />
       </div>
-      <p className="muted pm-hint">Edit, Replace and Open in explorer work on one sticker: click a single sticker.</p>
+      <p className="muted pm-hint">{fileManagerText().oneStickerHint}</p>
     </div>
   );
 }
@@ -320,13 +321,13 @@ export function ThumbnailPanel({ view, previews, actions }: { view: PackView; pr
         <PanelAction
           label={
             <>
-              {"Open in explorer"}
+              {fileManagerText().button}
               <Icon name="external" />
             </>
           }
           onClick={() => actions.revealThumbnail()}
           reason={file ? null : "There is no thumbnail file to show"}
-          title="Open the pack folder in Explorer with the thumbnail selected"
+          title={fileManagerText().panelThumbnailTitle}
         />
       </div>
     </div>

@@ -25,6 +25,7 @@ import { stickerOrigin, type StickerOrigin } from "../../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../../shared/thumbnail-origin";
 import { dialogOpen, openDialog } from "../../react/app-dialog";
 import { errorMessage } from "../../ui";
+import { fileManagerText } from "../../platform";
 import { takeChangedStickers, takeChangedThumbnails } from "../model/changed-files";
 import { emojiCountWarning, emojiWarning } from "../model/emoji";
 import { importOrder } from "../model/import-order";
@@ -296,7 +297,7 @@ export class PackViewStore {
         this.view = { ...this.view, pack: await setPackShortName(this.packId, rustTrim(input.value)) };
         this.previews.clear(); // the folder moved
         if (this.view.pack.folderRenameFrom) {
-          this.setNotice("The Short Name changed, but the folder could not be renamed yet (it may be open in Explorer). Close it and press Refresh.");
+          this.setNotice(fileManagerText().folderRenameNotice);
         }
       } finally {
         input.value = this.view.pack.shortName;
@@ -321,7 +322,7 @@ export class PackViewStore {
     void openUploadList(this.view, this.previews, { saveEmoji: (sticker, emojiString) => this.persistEmoji(sticker, emojiString) });
   }
 
-  /** Open the pack's folder in Explorer. */
+  /** Open the pack's folder in the file manager (Explorer, Finder). */
   revealFolder(): void {
     void this.run(() => revealPack(this.packId));
   }
@@ -899,9 +900,9 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
             <span className="sr-only">{countWarning === null ? "" : `. ${countWarning}`}</span>
           </span>
         </Tip>
-        <Tip text="Open this pack's folder in Explorer">
+        <Tip text={fileManagerText().packFolderTip}>
           <Button variant="outline" type="button" disabled={store.busy} onClick={() => store.revealFolder()}>
-            Open in explorer
+            {fileManagerText().button}
             <Icon name="external" />
           </Button>
         </Tip>

@@ -25,11 +25,11 @@ import {
   type PackView,
   type StickerView,
 } from "../api";
+import { fileManagerText } from "../../platform";
 import { packSizeText } from "../model/messages";
 import {
   DRAG_TITLE,
   draftNote,
-  EXPLORER_TITLE,
   THUMBNAIL_NOTE,
   uploadDialogWidth,
   uploadEntries,
@@ -255,7 +255,7 @@ function EntryOpen({
 }) {
   const reason = entry.missingReason;
   return (
-    <Tip text={reason ?? EXPLORER_TITLE}>
+    <Tip text={reason ?? fileManagerText().fileTitle}>
       <Button
         variant="outline"
         className="ul-open"

@@ -7,12 +7,13 @@
 // String "😀", no thumbnail), which is a clean Draft: ready to go live.
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
+import { FILES } from "./harness/platform-text";
 import type { Ed } from "./harness/editor";
 import { callsOf, Pm } from "./harness/pack-manager";
 
 const DRAFT_NOTE = "This pack is a Draft: press Go Live once @Stickers' /publish succeeds.";
 const SIZE_WARNING = "This pack has 121 stickers; Telegram allows at most 120. Remove 1 before uploading.";
-const EXPLORER_TITLE = "Open in explorer — Show this file in File Explorer, selected";
+const EXPLORER_TITLE = FILES.fileTitle;
 const MISSING_REASON = "This sticker's file is Missing; replace it first.";
 const THUMBNAIL_MISSING = "The thumbnail file is Missing; replace it first.";
 const UPLOAD_TITLE = "Upload… — Every sticker in order with its emoji, for uploading through @Stickers";
@@ -116,7 +117,7 @@ e2e("[UL-03] a sticker's row: #N, preview, Open in explorer, copy and the Emoji 
   await pm.openUploadList();
   const rows = await pm.uploadRows();
   expect(rows.map((r) => r.emoji)).toEqual(["🍎", "🍌", "🍒"]);
-  expect(rows.map((r) => r.openLabel)).toEqual(["Open #1 in explorer", "Open #2 in explorer", "Open #3 in explorer"]);
+  expect(rows.map((r) => r.openLabel)).toEqual([FILES.sticker(1), FILES.sticker(2), FILES.sticker(3)]);
   expect(rows.every((r) => !r.openDisabled && !r.missing)).toBe(true);
 
   const first = rowAt(pm, 0);
@@ -192,7 +193,7 @@ e2e("[UL-05] the thumbnail entry: last, unnumbered, no copy button; Missing show
   expect(withThumb[3].position).toBe("");
   expect(withThumb[3].note).toBe(THUMBNAIL_NOTE);
   expect(withThumb[3].emoji).toBe(null);
-  expect(withThumb[3].openLabel).toBe("Open thumbnail in explorer");
+  expect(withThumb[3].openLabel).toBe(FILES.thumbnail);
   expect(withThumb[3].openDisabled).toBe(false);
   expect(await thumb.locator(".pm-pos").count()).toBe(0);
   expect(await thumb.locator(".ul-copy-cell button").count()).toBe(0);
@@ -222,7 +223,7 @@ e2e("[UL-06] the focus starts on the first enabled Open in explorer (Close when 
   expect(await pm.reorderButton.innerText()).toBe("Reorder");
   expect(await pm.reorderButton.getAttribute("aria-pressed")).toBe("false");
   // The first row's Open in explorer button holds the focus.
-  expect(await pm.focusedLabel()).toBe("Open #1 in explorer");
+  expect(await pm.focusedLabel()).toBe(FILES.sticker(1));
   await pm.clickDialog("Close");
   // Selection works again once the mode is over.
   const ids = await pm.run((b) => b.stickerIds(b.packs[0].id), null);
@@ -235,7 +236,7 @@ e2e("[UL-06] the focus starts on the first enabled Open in explorer (Close when 
   await pm.refreshButton.click();
   await pm.settle(500);
   await pm.openUploadList();
-  expect(await pm.focusedLabel()).toBe("Open #2 in explorer");
+  expect(await pm.focusedLabel()).toBe(FILES.sticker(2));
   await pm.clickDialog("Close");
 
   // Every sticker Missing: no Open in explorer button is enabled, so Close takes the focus.

@@ -1,4 +1,5 @@
 // Pure decisions behind the Editor view: no Konva, no DOM, unit-tested.
+import { isMacPlatform, isPrimaryModifier } from "../../platform";
 import { matchNames } from "../../shared/match-names";
 import {
   cropOutcome,
@@ -237,13 +238,16 @@ export function sizeToolBlocker(
   return scaleLongestSide(doc, content, target) === doc ? `The image's longest side is already ${target} px.` : null;
 }
 
-/** Ctrl (Cmd on macOS) or Shift + click toggles a layer in or out of the selection. */
-export function selectModeFor(event: {
-  ctrlKey: boolean;
-  metaKey: boolean;
-  shiftKey: boolean;
-}): SelectMode {
-  return event.ctrlKey || event.metaKey || event.shiftKey ? "toggle" : "replace";
+/** The primary modifier (Cmd on a Mac, Ctrl or Cmd elsewhere) or Shift + click toggles a layer in or out of the selection. */
+export function selectModeFor(
+  event: {
+    ctrlKey: boolean;
+    metaKey: boolean;
+    shiftKey: boolean;
+  },
+  mac: boolean = isMacPlatform(),
+): SelectMode {
+  return isPrimaryModifier(event, mac) || event.shiftKey ? "toggle" : "replace";
 }
 
 /**
@@ -324,15 +328,18 @@ export function escapeTarget(region: Region | null): "region" | "selection" {
   return region ? "region" : "selection";
 }
 
-/** Ctrl/Cmd+X (no Shift or Alt) runs the Cut tool; it never touches the clipboard (SPEC §6). */
-export function isCutShortcut(e: {
-  key: string;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  shiftKey: boolean;
-  altKey: boolean;
-}): boolean {
-  return (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "x";
+/** Cmd+X on a Mac, Ctrl/Cmd+X elsewhere (no Shift or Alt) runs the Cut tool; it never touches the clipboard (SPEC §6). */
+export function isCutShortcut(
+  e: {
+    key: string;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+  },
+  mac: boolean = isMacPlatform(),
+): boolean {
+  return isPrimaryModifier(e, mac) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "x";
 }
 
 /** The reasons behind the layer panel's disabled actions. */

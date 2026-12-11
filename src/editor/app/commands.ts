@@ -14,6 +14,7 @@ import { openDialog } from "../../react/app-dialog";
 import { loadPackView, type Sticker } from "../../pack-manager/api";
 import { markStickerFileChanged, markThumbnailChanged } from "../../pack-manager/model/changed-files";
 import { packMemory } from "../../pack-manager/model/pack-memory";
+import { primaryShortcutLabel } from "../../platform";
 import { baseName } from "../../shared/path";
 import type { StickerOrigin } from "../../shared/sticker-origin";
 import type { ThumbnailOrigin } from "../../shared/thumbnail-origin";
@@ -1263,11 +1264,11 @@ export abstract class EditorCommands {
         }
       }
     } catch {
-      this.say("The clipboard can't be read here: press Ctrl+V to paste an image.");
+      this.say(`The clipboard can't be read here: press ${primaryShortcutLabel("paste")} to paste an image.`);
       return;
     }
     if (!blob) {
-      this.say("No image data on the clipboard. Copied an image file? Press Ctrl+V.");
+      this.say(`No image data on the clipboard. Copied an image file? Press ${primaryShortcutLabel("paste")}.`);
       return;
     }
     await this.pasteImage(new Uint8Array(await blob.arrayBuffer()));

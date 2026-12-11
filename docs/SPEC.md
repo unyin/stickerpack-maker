@@ -14,12 +14,21 @@ No Telegram network calls in v1. The data model mirrors Telegram's rules so Bot 
 (`createNewStickerSet`, `addStickerToSet`, `replaceStickerInSet`, `setStickerPositionInSet`,
 `setStickerEmojiList`, `setStickerSetTitle`, `setStickerSetThumbnail`) is a clean later addition.
 Uploads in v1 are manual via @Stickers, in filename order, from the Upload list (§5): each file
-dragged straight out of the app or from the explorer.
+dragged straight out of the app or from the explorer (Finder on a Mac).
 
 ## 2. Platform and stack
 
 - Windows v1; macOS port in progress (EPIC-11): Apple Silicon only, ad-hoc signed, not
   notarized (owner, 2026-11-30); Linux maybe. (ADR-0001)
+- **Keys and wording by platform** (owner, 2026-12-11, SPM-78). One seam, `src/platform.ts`, decides.
+  On macOS **Cmd** is the only shortcut and multi-select modifier: Ctrl does not trigger a
+  shortcut and Ctrl+click does not multi-select (it is the Mac's right-click). Windows keeps
+  Ctrl (and whatever it accepted before). Wheel zoom is the one exception: a Ctrl+scroll zooms
+  on a Mac too, because WebKit reports a trackpad pinch as ctrl+wheel. The UI text follows the
+  platform: Windows says "Ctrl+S", "Ctrl+Z", "Ctrl+Y", "Ctrl+X", "Ctrl+V", "Ctrl+click" and
+  "Open in explorer"; a Mac says "⌘S", "⌘Z", "⇧⌘Z" (Redo; ⌘Y works too), "⌘X", "⌘V", "⌘-click"
+  and "Show in Finder" (tooltips and messages naming Explorer say Finder). This spec writes
+  the Windows keys; read each Ctrl as Cmd on a Mac and each Open in explorer as Show in Finder.
 - **Tauri**: Rust core (files, library, SQLite) + web-frontend canvas editor.
 - Background removal runs offline via ONNX with a one-time model download. ONNX runs in Rust
   (`ort`, ONNX Runtime linked statically) with the ISNet general-use model (ADR-0006).
@@ -30,8 +39,8 @@ dragged straight out of the app or from the explorer.
   `CF_DIBV5`, the formats WebView2, Qt apps such as Telegram Desktop, GIMP and Office read
   (cross-app alpha fidelity is an owner hand test before SPM-68 ships); the read command is
   meant for the Paste button. Until then the Paste button reads through the webview's clipboard
-  API (§6), and the webview's paste event stays for Ctrl+V, because it also takes image files
-  copied in Explorer.
+  API (§6), and the webview's paste event stays for Ctrl+V (⌘V on a Mac), because it also takes image files
+  copied in Explorer (Finder).
 - **View layer: React with shadcn/ui on Base UI** (ADR-0010; SPM-53; style owner-picked
   2026-12-01). The code sits in `src/components/ui` (shadcn CLI, `components.json`, style
   `base-nova`) with `cn()` in `src/lib/utils.ts` and the `@` alias for `src`.
@@ -342,7 +351,8 @@ dragged straight out of the app or from the explorer.
 - **Desync checks run when a pack is opened, on a manual refresh, and each time the Pack list
   is shown (SPM-25). Never on app start** (the app opens in the Editor). Each check first
   recovers the pack's own interrupted work (ADR-0004), then marks absent files **Missing**.
-- "Open in explorer" opens the pack folder **with the sticker's file selected**.
+- "Open in explorer" ("Show in Finder" on a Mac) opens the pack folder **with the sticker's file
+  selected**.
 
 ## 5. Pack Manager
 
@@ -374,8 +384,8 @@ or Settings, a long pack Title).
 
 ### Pack view modes
 - **Normal (default)**: dragging does nothing. Selection: click = select that sticker
-  (replaces any selection); Ctrl+click = toggle in/out; Shift+click = range; Esc = clear
-  selection. One selected → detail panel; several → aggregate panel.
+  (replaces any selection); Ctrl+click (⌘-click on a Mac) = toggle in/out; Shift+click = range;
+  Esc = clear selection. One selected → detail panel; several → aggregate panel.
 - **Reorder** (toggle button in the pack toolbar): drag to reorder, one sticker at a time;
   selection shortcuts inactive; Esc or the toggle exits. Reorder renames files on disk (§4).
   Reorder mode is obvious at a glance: every sticker tile turns a theme-matched green, and a
