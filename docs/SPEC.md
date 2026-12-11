@@ -538,10 +538,10 @@ every sticker in order with its emoji, to copy from. All of it is owner decision
   the @Stickers chat"). Pressing it and moving a few pixels starts a native OS file drag of that
   file, so it can be dropped into Telegram Desktop. The webview names only a sticker or pack id;
   the app resolves the path itself (as Open in explorer does), so the page can never ask to drag
-  an arbitrary file. Windows (OLE drag and drop) and macOS (AppKit dragging session) drag the file out; the cursor
-  image is a small PNG made by the app, since Windows may not decode WEBP. Linux does not drag. The drag
-  handle is pointer-only by nature (a native file drag); each entry's Open in explorer button is
-  the keyboard route to the file.
+  an arbitrary file. Windows (OLE drag and drop) and macOS (AppKit dragging session) drag the
+  file out; the cursor image is a small PNG made by the app, since Windows may not decode WEBP.
+  Linux does not drag. The drag handle is pointer-only by nature (a native file drag); each
+  entry's Open in explorer button is the keyboard route to the file.
 
 ### Pack-level
 - **UI conventions**: the app-wide dialog and dismissible-message rules are in §2.
