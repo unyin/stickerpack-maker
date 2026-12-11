@@ -260,7 +260,7 @@ function EntryOpen({
         variant="outline"
         className="ul-open"
         type="button"
-        aria-label={entry.explorerLabel}
+        aria-label={entry.revealLabel}
         disabled={reason !== null}
         onClick={() => {
           clearError();

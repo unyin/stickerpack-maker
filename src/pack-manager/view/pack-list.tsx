@@ -155,7 +155,8 @@ function PackRow({
   const cache = store.previews.get(pack.id)!;
   const choice = rowThumbnail(pack);
   const badge = statusBadgeOf(pack);
-  const folderLabel = fileManagerText().packFolderLabel(pack.title);
+  const files = fileManagerText();
+  const folderLabel = files.packFolderLabel(pack.title);
   return (
     <li
       ref={itemRef}
@@ -227,7 +228,7 @@ function PackRow({
             revealPack(pack.id).catch((err) => store.showError(errorMessage(err)));
           }}
         >
-          {fileManagerText().button}
+          {files.button}
           <Icon name="external" />
         </Button>
       </Tip>

@@ -1,5 +1,5 @@
 // Normal-mode selection in the pack view (SPEC §5): click selects (replacing
-// any selection), Ctrl+click toggles, Shift+click selects a range from the
+// any selection), Cmd/Ctrl+click toggles, Shift+click selects a range from the
 // anchor, Esc clears. The thumbnail slot is selected on its own: it has no
 // position, so it never joins a sticker selection or a range.
 
@@ -10,12 +10,12 @@ export interface SelectionState {
   readonly ids: readonly number[];
   /** The thumbnail slot is selected (then `ids` is empty). */
   readonly thumbnail: boolean;
-  /** Where the next Shift+click range starts: the last plain or Ctrl click. */
+  /** Where the next Shift+click range starts: the last plain or Cmd/Ctrl click. */
   readonly anchor: number | null;
 }
 
 export interface ClickModifiers {
-  readonly ctrl: boolean;
+  readonly toggle: boolean;
   readonly shift: boolean;
 }
 
@@ -24,9 +24,9 @@ export const NO_SELECTION: SelectionState = { ids: [], thumbnail: false, anchor:
 /** Which panel the selection shows (SPEC §5). */
 export type Panel = "none" | "detail" | "aggregate" | "thumbnail";
 
-/** Modifiers from a mouse event: `ctrl` is the platform's primary modifier (Cmd on a Mac, where Ctrl+click is the right-click; Ctrl or Cmd elsewhere). */
+/** Modifiers from a mouse event: `toggle` is the platform's primary modifier (Cmd on a Mac, where Ctrl+click is the right-click; Ctrl or Cmd elsewhere). */
 export function modifiersOf(e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, mac: boolean = isMacPlatform()): ClickModifiers {
-  return { ctrl: isPrimaryModifier(e, mac), shift: e.shiftKey };
+  return { toggle: isPrimaryModifier(e, mac), shift: e.shiftKey };
 }
 
 function inOrder(ids: Iterable<number>, order: readonly number[]): number[] {
@@ -48,7 +48,7 @@ export function clickSticker(
     const [lo, hi] = anchorAt < at ? [anchorAt, at] : [at, anchorAt];
     return { ids: order.slice(lo, hi + 1), thumbnail: false, anchor: state.anchor };
   }
-  if (mods.ctrl) {
+  if (mods.toggle) {
     const ids = state.ids.includes(id) ? state.ids.filter((x) => x !== id) : [...state.ids, id];
     return { ids: inOrder(ids, order), thumbnail: false, anchor: id };
   }

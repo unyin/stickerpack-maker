@@ -6,11 +6,11 @@
 // own copy) to the matcher.
 //
 // Pure decisions only: the CALLER owns the guard that shortcuts are live
-// (no text field or typing overlay has focus), like Delete and Ctrl+Z today.
+// (no text field or typing overlay has focus), like Delete and Cmd/Ctrl+Z today.
 // `shortcutOf` maps an event to an action and applies the table's own rules:
 //
 // - Bare keys only: any Ctrl, Alt or Meta held returns null, so the modified
-//   shortcuts (Ctrl+Z/Y/X/V/S, …) are unchanged.
+//   shortcuts (Cmd/Ctrl+Z/Y/X/V/S, …) are unchanged.
 // - Shift is part of a binding (E vs Shift+E), so a key with an unbound
 //   Shift returns null rather than falling back to its bare binding.
 // - Case is ignored when comparing letters and `shiftKey` alone decides the

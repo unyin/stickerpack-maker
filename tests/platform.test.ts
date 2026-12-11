@@ -65,10 +65,10 @@ describe("the call sites follow the seam", () => {
     expect(selectModeFor({ ...CTRL, shiftKey: false }, false)).toBe("toggle");
   });
 
-  test("a Pack Manager click's ctrl modifier is the primary one", () => {
-    expect(modifiersOf({ ...CMD, shiftKey: false }, true)).toEqual({ ctrl: true, shift: false });
-    expect(modifiersOf({ ...CTRL, shiftKey: true }, true)).toEqual({ ctrl: false, shift: true });
-    expect(modifiersOf({ ...CTRL, shiftKey: false }, false)).toEqual({ ctrl: true, shift: false });
+  test("a Pack Manager click's toggle modifier is the primary one", () => {
+    expect(modifiersOf({ ...CMD, shiftKey: false }, true)).toEqual({ toggle: true, shift: false });
+    expect(modifiersOf({ ...CTRL, shiftKey: true }, true)).toEqual({ toggle: false, shift: true });
+    expect(modifiersOf({ ...CTRL, shiftKey: false }, false)).toEqual({ toggle: true, shift: false });
   });
 });
 
@@ -139,7 +139,7 @@ describe("fileManagerText", () => {
       thumbnailMissing: false,
       thumbnailFile: "t.webp",
     } as unknown as PackView;
-    expect(uploadEntries(view, fileManagerText(true)).map((e) => e.explorerLabel)).toEqual(["Show #1 in Finder", "Show thumbnail in Finder"]);
-    expect(uploadEntries(view, fileManagerText(false)).map((e) => e.explorerLabel)).toEqual(["Open #1 in explorer", "Open thumbnail in explorer"]);
+    expect(uploadEntries(view, fileManagerText(true)).map((e) => e.revealLabel)).toEqual(["Show #1 in Finder", "Show thumbnail in Finder"]);
+    expect(uploadEntries(view, fileManagerText(false)).map((e) => e.revealLabel)).toEqual(["Open #1 in explorer", "Open thumbnail in explorer"]);
   });
 });

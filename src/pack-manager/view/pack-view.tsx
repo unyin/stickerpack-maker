@@ -770,6 +770,7 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
 
   const { view, mode, selection } = store;
   const pack = view.pack;
+  const files = fileManagerText();
   const live = pack.status === "live";
   const reorder = mode === "reorder";
   // Fixed width so nothing after it moves (why that width: .pm-sticker-count in
@@ -900,9 +901,9 @@ export function PackViewScreen({ store }: { store: PackViewStore }) {
             <span className="sr-only">{countWarning === null ? "" : `. ${countWarning}`}</span>
           </span>
         </Tip>
-        <Tip text={fileManagerText().packFolderTip}>
+        <Tip text={files.packFolderTip}>
           <Button variant="outline" type="button" disabled={store.busy} onClick={() => store.revealFolder()}>
-            {fileManagerText().button}
+            {files.button}
             <Icon name="external" />
           </Button>
         </Tip>

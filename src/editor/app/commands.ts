@@ -454,17 +454,17 @@ export abstract class EditorCommands {
   }
 
   /**
-   * Ctrl+S while a dialog holds the Editor's keyboard (SPEC §6): the same save
+   * Cmd/Ctrl+S while a dialog holds the Editor's keyboard (SPEC §6): the same save
    * `run(() => saveSession())` performs, for the one case `run` refuses it —
    * the question is the CLOSE's own, and the Close is a `run` command that
    * stays busy while it waits on that question (owner 2026-12-09, SPM-115 Mac
-   * check row 10). A quit's question costs no busy, which is why Ctrl+S already
+   * check row 10). A quit's question costs no busy, which is why Cmd/Ctrl+S already
    * worked there and not under a Close, an Open or a Pack Manager open.
    *
    * So the save runs outside that bracket: `run`'s busy flag and the stage's
    * interactivity stay the asker's (`busy` is true throughout, and the dialog
    * gate blocks every other key), while `saveSession`'s own mark keeps it to
-   * one save — a second Ctrl+S under the question opens no second dialog — and
+   * one save — a second Cmd/Ctrl+S under the question opens no second dialog — and
    * this wrapper gives it `run`'s start-of-action clearing of the message and
    * its error line.
    */
@@ -703,7 +703,7 @@ export abstract class EditorCommands {
     if (!this.session) return true;
     // An unapplied effect preview alone is not a change (CMT-186): it is dropped.
     if (this.session.isDirty && !(await this.dialogs.confirmDiscard())) return false;
-    // A save can run under that question now (Ctrl+S, SPM-115 Mac check row 10),
+    // A save can run under that question now (Cmd/Ctrl+S, SPM-115 Mac check row 10),
     // and one that ends in "give up" ends the session there: the session is read
     // again after the await, and none left means there is nothing to close.
     const session = this.session;
@@ -813,7 +813,7 @@ export abstract class EditorCommands {
     // One save at a time, whichever entry point started it: `run` refuses a
     // second one while it holds busy, but a save under a dialog's question
     // runs outside that bracket (`saveUnderDialog`), so the mark that keeps a
-    // second Ctrl+S from stacking another Save dialog has to be the save's own.
+    // second Cmd/Ctrl+S from stacking another Save dialog has to be the save's own.
     if (!current || this.saving) return;
     // A mid-press stroke — Erase/Restore (SPM-7) or Warp (SPM-8) — owns pixels
     // the model does not have yet: the dialog would save the document without
@@ -1407,7 +1407,7 @@ export abstract class EditorCommands {
       else press.place(g.center, g.radius, g.strength); // a click: the bar's values
       const image = press.finish();
       const layer = press.layer;
-      // The target layer changed mid-press (e.g. Ctrl+Z): the bulge was painted on old pixels, so it is dropped.
+      // The target layer changed mid-press (e.g. Cmd/Ctrl+Z): the bulge was painted on old pixels, so it is dropped.
       const stale = current.doc.layers.find((l) => l.id === layer.id) !== layer;
       if (image && stale) this.say("The layers changed while warping; the bulge was dropped. Try again.");
       if (image && !stale) current.apply("Warp", (d) => setLayerImage(d, layer.id, image));

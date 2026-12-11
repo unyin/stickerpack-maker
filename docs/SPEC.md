@@ -20,15 +20,15 @@ dragged straight out of the app or from the explorer (Finder on a Mac).
 
 - Windows v1; macOS port in progress (EPIC-11): Apple Silicon only, ad-hoc signed, not
   notarized (owner, 2026-11-30); Linux maybe. (ADR-0001)
-- **Keys and wording by platform** (owner, 2026-12-11, SPM-78). One seam, `src/platform.ts`, decides.
-  On macOS **Cmd** is the only shortcut and multi-select modifier: Ctrl does not trigger a
-  shortcut and Ctrl+click does not multi-select (it is the Mac's right-click). Windows keeps
-  Ctrl (and whatever it accepted before). Wheel zoom is the one exception: a Ctrl+scroll zooms
-  on a Mac too, because WebKit reports a trackpad pinch as ctrl+wheel. The UI text follows the
-  platform: Windows says "Ctrl+S", "Ctrl+Z", "Ctrl+Y", "Ctrl+X", "Ctrl+V", "Ctrl+click" and
-  "Open in explorer"; a Mac says "⌘S", "⌘Z", "⇧⌘Z" (Redo; ⌘Y works too), "⌘X", "⌘V", "⌘-click"
-  and "Show in Finder" (tooltips and messages naming Explorer say Finder). This spec writes
-  the Windows keys; read each Ctrl as Cmd on a Mac and each Open in explorer as Show in Finder.
+- **Keys and wording by platform** (owner, 2026-12-11, SPM-78). One seam, `src/platform.ts`,
+  decides. On macOS **Cmd** is the only shortcut and multi-select modifier: Ctrl does not trigger
+  a shortcut and Ctrl+click does not multi-select (it is the Mac's right-click). Windows keeps
+  Ctrl (and whatever it accepted before). Wheel zoom is the one exception: a Ctrl+scroll zooms on
+  a Mac too, because WebKit reports a trackpad pinch as ctrl+wheel. The UI text follows the
+  platform: Windows says "Ctrl+S", "Ctrl+Z", "Ctrl+Y", "Ctrl+X", "Ctrl+V", "Ctrl+click" and "Open
+  in explorer"; a Mac says "⌘S", "⌘Z", "⇧⌘Z" (Redo; ⌘Y works too), "⌘X", "⌘V", "⌘-click" and "Show
+  in Finder" (tooltips and messages naming Explorer say Finder). This spec writes the Windows
+  keys; read each Ctrl as Cmd on a Mac and each Open in explorer as Show in Finder.
 - **Tauri**: Rust core (files, library, SQLite) + web-frontend canvas editor.
 - Background removal runs offline via ONNX with a one-time model download. ONNX runs in Rust
   (`ort`, ONNX Runtime linked statically) with the ISNet general-use model (ADR-0006).
@@ -39,8 +39,8 @@ dragged straight out of the app or from the explorer (Finder on a Mac).
   `CF_DIBV5`, the formats WebView2, Qt apps such as Telegram Desktop, GIMP and Office read
   (cross-app alpha fidelity is an owner hand test before SPM-68 ships); the read command is
   meant for the Paste button. Until then the Paste button reads through the webview's clipboard
-  API (§6), and the webview's paste event stays for Ctrl+V (⌘V on a Mac), because it also takes image files
-  copied in Explorer (Finder).
+  API (§6), and the webview's paste event stays for Ctrl+V (⌘V on a Mac), because it also takes
+  image files copied in Explorer (Finder).
 - **View layer: React with shadcn/ui on Base UI** (ADR-0010; SPM-53; style owner-picked
   2026-12-01). The code sits in `src/components/ui` (shadcn CLI, `components.json`, style
   `base-nova`) with `cn()` in `src/lib/utils.ts` and the `@` alias for `src`.

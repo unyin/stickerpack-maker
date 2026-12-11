@@ -62,8 +62,8 @@ test("Missing entries carry the app's Missing reason; the thumbnail has its own"
 
 test("Open in explorer buttons have descriptive accessible names", () => {
   const [first, , thumb] = uploadEntries(view([sticker(1), sticker(2)], "thumbnail.webp"));
-  expect(first.explorerLabel).toBe("Open #1 in explorer");
-  expect(thumb.explorerLabel).toBe("Open thumbnail in explorer");
+  expect(first.revealLabel).toBe("Open #1 in explorer");
+  expect(thumb.revealLabel).toBe("Open thumbnail in explorer");
 });
 
 test("each entry names the one file it stands for", () => {

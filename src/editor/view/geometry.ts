@@ -328,7 +328,7 @@ export function escapeTarget(region: Region | null): "region" | "selection" {
   return region ? "region" : "selection";
 }
 
-/** Cmd+X on a Mac, Ctrl/Cmd+X elsewhere (no Shift or Alt) runs the Cut tool; it never touches the clipboard (SPEC §6). */
+/** Cmd/Ctrl+X (no Shift or Alt) runs the Cut tool; it never touches the clipboard (SPEC §6). */
 export function isCutShortcut(
   e: {
     key: string;

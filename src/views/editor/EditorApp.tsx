@@ -96,14 +96,14 @@ export function EditorApp() {
       // effect tool behind the question. Esc only — a blanket check is not
       // safe: Base UI prevents every key it keeps inert on a disabled but
       // focusable button (a Redo that just became disabled still holds focus),
-      // and Ctrl+S must keep saving under a question (owner 2026-12-09).
+      // and Cmd/Ctrl+S must keep saving under a question (owner 2026-12-09).
       // This is a floor, not the mechanism: a Base UI dialog stops its own Esc
       // below `document`, and with focus outside the popup the dialog gate
       // below returns first. It holds for a handler that consumes an Esc and
       // lets it bubble.
       if (e.defaultPrevented && e.key === "Escape") return;
       const current = controller.session;
-      // Ctrl+S never reaches the webview's own "save page", even while busy.
+      // Cmd/Ctrl+S never reaches the webview's own "save page", even while busy.
       if (isSaveShortcut(e)) e.preventDefault();
       if (!current) return;
       // A bare Alt is marked handled while a session is open (owner re-test
@@ -118,7 +118,7 @@ export function EditorApp() {
       // question on screen — the Editor's own Unsaved changes or "Sticker no
       // longer exists", a save, Settings — must never be answered about a
       // session that changed under it, so undo, redo, the tool keys, Cut,
-      // Delete and Esc all do nothing here. Ctrl+S is the one exception (a save
+      // Delete and Esc all do nothing here. Cmd/Ctrl+S is the one exception (a save
       // under the question is allowed, SPEC §6), and a key typed into a field
       // inside the dialog is left alone: nothing is suppressed for it.
       if (dialogOpen() && !isSaveShortcut(e)) return;
@@ -137,7 +137,7 @@ export function EditorApp() {
         }
         return;
       }
-      // While the toolbar is busy, the keys wait — Ctrl+S excepted under a
+      // While the toolbar is busy, the keys wait — Cmd/Ctrl+S excepted under a
       // question (SPEC §6): the Editor's own Close (and the Open and Pack
       // Manager paths) run as busy commands that are waiting on that very
       // question, so gating the save on `busy` made Cmd+S dead under a Close's
@@ -186,14 +186,14 @@ export function EditorApp() {
         controller.clearNote();
         current.redoSelectionFirst();
       }
-      // Cmd+S (Ctrl+S on Windows) saves; a blocked save says why (SPEC §6: hard-blocked), and a
+      // Cmd/Ctrl+S saves; a blocked save says why (SPEC §6: hard-blocked), and a
       // mid-press brush stroke is refused before the dialog can open.
       else if (isSaveShortcut(e)) {
         const reason = saveRefusal(controller.stage?.strokeInProgress() ?? false, current.doc, controller.constraints);
         if (reason) controller.say(reason);
         else void controller.run(() => controller.saveSession());
       }
-      // Cmd+X (Ctrl+X on Windows) is the Cut tool, not the clipboard; a blocked cut says why.
+      // Cmd/Ctrl+X is the Cut tool, not the clipboard; a blocked cut says why.
       else if (isCutShortcut(e)) {
         const reason = cutBlocker(current.doc, current.selection, current.region);
         if (reason) controller.say(reason);
@@ -221,7 +221,7 @@ export function EditorApp() {
       if (e.key === "Alt" && !isTextTarget(e.target)) e.preventDefault();
     };
 
-    // Ctrl+V with an image on the clipboard adds it as a layer (SPM-9).
+    // Cmd/Ctrl+V with an image on the clipboard adds it as a layer (SPM-9).
     const paste = (e: ClipboardEvent): void => {
       // A dialog blocks the paste too (SPM-115 review r8): the same rule as
       // the ladder's gate above — the session must not change under a question

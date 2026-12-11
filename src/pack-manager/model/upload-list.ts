@@ -38,7 +38,7 @@ export type FileTarget =
  */
 export type UploadEntry = {
   /** The accessible name of the entry's reveal button ("Open in explorer" / "Show in Finder"; it has no text). */
-  explorerLabel: string;
+  revealLabel: string;
   /** What replaces the description of the entry's controls (§2) when its file is Missing, else null. */
   missingReason: string | null;
   imageAlt: string;
@@ -50,7 +50,7 @@ export function uploadEntries(view: PackView, files: FileManagerText = fileManag
   const entries: UploadEntry[] = view.stickers.map((sticker) => ({
     kind: "sticker",
     sticker,
-    explorerLabel: files.stickerLabel(sticker.position),
+    revealLabel: files.stickerLabel(sticker.position),
     missingReason: sticker.missing ? MISSING_REASON : null,
     imageAlt: `Sticker ${sticker.position}`,
     target: { kind: "sticker", id: sticker.id, format: sticker.format },
@@ -59,7 +59,7 @@ export function uploadEntries(view: PackView, files: FileManagerText = fileManag
     const missing = view.thumbnailMissing || view.thumbnailFile === null;
     entries.push({
       kind: "thumbnail",
-      explorerLabel: files.thumbnailLabel,
+      revealLabel: files.thumbnailLabel,
       missingReason: missing ? THUMBNAIL_MISSING_REASON : null,
       imageAlt: "Thumbnail",
       target: { kind: "thumbnail", packId: view.pack.id, format: thumbnailFormat(view.pack.thumbnail) },

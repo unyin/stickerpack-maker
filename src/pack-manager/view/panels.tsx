@@ -105,6 +105,7 @@ export function EmptyPanel({ reorder }: { reorder: boolean }) {
 
 /** Detail panel: one sticker (SPEC §5). */
 export function DetailPanel({ sticker, previews, actions }: { sticker: StickerView; previews: Previews; actions: PanelActions }) {
+  const files = fileManagerText();
   const missing = sticker.missing;
   // `emoji`: the box's text, so its count and warning follow every keystroke.
   // The box itself is uncontrolled: the handlers write its value, as they did.
@@ -238,13 +239,13 @@ export function DetailPanel({ sticker, previews, actions }: { sticker: StickerVi
         <PanelAction
           label={
             <>
-              {fileManagerText().button}
+              {files.button}
               <Icon name="external" />
             </>
           }
           onClick={() => actions.reveal(sticker)}
           reason={missingReason}
-          title={fileManagerText().panelFileTitle}
+          title={files.panelFileTitle}
         />
         <PanelAction label="Delete" onClick={() => actions.remove([sticker])} reason={null} title="Delete this sticker (Delete key)" variant="danger" />
       </div>
@@ -254,6 +255,7 @@ export function DetailPanel({ sticker, previews, actions }: { sticker: StickerVi
 
 /** Aggregate panel: several stickers; exactly Send to pack and Delete (SPEC §5). */
 export function AggregatePanel({ stickers, actions }: { stickers: StickerView[]; actions: PanelActions }) {
+  const files = fileManagerText();
   return (
     <div className="pm-aggregate">
       <h2>{`${stickerCountText(stickers.length)} selected`}</h2>
@@ -267,13 +269,14 @@ export function AggregatePanel({ stickers, actions }: { stickers: StickerView[];
         />
         <PanelAction label="Delete" onClick={() => actions.remove(stickers)} reason={null} title="Delete these stickers (Delete key)" variant="danger" />
       </div>
-      <p className="muted pm-hint">{fileManagerText().oneStickerHint}</p>
+      <p className="muted pm-hint">{files.oneStickerHint}</p>
     </div>
   );
 }
 
 /** Thumbnail panel: the same paradigm minus emoji and position (SPEC §5). */
 export function ThumbnailPanel({ view, previews, actions }: { view: PackView; previews: Previews; actions: PanelActions }) {
+  const files = fileManagerText();
   const name = view.pack.thumbnail;
   const file = view.thumbnailFile;
   const format = thumbnailFormat(name);
@@ -321,13 +324,13 @@ export function ThumbnailPanel({ view, previews, actions }: { view: PackView; pr
         <PanelAction
           label={
             <>
-              {fileManagerText().button}
+              {files.button}
               <Icon name="external" />
             </>
           }
           onClick={() => actions.revealThumbnail()}
           reason={file ? null : "There is no thumbnail file to show"}
-          title={fileManagerText().panelThumbnailTitle}
+          title={files.panelThumbnailTitle}
         />
       </div>
     </div>
