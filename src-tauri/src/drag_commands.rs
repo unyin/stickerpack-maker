@@ -8,9 +8,9 @@
 //! drag. The CrabNebula `drag` crate is wrapped by these two commands rather
 //! than exposed through a plugin permission, for that reason.
 //!
-//! Windows only (the v1 target): `drag` runs OLE `DoDragDrop` with a
-//! `CF_HDROP` file list. Elsewhere the commands resolve the path and do
-//! nothing (see `start_native_drag`).
+//! Windows (OLE `DoDragDrop` with a `CF_HDROP` file list) and macOS
+//! (`beginDraggingSession` with a file URL, SPM-80). On Linux the commands
+//! resolve the path and do nothing (see `start_native_drag`).
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -22,6 +22,11 @@ use crate::library::desync;
 use crate::pack_commands::{with_library, LibraryLock};
 use crate::SharedConfig;
 
+/// How long a macOS drag may run before the command thread stops waiting for
+/// its end callback (the drag itself is unaffected).
+#[cfg(target_os = "macos")]
+const DRAG_END_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+
 /// The drag preview's longest side in px: the cursor image, not the file.
 const PREVIEW_SIDE: u32 = 96;
 
@@ -29,11 +34,11 @@ const PREVIEW_SIDE: u32 = 96;
 /// cannot be decoded (the drag then runs without a preview image).
 ///
 /// Always PNG, always small: the `drag` crate decodes the preview with the
-/// Windows imaging component, which reads PNG everywhere but WEBP only when
-/// the optional "WebP Image Extensions" are installed; and a 512 px
+/// Windows imaging component (and AppKit's NSImage), which read PNG everywhere
+/// but WEBP only when the optional "WebP Image Extensions" are installed (Windows); and a 512 px
 /// bitmap is far too big for a cursor image. The app decodes with its own
 /// `image` crate (PNG, JPEG and WEBP) instead.
-#[cfg_attr(not(windows), allow(dead_code))] // only the Windows drag uses it (and the tests)
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))] // only the Windows and macOS drags use it (and the tests)
 fn drag_preview_png(path: &Path) -> Vec<u8> {
     let Ok(img) = image::open(path) else { return Vec::new() };
     let mut out = Cursor::new(Vec::new());
@@ -43,15 +48,25 @@ fn drag_preview_png(path: &Path) -> Vec<u8> {
     }
 }
 
-/// Start the native drag of `path`. Blocks until the drag ends (dropped or
-/// cancelled), like OLE's `DoDragDrop`, so the pointer stays with the OS for
-/// the whole gesture; the command runs off the UI thread, and the drag itself
-/// is handed to it because OLE drag-and-drop must run on the thread that owns
-/// the window (the main thread; `tauri-plugin-drag` does the same).
-#[cfg(windows)]
+/// Start the native drag of `path`. The drag itself is handed to the main
+/// thread because both platforms need the thread that owns the window
+/// (`tauri-plugin-drag` does the same); the command runs off the UI thread.
+///
+/// - Windows: `drag::start_drag` runs OLE `DoDragDrop`, which blocks until
+///   the drag ends (dropped or cancelled), so the pointer stays with the OS
+///   for the whole gesture.
+/// - macOS: `drag::start_drag` only calls `beginDraggingSession` and returns
+///   at once; AppKit then runs the drag from the main run loop and reports
+///   the end through the callback. This function waits for that callback so
+///   the command, like the Windows one, resolves when the drag ends. Waiting
+///   here never blocks the main thread (the command thread waits, the main
+///   thread has already returned to its event loop). If the session never
+///   starts, the callback is dropped unfired and the wait ends at once.
+#[cfg(any(windows, target_os = "macos"))]
 fn start_native_drag(window: &WebviewWindow, path: PathBuf) -> Result<(), String> {
     let preview = drag_preview_png(&path);
     let (tx, rx) = std::sync::mpsc::channel();
+    let (ended_tx, ended_rx) = std::sync::mpsc::channel::<()>();
     let target = window.clone();
     window
         .run_on_main_thread(move || {
@@ -59,21 +74,33 @@ fn start_native_drag(window: &WebviewWindow, path: PathBuf) -> Result<(), String
                 &target,
                 drag::DragItem::Files(vec![path]),
                 drag::Image::Raw(preview),
-                |_result, _cursor| {},
+                move |_result, _cursor| {
+                    let _ = ended_tx.send(());
+                },
                 drag::Options::default(),
             )
             .map_err(|e| format!("cannot start the drag: {e}"));
             let _ = tx.send(result);
         })
         .map_err(|e| format!("cannot start the drag: {e}"))?;
-    rx.recv().map_err(|e| format!("the drag ended unexpectedly: {e}"))?
+    rx.recv().map_err(|e| format!("the drag ended unexpectedly: {e}"))??;
+    #[cfg(target_os = "macos")]
+    {
+        // Ends on the callback, or with Err when AppKit released the drag
+        // source without firing it; the timeout only frees this thread if a
+        // session somehow never reports back.
+        let _ = ended_rx.recv_timeout(DRAG_END_TIMEOUT);
+    }
+    #[cfg(not(target_os = "macos"))]
+    drop(ended_rx);
+    Ok(())
 }
 
-/// Not Windows: a no-op. The `drag` crate's Linux (GTK) path needs a live GTK
-/// drag gesture that the webview's own event handling owns, and macOS is not a
-/// v1 target (SPEC §2), so neither is wired; the dev build on Linux still runs
-/// the Upload list, its previews simply do not drag out.
-#[cfg(not(windows))]
+/// Linux: a no-op. The `drag` crate's GTK path needs a live GTK drag gesture
+/// that the webview's own event handling owns, so it is not wired; the dev
+/// build on Linux still runs the Upload list, its previews simply do not drag
+/// out.
+#[cfg(not(any(windows, target_os = "macos")))]
 fn start_native_drag(_window: &WebviewWindow, _path: PathBuf) -> Result<(), String> {
     Ok(())
 }
