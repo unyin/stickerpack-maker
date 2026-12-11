@@ -1791,6 +1791,9 @@ Entries dated 2026-11-27/28 came from the v2 triage; their reasoning lives in th
     prototype first).
   - Low value, listed for completeness: text recognition on meme captions, translation,
     Writing Tools in text fields, pasting a Genmoji as an image layer.
+- A from-scratch rebuild of the app on Electron, carrying over the lessons learned so far
+  (owner is considering it, 2026-12-11). It would reverse ADR-0001, which chose Tauri over
+  Electron mainly for install size (Electron ~200–300 MB).
 
 ### v4 parking lot
 - Editor: a "deep fry" tool: colour filters, grain, noise and the like in one go (owner,
