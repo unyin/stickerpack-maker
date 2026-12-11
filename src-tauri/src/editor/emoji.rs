@@ -702,6 +702,11 @@ fn outline_path(face: &Face, id: GlyphId) -> Option<SkiaPath> {
     build.0.finish()
 }
 
+/// The bundled emoji fonts' asset paths (SPM-17's files in public/fonts,
+/// which vite copies into dist/, the app's frontendDist).
+pub(crate) const BUNDLED_NOTO: &str = "fonts/Noto-COLRv1-SVG.ttf";
+pub(crate) const BUNDLED_TWEMOJI: &str = "fonts/Twemoji_COLRv0.ttf";
+
 /// The bundled fonts' bytes for tests (SPM-17's committed assets under
 /// public/fonts), shared with text.rs's tests.
 #[cfg(test)]
@@ -742,7 +747,9 @@ mod tests {
     /// before anything ships. Walks every colour glyph of both fonts.
     #[test]
     fn the_bundled_fonts_sweep_nothing() {
-        for name in ["fonts/Noto-COLRv1.ttf", "fonts/Twemoji_COLRv1.ttf"] {
+        // Twemoji is COLRv0 since SPM-117, so only Noto exercises the COLRv1
+        // gradient paths here.
+        for name in [BUNDLED_NOTO, BUNDLED_TWEMOJI] {
             let bytes = bundled_bytes(name);
             let face = Face::parse(&bytes, 0).unwrap();
             let mut probe = KindProbe { sweeps: false };
@@ -767,7 +774,7 @@ mod tests {
         let chain = EmojiFonts::new(vec![
             broken,
             EmojiSource::Bytes(std::sync::Arc::new(emoji_test_font::bytes())),
-            EmojiSource::Bytes(bundled_bytes("fonts/Noto-COLRv1.ttf")),
+            EmojiSource::Bytes(bundled_bytes(BUNDLED_NOTO)),
         ]);
         // The synthetic font covers the grinning face: source 1 wins.
         let grin: Vec<char> = "😀".chars().collect();
@@ -841,7 +848,7 @@ mod tests {
         // no fallback, the custom font draws.
         let chain = EmojiFonts::new(vec![
             EmojiSource::Bytes(std::sync::Arc::new(emoji_bitmap_test_font::bytes())),
-            EmojiSource::Bytes(bundled_bytes("fonts/Noto-COLRv1.ttf")),
+            EmojiSource::Bytes(bundled_bytes(BUNDLED_NOTO)),
         ]);
         let glyphs = chain.resolve_run(&db, &grin, 100.0).unwrap();
         assert_eq!((glyphs[0].source, glyphs[0].bitmap_ppem), (0, Some(96)));
@@ -925,7 +932,7 @@ mod tests {
         // hand is drawn even though the sbix face comes first.
         let chain = EmojiFonts::new(vec![
             EmojiSource::Bytes(std::sync::Arc::new(emoji_bitmap_test_font::sbix_bytes())),
-            EmojiSource::Bytes(bundled_bytes("fonts/Noto-COLRv1.ttf")),
+            EmojiSource::Bytes(bundled_bytes(BUNDLED_NOTO)),
         ]);
         let hand: Vec<char> = "🫵".chars().collect();
         let glyphs = chain.resolve_run(&db, &hand, 64.0).expect("the next source covers it");

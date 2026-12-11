@@ -410,9 +410,12 @@ or Settings, a long pack Title).
   as monochrome text glyphs (owner decision 2026-11-22). The emoji font is a Settings choice
   (SPM-17, owner decisions 2026-11-21): **Android** — bundled Noto Color Emoji (SIL OFL 1.1),
   the default, covering emoji the installed Segoe UI Emoji lacks (e.g. 🫵, Unicode 15);
-  **Twemoji** — bundled, artwork CC-BY 4.0 with the credit shown in Settings and the licence
-  texts shipped beside the fonts; **Windows** — the platform's system emoji font, nothing bundled (Segoe UI Emoji on
-  Windows; on macOS the option is labelled "macOS (system Apple Color Emoji)", SPM-79);
+  **Twemoji** — bundled (COLRv0), artwork CC-BY 4.0 with the credit shown in Settings and the
+  licence texts shipped beside the fonts (SPM-117: WebKit draws COLRv1 emoji as blocky clip-box
+  rectangles in the text-edit overlay, so Twemoji ships as COLRv0 and Noto as COLRv1 plus an OT-SVG
+  table, which WebKit prefers; the canvas reads Noto's COLRv1; provenance in
+  `public/fonts/README.md`); **Windows** — the platform's system emoji font, nothing bundled (Segoe
+  UI Emoji on Windows; on macOS the option is labelled "macOS (system Apple Color Emoji)", SPM-79);
   **custom font file** — a user-picked .ttf/.otf/.woff2, read from where it is and never shipped;
   a custom file that is missing, not a font, over the app's own 512 MiB cap (SPM-79: it bounds
   what is read whole and passed over IPC), or refused by the embedded web engine (some

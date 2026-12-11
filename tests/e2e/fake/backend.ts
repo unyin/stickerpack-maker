@@ -1551,7 +1551,7 @@ export class Backend {
   private bundledFontPromise: Promise<Uint8Array> | null = null;
   private bundledFont(): Promise<Uint8Array> {
     this.bundledFontPromise ??= (async () => {
-      const response = await fetch("/fonts/Twemoji_COLRv1.ttf");
+      const response = await fetch("/fonts/Twemoji_COLRv0.ttf");
       return new Uint8Array(await response.arrayBuffer());
     })();
     return this.bundledFontPromise;

@@ -80,6 +80,9 @@ Every operation needs undo/redo. The owner values the editing feel above all (AD
 - A glyph the chosen family lacks may fall to the style stack before the webview's system fallback, so
   the preview can show it in the emoji font while Rust keeps it with the text font. That is an accepted
   approximation of the fallback, not a mismatch the overlay can avoid.
+- Amended 2026-12-11 (SPM-117): "the same font the canvas commits" holds for Noto as one file carrying
+  the same artwork twice: WebKit draws its OT-SVG table and the canvas its COLRv1, because WebKit draws
+  COLRv1 as clip-box rectangles.
 
 ## Amendment (SPM-23, 2026-11-24)
 

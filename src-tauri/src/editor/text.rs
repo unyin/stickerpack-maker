@@ -839,7 +839,7 @@ fn draw_window(
 
 #[cfg(test)]
 mod tests {
-    use super::super::emoji::{bundled_bytes, EmojiSource};
+    use super::super::emoji::{bundled_bytes, EmojiSource, BUNDLED_NOTO, BUNDLED_TWEMOJI};
     use super::super::emoji_bitmap_test_font;
     use super::super::emoji_test_font;
     use super::super::fallback_test_font;
@@ -1095,8 +1095,8 @@ mod tests {
         // Unicode-15 hand and a grinning face must draw in colour — the
         // Windows-test bug (CMT-176) stays fixed on the canvas side.
         for (source, text) in [("noto", "🫵"), ("twemoji", "😀")] {
-            let file = format!("fonts/{}.ttf", if source == "noto" { "Noto-COLRv1" } else { "Twemoji_COLRv1" });
-            let chain = EmojiFonts::new(vec![EmojiSource::Bytes(bundled_bytes(&file))]);
+            let file = if source == "noto" { BUNDLED_NOTO } else { BUNDLED_TWEMOJI };
+            let chain = EmojiFonts::new(vec![EmojiSource::Bytes(bundled_bytes(file))]);
             let out = render(&fonts(), &chain, &spec(text, 100.0)).unwrap();
             assert!(colours(&out.image).len() > 1, "{source} draws more than one colour");
             assert!(out.image.pixels.chunks(4).any(|p| p[3] > 0), "{source} inks");
@@ -1109,7 +1109,7 @@ mod tests {
         // SoftLight, SourceIn). The popped layer is a device-space
         // pixmap, so it must composite with the identity transform; with
         // the font-unit matrix the flag shrank to a ~7 px speck.
-        let chain = EmojiFonts::new(vec![EmojiSource::Bytes(bundled_bytes("fonts/Noto-COLRv1.ttf"))]);
+        let chain = EmojiFonts::new(vec![EmojiSource::Bytes(bundled_bytes(BUNDLED_NOTO))]);
         for text in ["🇫🇷", "🇯🇵"] {
             let out = render(&fonts(), &chain, &spec(text, 96.0)).unwrap();
             let (x0, y0, x1, y1, n) = ink_stats(&out.image);
@@ -1127,7 +1127,7 @@ mod tests {
         // is 5 + keycap mark directly (the browser's shaper drops
         // unmapped default-ignorables the same way).
         let db = fonts();
-        let chain = EmojiFonts::new(vec![EmojiSource::Bytes(bundled_bytes("fonts/Noto-COLRv1.ttf"))]);
+        let chain = EmojiFonts::new(vec![EmojiSource::Bytes(bundled_bytes(BUNDLED_NOTO))]);
         let family: Vec<char> = "👨‍👩‍👧‍👦".chars().collect();
         let glyphs = chain.resolve_run(&db, &family, 100.0).expect("Noto ligates the family sequence");
         assert_eq!(glyphs.len(), 1, "the four-person run reduces to one glyph");

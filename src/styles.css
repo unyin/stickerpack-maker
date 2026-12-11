@@ -55,16 +55,19 @@
    shadowed unpredictably. URL paths are Vite public/ paths, identical in dev
    and in the package (public/ -> dist/ -> Tauri's frontendDist). Aliases are
    referenced by --font-emoji above and by src/emoji-style.ts; provenance and
-   licences: public/fonts/README.md. font-display: block so emoji fields wait
-   briefly for the real font instead of flashing monochrome text glyphs. */
+   licences: public/fonts/README.md. WebKit draws COLRv1 as blocky clip-box
+   rectangles (SPM-117), so Twemoji ships as COLRv0 and Noto as COLRv1 plus an
+   OT-SVG table, which WebKit prefers; the Rust canvas reads Noto's COLRv1.
+   font-display: block so emoji fields wait briefly for the real font instead
+   of flashing monochrome text glyphs. */
 @font-face {
   font-family: "SPM Noto Color Emoji";
-  src: url("/fonts/Noto-COLRv1.ttf") format("truetype");
+  src: url("/fonts/Noto-COLRv1-SVG.ttf") format("truetype");
   font-display: block;
 }
 @font-face {
   font-family: "SPM Twemoji";
-  src: url("/fonts/Twemoji_COLRv1.ttf") format("truetype");
+  src: url("/fonts/Twemoji_COLRv0.ttf") format("truetype");
   font-display: block;
 }
 
