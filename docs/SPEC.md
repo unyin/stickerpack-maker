@@ -1793,11 +1793,12 @@ Entries dated 2026-11-27/28 came from the v2 triage; their reasoning lives in th
     Writing Tools in text fields, pasting a Genmoji as an image layer.
 - A from-scratch rebuild of the app on Electron, carrying over the lessons learned so far
   (owner is considering it, 2026-12-11). Decided for v3 (owner, 2026-12-13): everything is
-  rewritten in TypeScript and no Rust code is carried over; Skia-level text, emoji and effects
-  come with Chromium. It reverses ADR-0001, which chose Tauri over Electron mainly for install
-  size (Electron ~200–300 MB). v3 must still open the owner's existing Libraries: the contract
-  is `docs/library-format.md`, with sample Libraries in `tests/fixtures/library-format/`. What
-  v3 can drop and what it must rebuild are listed in the v3 notes below.
+  rewritten in TypeScript and no Rust code is carried over; Skia-level text and emoji come with
+  Chromium, while the effects keep their own code (v3 notes below). It reverses ADR-0001,
+  which chose Tauri over Electron mainly for install size (Electron ~200–300 MB). v3 must
+  still open the owner's existing Libraries: the contract is `docs/library-format.md`, with
+  sample Libraries in `tests/fixtures/library-format/`. What v3 can drop and what it must
+  rebuild are listed in the v3 notes below.
 
 ### v3 notes
 Preparation for the Electron rebuild (owner decision 2026-12-13, SPM-128): a reference list,
@@ -1805,17 +1806,25 @@ checked against the code and the tracker on 2026-12-13. Paths are under `src-tau
 unless they start with `src/`.
 
 **Workarounds v3 can drop.** Each exists only because of WebKit/WKWebView, WebView2 or Tauri.
-- Emoji font swaps for the DOM (SPM-117, on its branch, owner-tested 2026-12-12): WebKit fills
-  COLRv1 clip boxes as rectangles, so the DOM gets an OT-SVG Noto build and a COLRv0 Twemoji.
-  Chromium draws COLRv1 itself: ship one COLRv1 file per style.
+- Emoji font swaps for WebKit (SPM-117, on its branch, owner-tested 2026-12-12): WebKit fills
+  COLRv1 clip boxes as rectangles, so SPM-117 replaced both bundled fonts, for the DOM and the
+  canvas alike: Noto as a COLRv1 + OT-SVG build (`Noto-COLRv1-SVG.ttf`), Twemoji as COLRv0
+  (`Twemoji_COLRv0.ttf`). (The SPM-126 spike of 2026-12-13 found WebKit draws these Noto
+  glyphs from COLR, not from the SVG table.) Chromium draws COLRv1 itself: ship one COLRv1
+  file per bundled style (the system style ships none), so v3 can return to the original
+  5 MB `Noto-COLRv1.ttf`.
 - The Rust COLRv1 painter (`editor/emoji.rs`) and its bugs (SPM-126: Noto 🔥 blank, mirrored
-  and flattened gradients; the resvg plan of 2026-12-12): Rust paints emoji because it draws
-  the text. v3 draws emoji with Chromium (Skia).
+  and flattened gradients): Rust paints emoji because it draws the text. SPM-126 (in progress,
+  branch `feat/spm-126-resvg-noto`) makes the canvas draw Noto from the OT-SVG table via resvg,
+  with a patched font that fixes 18 glyphs whose `<use>` fill was overridden by a hard-coded
+  fill; v3 drops that too. v3 draws emoji with Chromium (Skia).
 - Soft text previews (SPM-127): the canvas shows Rust's scale-1 raster enlarged (ADR-0005
   SPM-9 amendment). v3 draws text on the canvas at device resolution.
-- Rust emulation of CoreText emoji details (SPM-121, SPM-120 folded in): strike choice by layout
-  size, Apple's `trak` advance, the 1/8 em drop of the installed Apple Color Emoji. Chromium on
-  the Mac draws the system emoji font through the same engine as the DOM.
+- Planned Rust emulation of CoreText emoji details (SPM-121, todo; SPM-120 folded in): strike
+  choice by effective size (today the layout size picks the strike, ADR-0005 SPM-79
+  amendment), Apple's `trak` advance, the 1/8 em drop of the installed Apple Color Emoji (built
+  and reverted in SPM-79). None of it is in the code; v3 never needs it, since Chromium on the
+  Mac draws the system emoji font through the same engine as the DOM.
 - ADR-0005's hybrid split for text (Rust lays out and rasterises text so the view, the size
   measurement, merge, Crop and save agree whatever the webview draws): in v3 one Chromium
   canvas does all of them, so the agreement comes free. The rule it protected stays: measure
@@ -1823,47 +1832,68 @@ unless they start with `src/`.
 - No-shaping layout with rustybuzz for emoji runs only (`editor/text.rs:16-20`, SPM-79) and
   the planned SPM-116 (GPOS kerning, ligatures, complex scripts): Chromium shapes with HarfBuzz.
 - Pixels over IPC as raw RGBA frames (ADR-0005; the frame of `clipboard.rs:5-8`; ADR-0008's
-  preview round trip): pixel work can run in the renderer or a worker in v3, with no boundary
-  to cross.
-- WebKit wheel heuristics (SPM-114, SPM-118, SPM-125): the macOS mouse line step of 4 + 1/4096
-  px (`src/editor/view/scroll.ts:34-60`), the sticky fast-spin burst
-  (`src/editor/view/wheel-steps.ts:10-17`), pinch as WebKit `gesturestart` events
-  (`src/editor/view/stage.ts:313-318`, `:407-411`). Chromium reports wheels and pinches
-  (ctrl+wheel) differently: the Adaptive rule (wheel zooms, trackpad pans) stays, but its
-  detection must be re-derived from new recordings; `tests/fixtures/wheel-mac/` are WebKit's.
+  preview round trip): most pixel work can run in the renderer or a worker in v3, with no
+  boundary to cross. Background removal is the exception if it uses onnxruntime-node, which
+  runs in the main or a utility process, so a boundary remains; onnxruntime-web in a worker
+  avoids it.
+- WebKit wheel heuristics (SPM-114, SPM-118): the macOS mouse line step of 4 + 1/4096 px
+  (`src/editor/view/scroll.ts:34-60`) and pinch as WebKit `gesturestart` events
+  (`src/editor/view/stage.ts:313-318`, `:407-411`) are certain drops. The Adaptive rule (wheel
+  zooms, trackpad pans) stays, but its detection must be re-derived from Chromium recordings;
+  `tests/fixtures/wheel-mac/` are WebKit's. `scroll.ts` already has Chromium (WebView2) paths,
+  pinch as ctrl+wheel (`:26-27`, `:40-41`), the starting point. Open until those recordings
+  exist: whether the sticky fast-spin burst (`src/editor/view/wheel-steps.ts:10-17`) is still
+  needed. It exists because macOS mouse acceleration grows deltaY within a fast spin, likely
+  at the OS level, so Chromium on the Mac may show the same (SPM-125, an open bug).
 - The macOS `terminate:` interception (ADR-0012, `quit_commands.rs:229`): AppKit quits reach
-  no Tauri event. Electron's `before-quit` and window `close` events can be cancelled; the
-  guard's rules stay (below).
+  no Tauri event. With it goes the swapped `-[NSApplication sendEvent:]`
+  (`quit_commands.rs:14-20`), which hands Cmd+Q to the main menu before the web view, because
+  a page stuck in a script swallowed the quit (SPM-115 Mac check row 11). Electron's
+  `before-quit` and window `close` events can be cancelled; the guard's rules stay (below).
+  Chromium may also offer key equivalents to the renderer first (unverified), so a stuck page
+  swallowing Cmd+Q must be re-tested.
 - Native drag-out through the `drag` crate (`drag_commands.rs:52-77`, Windows OLE; SPM-80 for
   the Mac): Electron has `webContents.startDrag`. Keep the rule that the page names only a
   sticker or pack id and the main process resolves the path (`drag_commands.rs:5-9`).
-- The canvas-only eyedropper (`src/editor/view/eyedropper.ts:1-8`): WebView2's EyeDropper API
-  had no working sampler. Check Electron's; if it works it also covers the screen-wide sampler
-  in the v3 parking lot.
+- The reason the eyedropper avoids the EyeDropper API (`src/editor/view/eyedropper.ts:1-8`):
+  WebView2's had no working sampler. The canvas pick itself stays (below). If Electron's
+  EyeDropper works, it could add the screen-wide sampler from the v3 parking lot.
 - Platform sniffing from the user agent (`src/emoji-style.ts:25-26`): Electron knows the
   platform directly.
+- Tauri bindings in the TypeScript: file drops through `getCurrentWebview().onDragDropEvent`
+  with paths (`src/views/editor/EditorApp.tsx:258-270`,
+  `src/pack-manager/view/pack-view.tsx:745-760`; Electron gives `File` objects, paths via
+  `webUtils.getPathForFile`); the native title bar themed by `getCurrentWindow().setTheme`
+  (`src/theme.ts:39-42`; Electron's `nativeTheme.themeSource`); the `tauri-plugin-dialog`
+  pickers (`src/dialog-seam.ts`). The behaviour behind them stays (below).
 - The e2e seams (ADR-0011): the faked Tauri backend for headless Chromium, the `e2e-seams`
   cargo feature (picker answers, `e2e_seams.rs:50`; crash points, `library/files.rs:202-208`)
-  and the WebView2 driver overrides. Playwright drives Electron itself. Keep a crash-point
-  hook in some form: the rename engine's recovery is tested by killing it between phases.
+  and the WebView2 driver overrides. Playwright drives Electron itself (its `_electron`
+  support is marked experimental). Keep a crash-point hook in some form: the rename engine's
+  recovery is tested by killing it between phases.
 - Build-time glue: static ONNX Runtime plus clang's compiler-rt on macOS, and the Windows
   manifest embedding (`src-tauri/build.rs`).
 - Not dropped, though input-related: the IME guard in the pack picker
   (`src/components/picker.tsx:80`) is needed in every browser. The custom emoji font cap
   (512 MiB, `commands.rs:171`, measured for WKWebView, SPM-79) must be re-measured for
-  Chromium, whose font sanitiser (OTS) also drops the AAT `morx` table Apple's `.ttc` needs.
+  Chromium, whose font sanitiser (OTS) drops the AAT `morx` table Apple's `.ttc` needs (the
+  reason of the 2026-11-27 `.ttc` rejection, Rejected ideas; ADR-0005 SPM-79 amendment). The v3
+  lot's "woff2 custom fonts on the canvas" comes free: Chromium decodes woff2 in `FontFace`.
 
 **Behaviour v3 must reproduce in TypeScript.** Everything the Rust side does that is product
 behaviour. Where a rule lives only in code, it is stated here.
 - Library: the whole on-disk contract, operations, crash-safe renames, recovery, upgrade on
-  open and desync detection: `docs/library-format.md` (§3-§5, ADR-0002, ADR-0003, ADR-0004,
-  ADR-0007). Its Open questions list what no doc settles yet.
+  open and desync detection: `docs/library-format.md` (§2-§8: layout, file names, database and
+  upgrade on open, pack rules, crash-safe renames and recovery, image and Emoji String rules,
+  desync and tolerance; ADR-0002, ADR-0003, ADR-0004, ADR-0007). Its Open questions list what
+  no doc settles yet.
 - App config: `config.json` keys, defaults and the never-reset rule (`docs/library-format.md`
   §1.2; `config.rs`). Where v3 stores it is new; reading the old file once is a choice.
-- Import (§6 Import and canvas): .jpg/.jpeg/.jfif/.png/.webp; EXIF orientation applied, sides
-  swapped for the rotated ones (`editor/import.rs:47-80`); over 2000 px, "Scale to fit" uses
-  Lanczos3, alpha-aware, sides rounded and at least 1 px (`editor/import.rs:109-116`). Pasted
-  images follow the same rules.
+- Import (§6 Import and canvas): .jpg/.jpeg/.jfif/.png/.webp, decoded by content, so .jfif and
+  misnamed files open as what they are (`editor/import.rs:46-47`); EXIF orientation applied,
+  sides swapped for the rotated ones (`editor/import.rs:46-80`); over 2000 px, "Scale to fit"
+  uses Lanczos3, alpha-aware, sides rounded and at least 1 px (`editor/import.rs:109-116`).
+  Pasted images follow the same rules.
 - Placement, shared by merge, Crop, Cut and save: a layer is drawn translate, then rotate, then
   scale, about its top-left; bounds within 0.001 px of a whole pixel snap to it, then round
   outward (`editor/placement.rs:1-7`, `:90-91`, `:130-131`); a layer drawn below 1:1 is first
@@ -1882,8 +1912,9 @@ behaviour. Where a rule lives only in code, it is stated here.
 - Outline and fuzzy glow (§6 Outline; ADR-0008: the preview is Apply's own code): both grow a
   mask from the alpha silhouette and draw it behind the layer, normal blending, so opaque
   pixels never change. Outline: Euclidean distance transform, anti-aliased edge, rounded
-  corners. Glow: grow by `radius × (1 − softness)`, then three box blurs over the rest, blur
-  radius rounded to whole px and at least 1 when soft. Sizes are document px divided by the
+  corners. Glow (colour, radius, softness, opacity): grow by `radius × (1 − softness)`, then
+  three box blurs over the rest, blur radius rounded to whole px and at least 1 when soft;
+  drawn at its opacity (`editor/effects.rs:16`). Sizes are document px divided by the
   layer's scale; the layer grows by the reach on every side and gets a new top-left
   (`editor/effects.rs:10-30`). Outline on a text layer restyles the text instead (SPM-18).
 - Warp/bulge brush (§6 Enlarge selected parts): already TypeScript; carry over.
@@ -1910,7 +1941,9 @@ behaviour. Where a rule lives only in code, it is stated here.
   lossless first (effort 75), then lossy at the highest quality 0-100 that fits, alpha
   lossless; nothing fits means nothing written (`editor/encode.rs:1-6`, `:33-64`); the file is
   then validated again by the Library like any import (`save_commands.rs:163-202`). Canvas
-  `toBlob` has no lossless WEBP, so v3 needs a libwebp build (e.g. WASM) to keep this.
+  `toBlob` encodes from premultiplied canvas pixels (lossless WEBP likely only at quality 1.0,
+  per Blink, unverified here) and gives no control over alpha, so exact straight-alpha output
+  needs a libwebp build fed straight RGBA (WASM or a Node addon).
 - Straight alpha: Rust keeps straight RGBA8 throughout, and background removal multiplies alpha
   only, never colours, so the refine brush restores them exactly (`ml/matting.rs:86-88`).
   Canvas 2D stores premultiplied pixels, which rounds the colour of low-alpha pixels; v3 must
@@ -1928,11 +1961,29 @@ behaviour. Where a rule lives only in code, it is stated here.
   be asked about (unsaved changes, or an origin sticker that may be gone); one held request at
   a time; once the page reports the question shown, a second close or quit acts as Discard;
   before that report, a second press after a 2 s grace also goes through, so a frozen page
-  cannot trap the owner (`quit_guard.rs:1-30`, `:55`).
+  cannot trap the owner (`quit_guard.rs:1-30`, `:55`); a freshly loaded page drops a held
+  request (`quit_guard.rs:30-33`); a Discard also clears the guarded flag, so a request during
+  the teardown passes (`:38-42`). A page stuck in a script must not swallow Cmd+Q (SPM-115 Mac
+  check row 11): re-test in Electron (drop list above).
 - Emoji Strings: strip to emoji on save and count by grapheme clusters
   (`docs/library-format.md` §7.3).
-- Pack Manager file actions: Open in Finder selects the file (§4); the Upload list's drag-out
-  (§5 Upload list); sticker and thumbnail bytes served by id, never by a path the page names.
+- Pack Manager file actions: Open in explorer (Finder on the Mac) shows a sticker or the
+  thumbnail with its file selected (§4) and opens a pack's folder without selecting anything
+  (`pack_commands.rs:349-372`); the Upload list's drag-out (§5 Upload list); sticker and
+  thumbnail bytes served by id, never by a path the page names.
+- Font list (§6 Text): every system family by its English name, sorted case-insensitively,
+  each once, feeds the font dropdown (`editor/text.rs:150-158`). v3 needs its own source: the
+  Local Font Access API with Electron granting `local-fonts`, or a Node font enumerator.
+- File drops (§5 Bulk import; §6 Drop an image on the Editor): the Editor's and the Pack view's
+  drop targets and their plans (`src/views/editor/EditorApp.tsx:258-270`,
+  `src/pack-manager/view/pack-view.tsx:745-760`), rebuilt on Electron's drag events.
+- Theme: the native title bar follows the theme override (`src/theme.ts:39-42`). The override
+  lives in the webview's `localStorage` (`docs/library-format.md` §1.2), so it does not carry
+  over.
+- Eyedropper (§6 Layers and tools, the colour pickers): the canvas pick as specified there: a
+  loupe with the zoomed pixels and the #rrggbb, the composited pixel as shown (effect preview
+  included, guides excluded), a fully transparent spot refused, an open text edit kept with its
+  caret, wheel zoom and pan working during the pick (`src/editor/view/eyedropper.ts`).
 
 ### v4 parking lot
 - Editor: a "deep fry" tool: colour filters, grain, noise and the like in one go (owner,

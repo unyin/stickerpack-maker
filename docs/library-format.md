@@ -1,15 +1,19 @@
 # Library on-disk format
 
 The contract a reader or writer of a Stickerpack Maker **Library** must honour to stay
-byte-compatible with the app as of v1.1.0 (schema version 3). Written for the v3 rebuild
-(SPEC §9 v3 parking lot, owner decision 2026-12-13): v3 must open the owner's existing
-Libraries without reading the old Rust.
+byte-compatible with the app on `main` as of 2026-12-13 (version string still 1.1.0; schema
+version 3). The on-disk format (schema 3) is unchanged since the v1.1.0 tag; the config key
+`scrollMode` (SPM-114) and recovery's phase mark (section 6.3, SPM-100) came later. Written
+for the v3 rebuild (SPEC §9 v3 parking lot, owner decision 2026-12-13): v3 must open the
+owner's existing Libraries without reading the old Rust.
 
 Every statement comes from the code (`src-tauri/src/…`, `src-tauri/migrations/…`) or the
-ADRs, with a reference. Two markers flag what no doc states:
+ADRs, with a reference. Three markers flag what no doc states or where sources disagree:
 
 - **[code only]**: behaviour the code has that no SPEC section or ADR describes.
 - **[conflict]**: code and a doc disagree; listed again under [Open questions](#open-questions).
+- **[stale comment]**: a code comment and the code it describes disagree (the docs agree with
+  the code).
 
 Sample Libraries for each case live in `tests/fixtures/library-format/` (see its README).
 
@@ -20,13 +24,17 @@ Sample Libraries for each case live in `tests/fixtures/library-format/` (see its
 - Any folder the user picks. The first-run flow suggests `<Documents>/Stickerpack Library`
   (`commands.rs:112` `default_library_path`; on a Mac `~/Documents/Stickerpack Library`).
 - **Create**: the folder must not exist, or be an empty folder; the app creates it (with
-  parents), then `library.db` and every migration (`library/mod.rs:77` `create_fresh`).
+  parents), then `library.db` and every migration (`library/mod.rs:77` `create_fresh`). On the
+  Mac a folder Finder has opened holds `.DS_Store`, so it is not empty and is refused.
+  **[code only]**
 - **Re-point**: the folder must already be an intact Library (`library/mod.rs:49`
   `validate_intact`), checked in this order:
   1. the path is an existing folder;
-  2. it holds a regular file named exactly `library.db`;
+  2. it holds a regular file named `library.db` (`is_file()`, so on the Mac's case-insensitive
+     APFS `Library.DB` passes too; only the Settings picker compares the name exactly,
+     `src/api.ts:147`);
   3. `library.db` opens read-only as SQLite and has the tables `schema_migrations` and `meta`;
-  4. `meta` has the row `schema_kind = 'stickerpack-library'` (`db.rs:16` `SCHEMA_KIND`).
+  4. `meta` has the row `schema_kind = 'stickerpack-library'` (`db.rs:15` `SCHEMA_KIND`).
 
   Nothing else is checked: pack folders and image files are not looked at. The Settings
   picker asks for the `library.db` file and passes its parent folder (`src/api.ts:120`).
@@ -35,7 +43,7 @@ Sample Libraries for each case live in `tests/fixtures/library-format/` (see its
 - The Library is portable: **the database stores no absolute paths**. Pack folders are derived
   from the Short Name, sticker and thumbnail files from file names relative to the pack
   folder (`library/packs.rs:26` `pack_dir`). Only the machine-local config holds the
-  Library's absolute path (`lib.rs:53`).
+  Library's absolute path (`config.rs:78-80`).
 
 ### 1.2 Machine-local files (not in the Library)
 
@@ -57,9 +65,10 @@ camelCase keys, every key optional on read:
 | `scrollMode` | string | `"pan"` on macOS, `"zoom"` elsewhere (`config.rs:55-64`) | `"adaptive"`, `"pan"`, `"zoom"` |
 
 - A missing file is a first run (default config). Unknown keys are ignored (no
-  `deny_unknown_fields`). An unparsable file or an unknown enum value is an error, never a
-  silent reset (`config.rs:96-108`). **[code only]** That error comes from the app's setup
-  hook (`lib.rs:131-132`), so a corrupt `config.json` stops the app from starting.
+  `deny_unknown_fields`), and a save writes only the keys above, so a v1 save drops any key
+  another app added. **[code only]** An unparsable file or an unknown enum value is an error,
+  never a silent reset (`config.rs:96-108`). **[code only]** That error comes from the app's
+  setup hook (`lib.rs:131-132`), so a corrupt `config.json` stops the app from starting.
 - Writes replace the whole file in place (`fs::write`), not through a temp file and rename.
 - Writing serializes every key, `null` included (no `skip_serializing_if`).
 
@@ -116,8 +125,16 @@ camelCase keys, every key optional on read:
 - A standard SQLite 3 file (the app links rusqlite 0.32 with bundled SQLite,
   `src-tauri/Cargo.toml:29`). Text is UTF-8.
 - No pragmas are persisted: default page size, rollback journal (`journal_mode=DELETE`, not
-  WAL). A crash mid-transaction leaves a hot `library.db-journal` that the next SQLite open
-  rolls back; never delete it by hand. **[code only]**
+  WAL). A crash mid-transaction can leave a hot `library.db-journal`; never delete it by hand,
+  or the database is left half-written. Only a read-write connection can roll it back.
+  **[code only]** v1 cannot open a Library while a hot journal exists: `library::open`
+  validates first with a read-only connection (`library/mod.rs:61`, `db.rs:39-41`) before its
+  read-write open (`library/mod.rs:102`), the app's status check runs the same read-only
+  validation (`commands.rs:51`), and a read-only connection fails on a hot journal ("attempt
+  to write a readonly database"; reproduced with SQLite 3.54). So after a crash during a
+  commit, v1 reports the Library Invalid and every command fails; nothing opens it read-write
+  to recover. A v3 reader must open read-write (or otherwise let
+  SQLite roll back) before any read-only validation. See Open questions.
 - Every connection that writes sets `PRAGMA foreign_keys = ON` (pack deletion relies on the
   cascades) and `PRAGMA busy_timeout = 5000` (`library/mod.rs:105`).
 - Each command opens its own connection (`pack_commands.rs:57` `with_library`); nothing keeps
@@ -246,9 +263,23 @@ The steps from each older version:
   `UPDATE packs SET sort_order = (SELECT COUNT(*) FROM packs AS later WHERE later.id >= packs.id)`:
   newest pack (highest id) on top. No file or folder changes.
 
-Migrations are forward-only; a shipped one is never edited (`db.rs:18-20`). Downgrades are
+Migrations are forward-only; a shipped one is never edited (`db.rs:17-19`). Downgrades are
 unsupported (ADR-0007). A v3 build that adds tables or columns must continue the numbering
 (version 4 onward) so this app, if still installed, keeps treating the Library as newer.
+
+While v1 may still be installed beside v3, a v3 schema change must also keep v1's writes
+working (ADR-0007 Consequences: an older build's writes can fail on a changed table). v1
+inserts with explicit column lists (`library/packs.rs:191`, `library/stickers.rs:318`) and
+reads `status` and `format` strictly (`library/schema.rs:96-98`, `:111-114`), so:
+
+- new columns are nullable or have a default;
+- no new `status` or `format` values;
+- nothing that breaks v1's INSERTs and UPDATEs (no renamed or dropped columns, no new
+  constraint v1's rows would fail).
+
+A Library v3 creates needs the `meta.schema_kind` row and `schema_migrations` with its highest
+version at least 3 (rows 1-3 as this app writes them). Otherwise v1's `db::migrate` re-runs
+0001, whose `CREATE TABLE meta` has no `IF NOT EXISTS`, and the open fails (`db.rs:45-82`).
 
 ## 5. Pack rules
 
@@ -348,14 +379,18 @@ is pending (`library/stickers.rs:343-349`); otherwise recovery handles them.
 
 `recover` runs, per pack, on pack open, manual refresh, each show of the Pack list, and
 before any operation on the pack's files; never at app start (ADR-0004 and its SPM-25
-amendment; SPEC §4; `library/desync.rs:204-205`, `library/packs.rs:344-352`).
+amendment; SPEC §4; `library/desync.rs:204-205`, `library/packs.rs:344-352`). **Merely showing
+the Pack list writes to disk**: `list_pack_facts` (`library/desync.rs:125-133`) runs
+`open_pack_files` for every pack, which settles folder renames, recreates missing pack folders
+and sweeps temps. So do the previews, Open in explorer, Edit and drag-out, through
+`sticker_file_path` (`library/desync.rs:245-249`).
 
 | State found | Recovery (`library/files.rs:389-426`) |
 |---|---|
 | no journal row | delete every `.spm-tmp-*` file in the pack folder: they can only be staged copies from before a commit |
 | journal, `phase = 0` | vacate pass for every step whose `from` still exists (error if its temp exists too: tampering), set `phase = 1`, then the place pass, then delete the journal row, then sweep |
 | journal, `phase = 1` | place pass only (a `from` name may already hold a placed file), delete the journal row, sweep |
-| a final name occupied while its temp remains | error ("modified outside the app"); nothing is touched |
+| a final name occupied while its temp remains | error ("modified outside the app"); recovery stops at that step, the steps before it stay done (a phase-0 recovery has already vacated and marked, `library/files.rs:415-418`; `place`, `:356-382`), and the journal stays |
 
 Each crash point therefore replays to the committed state:
 
@@ -367,7 +402,7 @@ Each crash point therefore replays to the committed state:
 | phase 1, before the mark | all `.spm-tmp-<i>` | phase 0 | vacate finds nothing; place |
 | the mark / part of phase 2 | some finals, some temps | phase 1 | place the remaining temps |
 | phase 2, before clearing | all finals | phase 1 | nothing to place; row deleted |
-| a recovery interrupted mid-way | as above | phase 1 (recovery marks it too) | replays cleanly (ADR-0004 SPM-100 amendment) |
+| a recovery interrupted mid-way | as above | phase 0 if it died in its own vacate pass, else phase 1 (recovery marks it too) | replays cleanly (ADR-0004 SPM-100 amendment) |
 
 Sample: `tests/fixtures/library-format/interrupted-reorder/`.
 
@@ -402,7 +437,7 @@ All four follow "commit first" (ADR-0004; `library/packs.rs`):
 
 | Operation | Rows | Plan |
 |---|---|---|
-| Import / Editor save as new sticker (`library/stickers.rs:355`) | insert rows at the end (or at a position) with the given Emoji String (empty for an import) | staged → `NNN.ext`; later stickers renamed when inserting |
+| Import / Editor save as new sticker (`library/stickers.rs:355`) | rows appended at the end with the given Emoji String (empty for an import); the core supports insertion at a position, but no command uses it (`pack_commands.rs:99`, `save_commands.rs:182`) | staged → `NNN.ext` |
 | Reorder sticker (`:412`) | positions and names | renames for every changed slot |
 | Delete stickers, Missing ones too (`:453`) | delete rows, renumber | delete steps, then renames |
 | Replace a sticker's file (`:498`) | same id, position, Emoji String; `format` may change | delete the old name (if present), staged → `NNN.<new ext>` |
@@ -410,7 +445,8 @@ All four follow "commit first" (ADR-0004; `library/packs.rs`):
 | Send to pack (`:566`) | target: new rows at the end with copied Emoji Strings; source (Move only): delete + renumber | target plan, committed and completed first; then the source plan |
 | Set thumbnail (`library/packs.rs:376`) | `packs.thumbnail` | delete the old thumbnail (if any), staged → `thumbnail.<ext>` |
 | Delete thumbnail (`:417`) | `packs.thumbnail = NULL` | delete `thumbnail.<ext>` |
-| Title, Status, Pack list order | one UPDATE each | none |
+| Title, Status | one UPDATE each | none |
+| Pack list order | one UPDATE per pack, in one transaction (`library/packs.rs:128-137`) | none |
 
 Send to pack (ADR-0004, SPEC §5): every selected sticker must be present (a Missing one blocks
 the send); all copies are staged and verified before anything commits; any copy failure
@@ -433,6 +469,10 @@ save (`library/stickers.rs:120-158`, thumbnails `:164-202`):
 | Content signature | PNG: `89 50 4E 47 0D 0A 1A 0A`; WEBP: `RIFF` at 0 and `WEBP` at 8 | same |
 | File size | ≤ 512 KB (524 288 bytes) | ≤ 128 KB (131 072 bytes) |
 | Pixel size, from the header only (no full decode) | longest side exactly 512, the other ≤ 512 | exactly 100×100 |
+
+**[code only]** The checks are the signature and the header dimensions only, so an animated
+WEBP (VP8X) or an APNG of the right size and bytes is accepted as a static sticker. See Open
+questions.
 
 Files are stored byte for byte as validated: the Library never re-encodes. Files already in
 the Library are not re-validated on open; the pack view reads only their size and header
@@ -479,7 +519,11 @@ of 7.1; imported files were never re-encoded.
   under `LibraryLock` (`pack_commands.rs:23-75`); the rename engine assumes per-pack
   serialized calls (ADR-0004). **[code only]** Nothing guards against a second process: no
   lock file, no single-instance plugin, and SQLite's busy timeout covers only the database,
-  not the file renames. Two running copies of the app on one Library could corrupt it.
+  not the file renames. Two running copies of the app on one Library could corrupt it. On
+  macOS, Launch Services normally will not start a second copy of the same bundle; the
+  realistic risk is two different apps on one Library (a dev build next to the installed one,
+  or v1 next to v3). Any v1 read sweeps `.spm-tmp-*` files when no journal is pending (section
+  6.3), so one app can delete the other's staged copies.
 - **Missing sticker**: the row's file is absent. Shown as Missing; the slot can be reordered,
   deleted, or have its Emoji String edited; Replace fixes it; Edit and Send are refused
   (ADR-0003, SPEC §5). Its rename steps are skipped (6.2 step 6).
@@ -491,28 +535,37 @@ of 7.1; imported files were never re-encoded.
 - **Stray temps** with no journal are deleted on the next open or operation (6.3).
 - **Extra folders** in the Library that no pack names are ignored; auto-derivation never
   adopts a non-empty one, and a typed Short Name whose folder is non-empty is refused
-  (`library/packs.rs:198-200`, `:279-285`). Empty ones are adopted.
+  (`library/packs.rs:198-200`, `:279-285`). Empty ones are adopted. **[code only]** A folder
+  Finder has opened holds `.DS_Store`, so it is not empty and is not adopted; a regular file
+  with the pack's name also counts as taken (`library/packs.rs:53-62` `folder_is_free`).
 - **Files whose content changed** outside the app are not detected.
 - **Unknown tables or columns** (a newer Library) are ignored; an unknown `status` or
-  `format` value fails reading that row (`library/schema.rs:90-117`), which the CHECK
-  constraints otherwise prevent.
+  `format` value, which the CHECK constraints otherwise prevent, fails the read
+  (`library/schema.rs:90-117`). Rows are collected all or nothing (`library/schema.rs:136`,
+  `:160`): one bad pack row fails every pack listing; one bad sticker row fails that pack's
+  view, and the Pack list then shows that pack with a check error.
 
 ## Open questions
 
-Behaviour the code implies but no doc settles, and places where code and docs disagree.
+Behaviour the code implies but no doc settles, and places where code and docs (or code
+comments) disagree.
 Not resolved here.
 
 1. **[code only] Positions past 999** (section 3): `{:03}` gives `1000.png`, which breaks
    filename sort order for @Stickers, and no limit stops a pack from reaching it. ADR-0003
    says positions are "zero-padded to three digits" and that 120 is "not a Library limit".
    Should v3 cap packs, widen the padding (a format change), or keep the current names?
-2. **[conflict] Emoji String storage.** `pack_commands.rs:275` documents `set_emoji_string` as
-   "Store an Emoji String exactly as typed"; the core it calls strips everything that is not
-   an emoji (`library/stickers.rs:465-471`, owner decision 2026-11-27, SPM-39). The code
-   comment is stale.
+2. **[stale comment] Emoji String storage.** `pack_commands.rs:275` documents
+   `set_emoji_string` as "Store an Emoji String exactly as typed"; the core it calls strips
+   everything that is not an emoji (`library/stickers.rs:465-471`, owner decision 2026-11-27,
+   SPM-39), as SPEC §5 says. The code comment is stale.
 3. **[code only] Second process.** No lock stops two app instances from writing one Library
-   (section 8). Should v3 take a lock (for example a lock file in the Library, which would be
-   a format addition)?
+   (section 8). On macOS Launch Services normally prevents a second copy of the same bundle,
+   so the realistic case is two different apps on one Library: a dev build next to the
+   installed one, or v1 next to v3. Any v1 read (pack open, every Pack-list show, previews,
+   drag-out) sweeps `.spm-tmp-*` files when no journal is pending, so one app can delete the
+   other's staged copies. Should v3 take a lock (for example a lock file in the Library, which
+   would be a format addition), and how do v1 and v3 share a Library while both are installed?
 4. **[code only] Corrupt `config.json` stops the app at start** (section 1.2), with no way to
    fix it from the app. The "never silently reset" rule is documented in code only
    (`config.rs:97-99`).
@@ -524,5 +577,14 @@ Not resolved here.
    not Missing, but the next rename plan moves it by its stored lower-case name, which APFS
    resolves to the same file.
 7. **[code only] Hot journal.** The rollback journal (`library.db-journal`) is SQLite's own
-   crash recovery for the database; no doc mentions it. A v3 that switches to WAL would add
-   `-wal` and `-shm` files and change what a backup must copy.
+   crash recovery for the database; no doc mentions it. v1 cannot open a Library while a hot
+   journal exists (section 4.1): its read-only validation fails, so a crash during a commit
+   leaves the Library Invalid until something opens it read-write. v3 must open read-write
+   before validating, and never delete the journal. A v3 that switches to WAL would add `-wal`
+   and `-shm` files and change what a backup must copy.
+8. **[code only] Animated images** (section 7.1): an animated WEBP or APNG of the right size
+   and bytes passes validation as a static sticker. Should v3 refuse them?
+9. **[code only] Corrupt rename plan.** A `rename_journal.plan` that is not valid JSON makes
+   `load_journal` return an error (`library/files.rs:139-141`), which stops that pack's
+   recovery, so the pack cannot be opened until the row is fixed by hand. What should v3 do
+   with it?

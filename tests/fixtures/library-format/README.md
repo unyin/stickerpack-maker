@@ -2,8 +2,8 @@
 
 Small Libraries in the format `docs/library-format.md` describes, for the v3 rebuild to open
 and for anyone checking the spec. Each folder is a whole Library (`library.db` plus its pack
-folders). Sticker images are solid-colour 512×4 PNG or lossless WEBP files, under 100 bytes;
-the thumbnails are 100×100.
+folders). Sticker images are solid-colour 512×4 PNG or lossless WEBP files of 32-101 bytes;
+the thumbnail is 100×100 (225 bytes).
 
 | Folder | Schema | What it covers |
 |---|---|---|

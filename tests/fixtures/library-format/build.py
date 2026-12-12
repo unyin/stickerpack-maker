@@ -119,7 +119,7 @@ def image(fmt, width, height, rgba):
 
 
 # A sticker: one side exactly 512 px, the other at most 512 (stickers.rs
-# sticker_dimensions_ok). 512x4 keeps the files under 100 bytes.
+# sticker_dimensions_ok). 512x4 keeps the files at about 100 bytes or less.
 def sticker(fmt, rgba):
     return image(fmt, 512, 4, rgba)
 
