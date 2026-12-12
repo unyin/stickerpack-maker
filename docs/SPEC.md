@@ -1792,8 +1792,147 @@ Entries dated 2026-11-27/28 came from the v2 triage; their reasoning lives in th
   - Low value, listed for completeness: text recognition on meme captions, translation,
     Writing Tools in text fields, pasting a Genmoji as an image layer.
 - A from-scratch rebuild of the app on Electron, carrying over the lessons learned so far
-  (owner is considering it, 2026-12-11). It would reverse ADR-0001, which chose Tauri over
-  Electron mainly for install size (Electron ~200–300 MB).
+  (owner is considering it, 2026-12-11). Decided for v3 (owner, 2026-12-13): everything is
+  rewritten in TypeScript and no Rust code is carried over; Skia-level text, emoji and effects
+  come with Chromium. It reverses ADR-0001, which chose Tauri over Electron mainly for install
+  size (Electron ~200–300 MB). v3 must still open the owner's existing Libraries: the contract
+  is `docs/library-format.md`, with sample Libraries in `tests/fixtures/library-format/`. What
+  v3 can drop and what it must rebuild are listed in the v3 notes below.
+
+### v3 notes
+Preparation for the Electron rebuild (owner decision 2026-12-13, SPM-128): a reference list,
+checked against the code and the tracker on 2026-12-13. Paths are under `src-tauri/src/`
+unless they start with `src/`.
+
+**Workarounds v3 can drop.** Each exists only because of WebKit/WKWebView, WebView2 or Tauri.
+- Emoji font swaps for the DOM (SPM-117, on its branch, owner-tested 2026-12-12): WebKit fills
+  COLRv1 clip boxes as rectangles, so the DOM gets an OT-SVG Noto build and a COLRv0 Twemoji.
+  Chromium draws COLRv1 itself: ship one COLRv1 file per style.
+- The Rust COLRv1 painter (`editor/emoji.rs`) and its bugs (SPM-126: Noto 🔥 blank, mirrored
+  and flattened gradients; the resvg plan of 2026-12-12): Rust paints emoji because it draws
+  the text. v3 draws emoji with Chromium (Skia).
+- Soft text previews (SPM-127): the canvas shows Rust's scale-1 raster enlarged (ADR-0005
+  SPM-9 amendment). v3 draws text on the canvas at device resolution.
+- Rust emulation of CoreText emoji details (SPM-121, SPM-120 folded in): strike choice by layout
+  size, Apple's `trak` advance, the 1/8 em drop of the installed Apple Color Emoji. Chromium on
+  the Mac draws the system emoji font through the same engine as the DOM.
+- ADR-0005's hybrid split for text (Rust lays out and rasterises text so the view, the size
+  measurement, merge, Crop and save agree whatever the webview draws): in v3 one Chromium
+  canvas does all of them, so the agreement comes free. The rule it protected stays: measure
+  the layer by the same renderer that draws its output (see Text below).
+- No-shaping layout with rustybuzz for emoji runs only (`editor/text.rs:16-20`, SPM-79) and
+  the planned SPM-116 (GPOS kerning, ligatures, complex scripts): Chromium shapes with HarfBuzz.
+- Pixels over IPC as raw RGBA frames (ADR-0005; the frame of `clipboard.rs:5-8`; ADR-0008's
+  preview round trip): pixel work can run in the renderer or a worker in v3, with no boundary
+  to cross.
+- WebKit wheel heuristics (SPM-114, SPM-118, SPM-125): the macOS mouse line step of 4 + 1/4096
+  px (`src/editor/view/scroll.ts:34-60`), the sticky fast-spin burst
+  (`src/editor/view/wheel-steps.ts:10-17`), pinch as WebKit `gesturestart` events
+  (`src/editor/view/stage.ts:313-318`, `:407-411`). Chromium reports wheels and pinches
+  (ctrl+wheel) differently: the Adaptive rule (wheel zooms, trackpad pans) stays, but its
+  detection must be re-derived from new recordings; `tests/fixtures/wheel-mac/` are WebKit's.
+- The macOS `terminate:` interception (ADR-0012, `quit_commands.rs:229`): AppKit quits reach
+  no Tauri event. Electron's `before-quit` and window `close` events can be cancelled; the
+  guard's rules stay (below).
+- Native drag-out through the `drag` crate (`drag_commands.rs:52-77`, Windows OLE; SPM-80 for
+  the Mac): Electron has `webContents.startDrag`. Keep the rule that the page names only a
+  sticker or pack id and the main process resolves the path (`drag_commands.rs:5-9`).
+- The canvas-only eyedropper (`src/editor/view/eyedropper.ts:1-8`): WebView2's EyeDropper API
+  had no working sampler. Check Electron's; if it works it also covers the screen-wide sampler
+  in the v3 parking lot.
+- Platform sniffing from the user agent (`src/emoji-style.ts:25-26`): Electron knows the
+  platform directly.
+- The e2e seams (ADR-0011): the faked Tauri backend for headless Chromium, the `e2e-seams`
+  cargo feature (picker answers, `e2e_seams.rs:50`; crash points, `library/files.rs:202-208`)
+  and the WebView2 driver overrides. Playwright drives Electron itself. Keep a crash-point
+  hook in some form: the rename engine's recovery is tested by killing it between phases.
+- Build-time glue: static ONNX Runtime plus clang's compiler-rt on macOS, and the Windows
+  manifest embedding (`src-tauri/build.rs`).
+- Not dropped, though input-related: the IME guard in the pack picker
+  (`src/components/picker.tsx:80`) is needed in every browser. The custom emoji font cap
+  (512 MiB, `commands.rs:171`, measured for WKWebView, SPM-79) must be re-measured for
+  Chromium, whose font sanitiser (OTS) also drops the AAT `morx` table Apple's `.ttc` needs.
+
+**Behaviour v3 must reproduce in TypeScript.** Everything the Rust side does that is product
+behaviour. Where a rule lives only in code, it is stated here.
+- Library: the whole on-disk contract, operations, crash-safe renames, recovery, upgrade on
+  open and desync detection: `docs/library-format.md` (§3-§5, ADR-0002, ADR-0003, ADR-0004,
+  ADR-0007). Its Open questions list what no doc settles yet.
+- App config: `config.json` keys, defaults and the never-reset rule (`docs/library-format.md`
+  §1.2; `config.rs`). Where v3 stores it is new; reading the old file once is a choice.
+- Import (§6 Import and canvas): .jpg/.jpeg/.jfif/.png/.webp; EXIF orientation applied, sides
+  swapped for the rotated ones (`editor/import.rs:47-80`); over 2000 px, "Scale to fit" uses
+  Lanczos3, alpha-aware, sides rounded and at least 1 px (`editor/import.rs:109-116`). Pasted
+  images follow the same rules.
+- Placement, shared by merge, Crop, Cut and save: a layer is drawn translate, then rotate, then
+  scale, about its top-left; bounds within 0.001 px of a whole pixel snap to it, then round
+  outward (`editor/placement.rs:1-7`, `:90-91`, `:130-131`); a layer drawn below 1:1 is first
+  shrunk to its drawn size with Lanczos3, then placed with bilinear sampling
+  (`editor/placement.rs:166-170`).
+- Text (§6 Text; ADR-0005 SPM-9 and SPM-20 amendments): the layer's box is the layout box
+  (widest line by the lines' height) grown to every bit of ink, fallback and emoji included,
+  rounded out to whole pixels, so "longest side exactly 512" holds for text; font size is the
+  CSS em size; line height is the font's ascent + descent + line gap (CSS `normal`); lines
+  split at `\n`, left-aligned (`editor/text.rs:16-27`). The text outline is stroked behind the
+  fill with round joins, its width the reach beyond the ink in the layer's own px (stroke twice
+  as wide); colour emoji are never stroked; a box that grows shifts the transform so the text
+  stays put (`editor/text.rs:29-38`). Emoji are never drawn as monochrome outlines: a font in
+  the style's chain that has only a monochrome glyph is skipped (`editor/emoji.rs:8-13`).
+  Merge, Crop and save rasterise text again at the layer's transform, so scaled text is sharp.
+- Outline and fuzzy glow (§6 Outline; ADR-0008: the preview is Apply's own code): both grow a
+  mask from the alpha silhouette and draw it behind the layer, normal blending, so opaque
+  pixels never change. Outline: Euclidean distance transform, anti-aliased edge, rounded
+  corners. Glow: grow by `radius × (1 − softness)`, then three box blurs over the rest, blur
+  radius rounded to whole px and at least 1 when soft. Sizes are document px divided by the
+  layer's scale; the layer grows by the reach on every side and gets a new top-left
+  (`editor/effects.rs:10-30`). Outline on a text layer restyles the text instead (SPM-18).
+- Warp/bulge brush (§6 Enlarge selected parts): already TypeScript; carry over.
+- Cut and Delete with a selection (§6 Cut / paste / resize; ADR-0009): the selection maps into
+  the layer's own grid through the inverse transform; a pixel is in when its centre is inside
+  (even-odd), and moves whole, no resampling, so a cutout put back recomposes the original
+  exactly; the cutout is the bounding box of the selected visible pixels
+  (`editor/cut.rs:7-15`).
+- Wand (§6; SPM-22, SPM-24): 4-connected flood fill from the clicked pixel in the layer's grid;
+  a pixel matches when visible and no RGB channel differs from the clicked sample by more than
+  the tolerance (percent of full range); coverage 255 inside, 128 on the boundary ring, but
+  full coverage at the layer's own edge; cut and hole alphas are exact complements
+  (`editor/wand.rs:6-19`).
+- Selection composition (§6; SPM-23): add takes the stronger coverage, subtract removes the
+  contribution's coverage (floored at none); polygons rasterise at pixel centres, 255 inside,
+  128 on the feather ring, 255 throughout with Feather off (`editor/compose.rs:7-19`).
+- Merge (§6 Merge selected layers): one layer covering the union of the placed layers; text
+  rasterised at its transform (`editor/merge.rs:1-5`).
+- Crop (§6 Crop and sizing): the page plans it (`src/editor/model/document.ts` `planCrop`); a
+  crossing layer is cut to the whole pixels inside the box; a layer with nothing visible left
+  is discarded in the same undo step, text included (`editor/crop.rs:1-13`).
+- Save (§6 Save; ADR-0005): flatten bottom to top, clipping everything outside the canvas;
+  sticker or thumbnail rules on the canvas size; PNG encoded once at best compression; WEBP
+  lossless first (effort 75), then lossy at the highest quality 0-100 that fits, alpha
+  lossless; nothing fits means nothing written (`editor/encode.rs:1-6`, `:33-64`); the file is
+  then validated again by the Library like any import (`save_commands.rs:163-202`). Canvas
+  `toBlob` has no lossless WEBP, so v3 needs a libwebp build (e.g. WASM) to keep this.
+- Straight alpha: Rust keeps straight RGBA8 throughout, and background removal multiplies alpha
+  only, never colours, so the refine brush restores them exactly (`ml/matting.rs:86-88`).
+  Canvas 2D stores premultiplied pixels, which rounds the colour of low-alpha pixels; v3 must
+  hold such pixels outside a canvas wherever exactness matters.
+- Background removal (§6 Background removal; ADR-0006): ISNet general use, pinned URL, SHA-256
+  and size (`ml/model.rs:25-34`); downloaded once to `<file>.part`, renamed in only when both
+  match, cancellable (`ml/download.rs:82-101`). Input: the layer stretched to 1024², alpha
+  ignored, divided by its brightest channel value, then (x − 0.5) / 1 (`ml/matting.rs:12-16`);
+  output min-max normalised, a flat map keeping everything (`ml/matting.rs:44-47`); the mask
+  resized back with Lanczos3 and multiplied into alpha; a result with nothing visible is the
+  "nothing found" error (`ml/mod.rs:96-110`).
+- Clipboard (§2; ADR-0005 clipboard amendment): set and get an image; the controls are SPM-68
+  (todo). Ctrl+V also takes copied image files (ADR-0005 clipboard amendment).
+- Close/quit guard (§6; ADR-0012): the page keeps the main process told whether a close must
+  be asked about (unsaved changes, or an origin sticker that may be gone); one held request at
+  a time; once the page reports the question shown, a second close or quit acts as Discard;
+  before that report, a second press after a 2 s grace also goes through, so a frozen page
+  cannot trap the owner (`quit_guard.rs:1-30`, `:55`).
+- Emoji Strings: strip to emoji on save and count by grapheme clusters
+  (`docs/library-format.md` §7.3).
+- Pack Manager file actions: Open in Finder selects the file (§4); the Upload list's drag-out
+  (§5 Upload list); sticker and thumbnail bytes served by id, never by a path the page names.
 
 ### v4 parking lot
 - Editor: a "deep fry" tool: colour filters, grain, noise and the like in one go (owner,
