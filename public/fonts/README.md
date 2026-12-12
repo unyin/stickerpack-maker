@@ -14,8 +14,18 @@ the Rust canvas) plus an OT-SVG table (WebKit uses SVG when both exist).
 
 | File | Source (upstream) | sha256 | Licence |
 |---|---|---|---|
-| `Noto-COLRv1-SVG.ttf` | Derived from upstream `googlefonts/noto-emoji` `2D/fonts/Noto-COLRv1.ttf` (branch `main`, Unicode 16.0 era artwork, sha256 `b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c`) with nanoemoji 0.16.0: `maximum_color Noto-COLRv1.ttf --output_file Noto-max.ttf` (picosvg 0.23.0, fonttools 4.69.1, `ninja` on PATH), then the SVG table gzip-compressed with fontTools: `python -c "from fontTools.ttLib import TTFont; f=TTFont('Noto-max.ttf'); f['SVG '].compressed=True; f.save('Noto-COLRv1-SVG.ttf')"`. Carries COLRv1 + CPAL + OT-SVG; same cmap, same artwork, glyph names and order differ from upstream | `40c409fcd9b8dd41dae11b2fe466e5762c9226cc46ecac6b26ec800f2cc72813` | SIL OFL 1.1 (`Noto-OFL.txt`) |
+| `Noto-COLRv1-SVG.ttf` | Derived from upstream `googlefonts/noto-emoji` `2D/fonts/Noto-COLRv1.ttf` (branch `main`, Unicode 16.0 era artwork, sha256 `b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c`) with nanoemoji 0.16.0: `maximum_color Noto-COLRv1.ttf --output_file Noto-max.ttf` (picosvg 0.23.0, fonttools 4.69.1, `ninja` on PATH), then the SVG table gzip-compressed with fontTools: `python -c "from fontTools.ttLib import TTFont; f=TTFont('Noto-max.ttf'); f['SVG '].compressed=True; f.save('Noto-COLRv1-SVG.ttf')"`. Carries COLRv1 + CPAL + OT-SVG; same cmap, same artwork, glyph names and order differ from upstream. Then patched (SPM-126) with `scripts/patch-noto-svg-fills.py` (see below): `python scripts/patch-noto-svg-fills.py <the nanoemoji output above, sha256 40c409fcd9b8dd41dae11b2fe466e5762c9226cc46ecac6b26ec800f2cc72813> Noto-COLRv1-SVG.ttf` (fontTools 4.60.2) | `0b33889e476e22d305d4f1b61c33d5741be4ba4504d740eab3ade67a99a04144` | SIL OFL 1.1 (`Noto-OFL.txt`) |
 | `Twemoji_COLRv0.ttf` | `Nerixyz/twemoji-colr-font` release `v0.0.2` (2025-11-20), asset `Twemoji_GlyfColr0.ttf` — a COLRv0 build of the Twemoji artwork (`jdecked/twemoji`); same release as the `Twemoji_GlyfColr1.ttf` shipped before | `0a75e5744aba8ba9692bf814522d24f85b4846e9619d26bbacebc2af386d385a` (matches the release's published digest) | artwork CC-BY 4.0 (`Twemoji-LICENSE-GRAPHICS.txt`; credit line shown in Settings) |
+
+SVG fill patch (SPM-126): the Rust canvas draws Noto from the font's OT-SVG
+table with resvg (`src-tauri/src/editor/emoji_svg.rs`), because its COLRv1
+painter mis-draws Noto's transforms and gradients. That table has a defect:
+43 glyphs `<use fill=X>` a path that hard-codes its own fill, so the use's
+colour is ignored (18 visibly wrong: 🇫🇷 🇨🇵 🇲🇫 🇮🇨 🇲🇬 🇨🇮 🇰🇭 🇲🇱 🇲🇩 🇲🇽 🇬🇼 🇹🇩 🇺🇬
+🇱🇸 🇰🇪 🇸🇸 🇿🇼 📠). The script retargets those 136 uses to fill-less clones of the
+shape (+392 bytes in the compressed table). COLR, CPAL and the outlines are
+untouched, so the WebKit overlay (which draws COLR) is unaffected. The script
+is deterministic (head.modified kept): the same input gives the same sha256.
 
 Both files re-verified 2026-12-11 (SPM-117, fontTools cmap read): each covers
 U+1FAF5 🫵 (Unicode 15, CMT-176), U+1FAF8 (15.1) and U+1FACE (16.0).

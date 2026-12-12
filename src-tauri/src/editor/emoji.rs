@@ -12,7 +12,12 @@
 //! colour-covers the character it falls back to the text chain like any other
 //! character.
 //!
-//! Colour painting uses ttf-parser's COLR painter (v0 and v1) over
+//! A glyph the font ships an SVG drawing for (OT-SVG, the bundled Noto since
+//! SPM-126) is drawn from it with resvg (emoji_svg.rs): the COLRv1 painter
+//! below gets Noto's transforms and gradients wrong. Everything else uses the
+//! COLR painter, which draws the paint graphs of the fonts that have no SVG.
+//!
+//! The COLR painter uses ttf-parser's COLR painter (v0 and v1) over
 //! tiny-skia: each layer's outline filled with its CPAL colour or gradient,
 //! with the clip, transform and composite-mode stacks the COLRv1 paint
 //! graph needs. Angular sweep gradients have no tiny-skia rasteriser; the
@@ -23,8 +28,9 @@
 //! the text's size is chosen (the largest when none is that big), scaled and
 //! composited in the same tiny-skia path, top-left placed by the strike's own
 //! metrics. Large emoji therefore upscale from the font's biggest strike and
-//! look slightly soft where it tops out at 96 px (SPEC §6); SVG-in-OpenType
-//! stays unpainted (rejected, §9).
+//! look slightly soft where it tops out at 96 px (SPEC §6). A font whose only
+//! colour is SVG-in-OpenType stays uncovered (rejected, §9): SVG only draws
+//! glyphs the font also colour-covers through COLR.
 //!
 //! Emoji runs (ZWJ sequences, flags, keycaps, skin tones) are SHAPED with
 //! rustybuzz (SPM-79), and only they are: it applies the chain font's GSUB
@@ -49,6 +55,10 @@ use tiny_skia::{
 #[path = "emoji_data.rs"]
 mod emoji_data;
 use emoji_data::is_emoji_presentation;
+
+#[path = "emoji_svg.rs"]
+mod emoji_svg;
+pub(super) use emoji_svg::SvgGlyph;
 
 /// One emoji font the style resolved to, in chain order.
 #[derive(Clone, Debug)]
@@ -92,6 +102,17 @@ impl EmojiFonts {
                     rustybuzz::Face::from_slice(data, index).map(|face| work(&face))
                 })
                 .flatten(),
+        }
+    }
+
+    /// The glyph's OT-SVG drawing when the chain source `index` is font bytes
+    /// whose face carries an SVG document for it (SPM-126), parsed once and
+    /// cached; `None` for system fonts and faces without one, which keep the
+    /// COLR painter.
+    pub(super) fn svg_glyph(&self, index: usize, face: &Face, id: GlyphId) -> Option<Arc<SvgGlyph>> {
+        match &self.sources[index] {
+            EmojiSource::Bytes(bytes) => emoji_svg::glyph(bytes, face, id),
+            EmojiSource::System(_) => None,
         }
     }
 

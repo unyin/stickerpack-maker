@@ -496,8 +496,13 @@ fn box_and_path(
         let ink = emoji.with_source(fonts, glyph.source, |face| {
             // COLR glyphs ink in font units, bitmap glyphs (SPM-69) in their
             // strike's pixels; `glyph.scale` converts either to px.
+            // A glyph with an SVG drawing (SPM-126) is measured by the SVG's
+            // own ink, the same box it is painted into.
             let bounds = match glyph.bitmap_ppem {
-                None => colour_glyph_bounds(face, glyph.id),
+                None => match emoji.svg_glyph(glyph.source, face, glyph.id) {
+                    Some(svg) => Some(svg.bounds()),
+                    None => colour_glyph_bounds(face, glyph.id),
+                },
                 Some(ppem) => bitmap_glyph_bounds(face, glyph.id, ppem),
             };
             bounds.map(|(x0, y0, x1, y1)| {
@@ -684,6 +689,13 @@ fn paint_colour(
         emoji.with_source(fonts, glyph.source, |face| match glyph.bitmap_ppem {
             // COLR layers: the painter draws the paint graph in font units.
             None => {
+                // OT-SVG first (SPM-126): resvg draws the font's own SVG,
+                // font units y down, from the pen origin on the baseline.
+                if let Some(svg) = emoji.svg_glyph(glyph.source, face, glyph.id) {
+                    let pen = Transform::from_translate(ox + glyph.x, oy + glyph.baseline);
+                    svg.paint(canvas, glyph.scale, transform.pre_concat(pen));
+                    return;
+                }
                 let place = Transform::from_scale(glyph.scale, -glyph.scale)
                     .post_translate(ox + glyph.x, oy + glyph.baseline);
                 let mut painter = DrawPainter::new(face, canvas, transform.pre_concat(place));
@@ -1117,6 +1129,67 @@ mod tests {
             assert!(n > 4000, "{text}: {n} ink pixels");
             assert!(colours(&out.image).len() > 2, "{text} is coloured");
         }
+    }
+
+    /// The colour of the pixel at (x, y), straight RGBA.
+    fn pixel(image: &Rgba, x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * image.width + x) * 4) as usize;
+        image.pixels[i..i + 4].try_into().unwrap()
+    }
+
+    fn noto_chain() -> EmojiFonts {
+        EmojiFonts::new(vec![EmojiSource::Bytes(bundled_bytes(BUNDLED_NOTO))])
+    }
+
+    #[test]
+    fn noto_emoji_draw_from_the_fonts_svg() {
+        // SPM-126: the COLRv1 painter drew Noto's fire blank. The SVG path
+        // draws it with real ink and warm colours.
+        let out = render(&fonts(), &noto_chain(), &spec("🔥", 100.0)).unwrap();
+        let (x0, y0, x1, y1, n) = ink_stats(&out.image);
+        assert!(x1 - x0 >= 60 && y1 - y0 >= 80, "fire bbox ({x0},{y0})-({x1},{y1})");
+        assert!(n > 3000, "fire inks {n} pixels");
+        let warm = out.image.pixels.chunks(4).filter(|p| p[3] > 200 && p[0] > 200 && p[2] < 120).count();
+        assert!(warm > 1000, "fire is orange/yellow ({warm} warm pixels)");
+    }
+
+    #[test]
+    fn the_noto_svg_patch_fixes_the_french_flag() {
+        // SPM-126 font patch: the SVG's blue stripe hard-coded black
+        // before. The hoist stripe (left) must be Noto's blue, #002395.
+        let out = render(&fonts(), &noto_chain(), &spec("🇫🇷", 100.0)).unwrap();
+        let (x0, y0, x1, y1, _) = ink_stats(&out.image);
+        let at = |fx: f32| pixel(&out.image, x0 + ((x1 - x0) as f32 * fx) as u32, (y0 + y1) / 2);
+        let [r, g, b, a] = at(0.12);
+        assert!(a > 250, "the left stripe is opaque");
+        assert!(r < 40 && (g as i32 - 0x23).abs() < 40 && (b as i32 - 0x95).abs() < 40, "left stripe is blue, got ({r},{g},{b})");
+        let [r, g, b, _] = at(0.5);
+        assert!(r > 200 && g > 200 && b > 200, "the middle stripe is white, got ({r},{g},{b})");
+        let [r, g, b, _] = at(0.88);
+        assert!(r > 170 && g < 80 && b < 90, "the right stripe is red, got ({r},{g},{b})");
+    }
+
+    #[test]
+    fn the_noto_rainbow_flag_is_not_mirrored() {
+        // SPM-126: the painter mirrored it. Noto's flag waves: its cloth
+        // rises toward the upper left and sinks toward the right, the
+        // orientation Chromium draws from the same SVG (measured in the
+        // spike: ink top row 1 px at 20% of the width, 13 px at 80%). A
+        // horizontal mirror reverses the two.
+        let out = render(&fonts(), &noto_chain(), &spec("🏳️‍🌈", 100.0)).unwrap();
+        let (x0, _, x1, _, n) = ink_stats(&out.image);
+        assert!(n > 5000, "the flag inks");
+        let top_at = |fx: f32| {
+            let x = x0 + ((x1 - x0) as f32 * fx) as u32;
+            (0..out.image.height).find(|&y| pixel(&out.image, x, y)[3] > 0).unwrap()
+        };
+        let (left, right) = (top_at(0.2), top_at(0.8));
+        assert!(left + 6 <= right, "the cloth's top edge is higher on the left ({left}) than the right ({right})");
+        // Bands run red (top) to violet (bottom): the first opaque pixel of
+        // a middle column is red, not blue.
+        let mid = x0 + (x1 - x0) / 2;
+        let [r, _, b, _] = pixel(&out.image, mid, top_at(0.5) + 4);
+        assert!(r > 180 && r > b, "the top band is red, got r={r} b={b}");
     }
 
     #[test]
