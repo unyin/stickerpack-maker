@@ -1810,14 +1810,15 @@ unless they start with `src/`.
   COLRv1 clip boxes as rectangles, so SPM-117 replaced both bundled fonts, for the DOM and the
   canvas alike: Noto as a COLRv1 + OT-SVG build (`Noto-COLRv1-SVG.ttf`), Twemoji as COLRv0
   (`Twemoji_COLRv0.ttf`). (The SPM-126 spike of 2026-12-13 found WebKit draws these Noto
-  glyphs from COLR, not from the SVG table.) Chromium draws COLRv1 itself: ship one COLRv1
-  file per bundled style (the system style ships none), so v3 can return to the original
-  5 MB `Noto-COLRv1.ttf`.
+  glyphs from COLR, not from the SVG table; why the swap still fixes the overlay is not fully
+  explained, and the overlay draws correctly either way.) Chromium draws COLRv1 itself: ship
+  one COLRv1 file per bundled style (the system style ships none), so v3 can return to the
+  original 5 MB `Noto-COLRv1.ttf`.
 - The Rust COLRv1 painter (`editor/emoji.rs`) and its bugs (SPM-126: Noto 🔥 blank, mirrored
   and flattened gradients): Rust paints emoji because it draws the text. SPM-126 (in progress,
-  branch `feat/spm-126-resvg-noto`) makes the canvas draw Noto from the OT-SVG table via resvg,
-  with a patched font that fixes 18 glyphs whose `<use>` fill was overridden by a hard-coded
-  fill; v3 drops that too. v3 draws emoji with Chromium (Skia).
+  not yet merged, branch `feat/spm-126-resvg-noto`) is making the canvas draw Noto from the
+  OT-SVG table via resvg, with a patched font that fixes 18 glyphs whose `<use>` fill was
+  overridden by a hard-coded fill; v3 drops that too. v3 draws emoji with Chromium (Skia).
 - Soft text previews (SPM-127): the canvas shows Rust's scale-1 raster enlarged (ADR-0005
   SPM-9 amendment). v3 draws text on the canvas at device resolution.
 - Planned Rust emulation of CoreText emoji details (SPM-121, todo; SPM-120 folded in): strike
@@ -1842,9 +1843,11 @@ unless they start with `src/`.
   zooms, trackpad pans) stays, but its detection must be re-derived from Chromium recordings;
   `tests/fixtures/wheel-mac/` are WebKit's. `scroll.ts` already has Chromium (WebView2) paths,
   pinch as ctrl+wheel (`:26-27`, `:40-41`), the starting point. Open until those recordings
-  exist: whether the sticky fast-spin burst (`src/editor/view/wheel-steps.ts:10-17`) is still
-  needed. It exists because macOS mouse acceleration grows deltaY within a fast spin, likely
-  at the OS level, so Chromium on the Mac may show the same (SPM-125, an open bug).
+  exist: whether the stepper's sticky fast-spin burst (slider rows and number fields, SPM-118,
+  `src/editor/view/wheel-steps.ts:10-17`) is still needed. The canvas lacks that rule today, so
+  a fast mouse spin pans in Adaptive (SPM-125, open); v3's re-derived detection must classify a
+  fast spin as a mouse. Mouse acceleration grows deltaY within a fast spin, likely at the OS
+  level, so Chromium on the Mac may show the same.
 - The macOS `terminate:` interception (ADR-0012, `quit_commands.rs:229`): AppKit quits reach
   no Tauri event. With it goes the swapped `-[NSApplication sendEvent:]`
   (`quit_commands.rs:14-20`), which hands Cmd+Q to the main menu before the web view, because
@@ -1865,7 +1868,7 @@ unless they start with `src/`.
   `src/pack-manager/view/pack-view.tsx:745-760`; Electron gives `File` objects, paths via
   `webUtils.getPathForFile`); the native title bar themed by `getCurrentWindow().setTheme`
   (`src/theme.ts:39-42`; Electron's `nativeTheme.themeSource`); the `tauri-plugin-dialog`
-  pickers (`src/dialog-seam.ts`). The behaviour behind them stays (below).
+  pickers (`src/dialog-seam.ts`). The behaviour behind them stays (below; Pickers).
 - The e2e seams (ADR-0011): the faked Tauri backend for headless Chromium, the `e2e-seams`
   cargo feature (picker answers, `e2e_seams.rs:50`; crash points, `library/files.rs:202-208`)
   and the WebView2 driver overrides. Playwright drives Electron itself (its `_electron`
@@ -1883,10 +1886,11 @@ unless they start with `src/`.
 **Behaviour v3 must reproduce in TypeScript.** Everything the Rust side does that is product
 behaviour. Where a rule lives only in code, it is stated here.
 - Library: the whole on-disk contract, operations, crash-safe renames, recovery, upgrade on
-  open and desync detection: `docs/library-format.md` (§2-§8: layout, file names, database and
-  upgrade on open, pack rules, crash-safe renames and recovery, image and Emoji String rules,
-  desync and tolerance; ADR-0002, ADR-0003, ADR-0004, ADR-0007). Its Open questions list what
-  no doc settles yet.
+  open and desync detection: `docs/library-format.md` (§1.1, §2-§8: the Library folder and
+  how it is created and re-pointed, layout, file names, database and upgrade on open, pack
+  rules, crash-safe renames and recovery, image and Emoji String rules, concurrency, desync
+  and tolerance; ADR-0002, ADR-0003, ADR-0004, ADR-0007). Its Open questions list what no doc
+  settles yet.
 - App config: `config.json` keys, defaults and the never-reset rule (`docs/library-format.md`
   §1.2; `config.rs`). Where v3 stores it is new; reading the old file once is a choice.
 - Import (§6 Import and canvas): .jpg/.jpeg/.jfif/.png/.webp, decoded by content, so .jfif and
@@ -1969,14 +1973,19 @@ behaviour. Where a rule lives only in code, it is stated here.
   (`docs/library-format.md` §7.3).
 - Pack Manager file actions: Open in explorer (Finder on the Mac) shows a sticker or the
   thumbnail with its file selected (§4) and opens a pack's folder without selecting anything
-  (`pack_commands.rs:349-372`); the Upload list's drag-out (§5 Upload list); sticker and
-  thumbnail bytes served by id, never by a path the page names.
-- Font list (§6 Text): every system family by its English name, sorted case-insensitively,
+  (§5 Pack list; `pack_commands.rs:349-372`); the Upload list's drag-out (§5 Upload list);
+  sticker and thumbnail bytes served by id, never by a path the page names.
+- Font list (§6 Text): every system family by its English name when it has one, sorted
+  case-insensitively,
   each once, feeds the font dropdown (`editor/text.rs:150-158`). v3 needs its own source: the
   Local Font Access API with Electron granting `local-fonts`, or a Node font enumerator.
 - File drops (§5 Bulk import; §6 Drop an image on the Editor): the Editor's and the Pack view's
   drop targets and their plans (`src/views/editor/EditorApp.tsx:258-270`,
   `src/pack-manager/view/pack-view.tsx:745-760`), rebuilt on Electron's drag events.
+- Pickers (§5, §6; `docs/library-format.md` §1.1): the native file pickers with their filters
+  and multi-select as `src/api.ts:98-136` and `src/pack-manager/api.ts:170-179` set them; the
+  Library picker asks for the `library.db` file, checks its name exactly and passes its parent
+  folder (`src/api.ts:143-174`). Electron's `dialog.showOpenDialog` takes the same options.
 - Theme: the native title bar follows the theme override (`src/theme.ts:39-42`). The override
   lives in the webview's `localStorage` (`docs/library-format.md` §1.2), so it does not carry
   over.

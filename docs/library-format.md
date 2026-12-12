@@ -11,7 +11,8 @@ Every statement comes from the code (`src-tauri/src/…`, `src-tauri/migrations/
 ADRs, with a reference. Three markers flag what no doc states or where sources disagree:
 
 - **[code only]**: behaviour the code has that no SPEC section or ADR describes.
-- **[conflict]**: code and a doc disagree; listed again under [Open questions](#open-questions).
+- **[conflict]**: code and a doc disagree; listed again under [Open questions](#open-questions)
+  (none at present).
 - **[stale comment]**: a code comment and the code it describes disagree (the docs agree with
   the code).
 
@@ -25,7 +26,8 @@ Sample Libraries for each case live in `tests/fixtures/library-format/` (see its
   (`commands.rs:112` `default_library_path`; on a Mac `~/Documents/Stickerpack Library`).
 - **Create**: the folder must not exist, or be an empty folder; the app creates it (with
   parents), then `library.db` and every migration (`library/mod.rs:77` `create_fresh`). On the
-  Mac a folder Finder has opened holds `.DS_Store`, so it is not empty and is refused.
+  Mac a folder Finder has opened often holds `.DS_Store` (Finder writes it when it saves the
+  folder's view settings), so it is not empty and is refused.
   **[code only]**
 - **Re-point**: the folder must already be an intact Library (`library/mod.rs:49`
   `validate_intact`), checked in this order:
@@ -37,7 +39,8 @@ Sample Libraries for each case live in `tests/fixtures/library-format/` (see its
   4. `meta` has the row `schema_kind = 'stickerpack-library'` (`db.rs:15` `SCHEMA_KIND`).
 
   Nothing else is checked: pack folders and image files are not looked at. The Settings
-  picker asks for the `library.db` file and passes its parent folder (`src/api.ts:120`).
+  picker asks for the `library.db` file and passes its parent folder (`src/api.ts:161-162`,
+  `parentFolder` `:166-174`).
 - No reconstruction from loose image files, no moving of a Library (SPEC §3, §9 Rejected
   ideas).
 - The Library is portable: **the database stores no absolute paths**. Pack folders are derived
@@ -108,12 +111,15 @@ camelCase keys, every key optional on read:
   `001…N` with each sticker's own extension: PNG and WEBP may mix in one pack (SPEC §3).
 - **[code only]** Past position 999 the name grows to four digits (`1000.png`), which sorts
   before `101.png` by name. No limit stops a pack from getting there: 120 is a warning
-  (ADR-0003). See Open questions.
+  (ADR-0003). A hard cap of 999 is decided but not yet built (Open questions 1).
 - No escaping exists or is needed: Short Names are ASCII letters, digits and single
   underscores (section 5.2), and sticker names are generated.
 - **Case.** The app writes lower-case extensions and compares names exactly. On the Mac's
-  case-insensitive APFS, a file renamed outside the app to `001.PNG` still answers
-  `exists()` for `001.png`, so it does not read as Missing. **[code only]**
+  case-insensitive APFS, a file renamed outside the app to `001.PNG` still is a file at
+  `001.png`, so it does not read as Missing. **[code only]** Missing is derived from
+  `fs::metadata(..).is_file()` (`library/desync.rs:29` `file_info`); the rename engine checks
+  names with `exists()` (`library/files.rs:255`, `:342`, `:363`); both resolve case the same
+  way on APFS. Because of `is_file()`, a directory named `001.png` reads as Missing.
 - Collisions: an operation never overwrites a file. Before committing, a plan whose target
   name is held by a file the plan does not itself move away is refused with "… is in the
   way" (`library/files.rs:251-263`).
@@ -129,14 +135,16 @@ camelCase keys, every key optional on read:
   or the database is left half-written. Only a read-write connection can roll it back.
   **[code only]** v1 cannot open a Library while a hot journal exists: `library::open`
   validates first with a read-only connection (`library/mod.rs:61`, `db.rs:39-41`) before its
-  read-write open (`library/mod.rs:102`), the app's status check runs the same read-only
+  read-write open (`library/mod.rs:103`), the app's status check runs the same read-only
   validation (`commands.rs:51`), and a read-only connection fails on a hot journal ("attempt
   to write a readonly database"; reproduced with SQLite 3.54). So after a crash during a
   commit, v1 reports the Library Invalid and every command fails; nothing opens it read-write
   to recover. A v3 reader must open read-write (or otherwise let
   SQLite roll back) before any read-only validation. See Open questions.
-- Every connection that writes sets `PRAGMA foreign_keys = ON` (pack deletion relies on the
-  cascades) and `PRAGMA busy_timeout = 5000` (`library/mod.rs:105`).
+- Every connection `library::open` makes sets `PRAGMA foreign_keys = ON` (pack deletion relies
+  on the cascades) and `PRAGMA busy_timeout = 5000` (`library/mod.rs:105`). The one exception
+  is creation: `create_fresh` runs the migrations through `db::create_and_migrate`
+  (`db.rs:33-35`), on a connection with neither pragma.
 - Each command opens its own connection (`pack_commands.rs:57` `with_library`); nothing keeps
   one open between commands.
 
@@ -167,8 +175,8 @@ Rows: `schema_kind = 'stickerpack-library'` (the Library marker, required),
 
 | Column | Type and constraint | Meaning |
 |---|---|---|
-| `id` | INTEGER PRIMARY KEY | rowid; stable for the pack's life |
-| `title` | TEXT NOT NULL | the Title, stored trimmed, 1-64 characters (Unicode scalar values, `library/packs.rs:507-516`) |
+| `id` | INTEGER PRIMARY KEY | rowid; stable for the pack's life. No AUTOINCREMENT, so SQLite can reuse the id of a deleted highest pack: a v3 cache keyed by id must not outlive a delete |
+| `title` | TEXT NOT NULL | the Title, stored trimmed (section 5.1), 1-64 characters (Unicode scalar values, `library/packs.rs:507-516`) |
 | `short_name` | TEXT NOT NULL COLLATE NOCASE UNIQUE | the Short Name; also the pack folder's name |
 | `status` | TEXT NOT NULL DEFAULT `'draft'` CHECK IN (`'draft'`, `'live'`) | Draft or Live |
 | `thumbnail` | TEXT, nullable | `thumbnail.png` / `thumbnail.webp`, or NULL for none |
@@ -180,7 +188,7 @@ Rows: `schema_kind = 'stickerpack-library'` (the Library marker, required),
 
 | Column | Type and constraint | Meaning |
 |---|---|---|
-| `id` | INTEGER PRIMARY KEY | rowid; kept across reorder and replace |
+| `id` | INTEGER PRIMARY KEY | rowid; kept across reorder and replace. No AUTOINCREMENT, so the id of a deleted highest sticker can be reused (as `packs.id`) |
 | `pack_id` | INTEGER NOT NULL REFERENCES packs(id) ON DELETE CASCADE | the one pack it belongs to (ADR-0002) |
 | `position` | INTEGER NOT NULL CHECK (position >= 1) | 1-based place in the pack |
 | `file_name` | TEXT NOT NULL | `NNN.<format>`, section 3 |
@@ -264,29 +272,29 @@ The steps from each older version:
   newest pack (highest id) on top. No file or folder changes.
 
 Migrations are forward-only; a shipped one is never edited (`db.rs:17-19`). Downgrades are
-unsupported (ADR-0007). A v3 build that adds tables or columns must continue the numbering
-(version 4 onward) so this app, if still installed, keeps treating the Library as newer.
+unsupported (ADR-0007).
 
-While v1 may still be installed beside v3, a v3 schema change must also keep v1's writes
-working (ADR-0007 Consequences: an older build's writes can fail on a changed table). v1
-inserts with explicit column lists (`library/packs.rs:191`, `library/stickers.rs:318`) and
-reads `status` and `format` strictly (`library/schema.rs:96-98`, `:111-114`), so:
+**Compatibility direction** (owner decision 2026-12-13): v3 and later must read any pre-v3
+Library (schema 1-3) and may upgrade it to their own schema (for example on the owner's
+say-so). A Library v3 has upgraded or created need not stay openable by a pre-v3 app.
 
-- new columns are nullable or have a default;
-- no new `status` or `format` values;
-- nothing that breaks v1's INSERTs and UPDATEs (no renamed or dropped columns, no new
-  constraint v1's rows would fail).
-
-A Library v3 creates needs the `meta.schema_kind` row and `schema_migrations` with its highest
-version at least 3 (rows 1-3 as this app writes them). Otherwise v1's `db::migrate` re-runs
-0001, whose `CREATE TABLE meta` has no `IF NOT EXISTS`, and the open fails (`db.rs:45-82`).
+What v1 does when it meets a newer Library: it does not refuse it. Any
+`MAX(schema_migrations.version)` at or above 3 counts as current (`db.rs:93-98`), so v1 opens
+the Library and reads and writes it as schema 3, with its own explicit column lists
+(`library/packs.rs:191`, `library/stickers.rs:318`) and strict `status` and `format` reads
+(`library/schema.rs:96-98`, `:111-114`). Its writes can fail on a changed table, or succeed
+and leave rows v3 does not expect (ADR-0007 Consequences). v1 refuses cleanly, read-only and
+before any write, only when `validate_intact` fails (section 1.1), for example when
+`meta.schema_kind` is not `'stickerpack-library'`. See Open questions.
 
 ## 5. Pack rules
 
 ### 5.1 Title
 
-Trimmed, then 1-64 characters (`TITLE_MAX_CHARS`), counted as Unicode scalar values
-(`chars().count()`, `library/packs.rs:507-516`). Free text otherwise. Always editable.
+Trimmed of leading and trailing Unicode White_Space (Rust `str::trim`, `library/packs.rs:508`;
+JavaScript's `trim()` differs: it also trims U+FEFF and keeps U+0085), then 1-64 characters
+(`TITLE_MAX_CHARS`), counted as Unicode scalar values (`chars().count()`,
+`library/packs.rs:507-516`). Free text otherwise. Always editable.
 
 ### 5.2 Short Name
 
@@ -382,8 +390,11 @@ before any operation on the pack's files; never at app start (ADR-0004 and its S
 amendment; SPEC §4; `library/desync.rs:204-205`, `library/packs.rs:344-352`). **Merely showing
 the Pack list writes to disk**: `list_pack_facts` (`library/desync.rs:125-133`) runs
 `open_pack_files` for every pack, which settles folder renames, recreates missing pack folders
-and sweeps temps. So do the previews, Open in explorer, Edit and drag-out, through
-`sticker_file_path` (`library/desync.rs:245-249`).
+and sweeps temps. So do the sticker previews, Open in explorer, Edit and drag-out, through
+`sticker_file_path` (`library/desync.rs:245-249`); the thumbnail's preview, Open in explorer
+and drag-out, through `thumbnail_file_path` (`library/desync.rs:258-260`;
+`pack_commands.rs:371`, `:397`; `drag_commands.rs:103`); and the pack view, refreshed after
+every operation, through `load_pack_view` (`library/desync.rs:200-205`).
 
 | State found | Recovery (`library/files.rs:389-426`) |
 |---|---|
@@ -461,7 +472,10 @@ Limits come from `src/shared/limits.json`, compiled into Rust by `build.rs` (`li
 ### 7.1 Files entering a pack
 
 Every file is validated when it enters a pack, by import, drop-in replacement, or Editor
-save (`library/stickers.rs:120-158`, thumbnails `:164-202`):
+save (`library/stickers.rs:120-158`, thumbnails `:164-202`). Send to pack, the fourth way in,
+validates nothing: it only stages byte-verified copies (`library/stickers.rs:597-603`,
+`stage_copy`), so a file changed outside the app enters the target pack unchecked.
+**[code only]**
 
 | Check | Sticker | Thumbnail |
 |---|---|---|
@@ -523,7 +537,8 @@ of 7.1; imported files were never re-encoded.
   macOS, Launch Services normally will not start a second copy of the same bundle; the
   realistic risk is two different apps on one Library (a dev build next to the installed one,
   or v1 next to v3). Any v1 read sweeps `.spm-tmp-*` files when no journal is pending (section
-  6.3), so one app can delete the other's staged copies.
+  6.3), so one app can delete the other's staged copies. Owner decision 2026-12-13: not
+  guarded, accepted (Open questions 3).
 - **Missing sticker**: the row's file is absent. Shown as Missing; the slot can be reordered,
   deleted, or have its Emoji String edited; Replace fixes it; Edit and Send are refused
   (ADR-0003, SPEC §5). Its rename steps are skipped (6.2 step 6).
@@ -536,8 +551,8 @@ of 7.1; imported files were never re-encoded.
 - **Extra folders** in the Library that no pack names are ignored; auto-derivation never
   adopts a non-empty one, and a typed Short Name whose folder is non-empty is refused
   (`library/packs.rs:198-200`, `:279-285`). Empty ones are adopted. **[code only]** A folder
-  Finder has opened holds `.DS_Store`, so it is not empty and is not adopted; a regular file
-  with the pack's name also counts as taken (`library/packs.rs:53-62` `folder_is_free`).
+  Finder has opened often holds `.DS_Store`, so it is not empty and is not adopted; a regular
+  file with the pack's name also counts as taken (`library/packs.rs:53-62` `folder_is_free`).
 - **Files whose content changed** outside the app are not detected.
 - **Unknown tables or columns** (a newer Library) are ignored; an unknown `status` or
   `format` value, which the CHECK constraints otherwise prevent, fails the read
@@ -549,30 +564,31 @@ of 7.1; imported files were never re-encoded.
 
 Behaviour the code implies but no doc settles, and places where code and docs (or code
 comments) disagree.
-Not resolved here.
+Not resolved here, except where marked **Decided**.
 
 1. **[code only] Positions past 999** (section 3): `{:03}` gives `1000.png`, which breaks
-   filename sort order for @Stickers, and no limit stops a pack from reaching it. ADR-0003
-   says positions are "zero-padded to three digits" and that 120 is "not a Library limit".
-   Should v3 cap packs, widen the padding (a format change), or keep the current names?
+   filename sort order for @Stickers, and no limit stops a pack from reaching it today.
+   ADR-0003 says positions are "zero-padded to three digits" and that 120 is "not a Library
+   limit". **Decided** (owner, 2026-12-13): a hard cap of 999 stickers per pack, to be
+   implemented in a separate code task; this document describes the code as it is until
+   then.
 2. **[stale comment] Emoji String storage.** `pack_commands.rs:275` documents
    `set_emoji_string` as "Store an Emoji String exactly as typed"; the core it calls strips
    everything that is not an emoji (`library/stickers.rs:465-471`, owner decision 2026-11-27,
    SPM-39), as SPEC §5 says. The code comment is stale.
-3. **[code only] Second process.** No lock stops two app instances from writing one Library
-   (section 8). On macOS Launch Services normally prevents a second copy of the same bundle,
-   so the realistic case is two different apps on one Library: a dev build next to the
-   installed one, or v1 next to v3. Any v1 read (pack open, every Pack-list show, previews,
-   drag-out) sweeps `.spm-tmp-*` files when no journal is pending, so one app can delete the
-   other's staged copies. Should v3 take a lock (for example a lock file in the Library, which
-   would be a format addition), and how do v1 and v3 share a Library while both are installed?
+3. **[code only] Second process.** **Decided** (owner, 2026-12-13): not guarded, accepted.
+   The facts: no lock stops two apps from writing one Library at once (section 8), and any v1
+   read sweeps `.spm-tmp-*` files when no journal is pending, so one app can delete the other's
+   staged copies.
 4. **[code only] Corrupt `config.json` stops the app at start** (section 1.2), with no way to
    fix it from the app. The "never silently reset" rule is documented in code only
    (`config.rs:97-99`).
 5. **[code only] `created_at` columns** (`meta`, `packs`) and `schema_migrations.applied_at`
    are written and never read. Keep writing them in v3 (for compatibility, cheap) or ignore?
-6. **[code only] Case on APFS.** Sticker file names are compared with `exists()`, which is
-   case-insensitive on the Mac, while folder settling compares names exactly
+6. **[code only] Case on APFS.** Sticker files are looked up by name (Missing through
+   `fs::metadata(..).is_file()`, `library/desync.rs:29`; the rename engine through `exists()`,
+   `library/files.rs:255`, `:342`, `:363`), which is case-insensitive on the Mac, while folder
+   settling compares names exactly
    (`library/packs.rs:236-247`). A sticker renamed outside the app to `001.PNG` is therefore
    not Missing, but the next rename plan moves it by its stored lower-case name, which APFS
    resolves to the same file.
@@ -580,11 +596,20 @@ Not resolved here.
    crash recovery for the database; no doc mentions it. v1 cannot open a Library while a hot
    journal exists (section 4.1): its read-only validation fails, so a crash during a commit
    leaves the Library Invalid until something opens it read-write. v3 must open read-write
-   before validating, and never delete the journal. A v3 that switches to WAL would add `-wal`
-   and `-shm` files and change what a backup must copy.
+   before validating, and never delete the journal. Switching to WAL would avoid the trap: in
+   a quick test (SQLite 3.54, 2026-12-13) a read-only open after a crash with frames still in
+   `-wal` succeeded, with and without the `-shm` file. But `journal_mode=WAL` persists in the
+   database file, so v1 would then run in WAL too: a format change both apps inherit, adding
+   `-wal` and `-shm` files and changing what a backup must copy.
 8. **[code only] Animated images** (section 7.1): an animated WEBP or APNG of the right size
-   and bytes passes validation as a static sticker. Should v3 refuse them?
+   and bytes passes validation as a static sticker. Should v3 refuse them? Send to pack
+   validates nothing, so a file changed outside the app enters the target pack unchecked;
+   should v3 validate it like an import?
 9. **[code only] Corrupt rename plan.** A `rename_journal.plan` that is not valid JSON makes
    `load_journal` return an error (`library/files.rs:139-141`), which stops that pack's
    recovery, so the pack cannot be opened until the row is fixed by hand. What should v3 do
    with it?
+10. **[code only] v1 on a newer Library** (section 4.5): v1 opens a Library whose schema is
+    above 3 and writes it as schema 3, instead of refusing. Should v3, when it upgrades or
+    creates a Library, make v1 refuse it cleanly (for example a different `meta.schema_kind`
+    value, which v1's read-only validation rejects before any write)?
