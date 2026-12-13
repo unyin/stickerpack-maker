@@ -1977,8 +1977,8 @@ behaviour. Where a rule lives only in code, it is stated here.
 - Straight alpha: Rust keeps straight RGBA8 throughout, and background removal multiplies alpha
   only, never colours, so the refine brush restores them exactly (`ml/matting.rs:86-88`). An
   8-bit canvas rounds the colour of low-alpha pixels (the numbers under Save); v3 keeps such
-  pixels in float16 canvases (the likely route, owner 2026-12-13) or outside a canvas wherever
-  exactness matters.
+  pixels in float16 canvases (maybe the preferred route, owner 2026-12-13) or outside a canvas
+  wherever exactness matters.
 - Background removal (§6 Background removal; ADR-0006). Likely replaced by Apple's Vision
   subject lifting (the v3 parking lot's Apple options; owner, 2026-12-13). If ISNet stays: ISNet
   general use, pinned URL, SHA-256 and size (`ml/model.rs:25-34`); downloaded once to
