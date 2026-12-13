@@ -70,7 +70,7 @@ const fontsDir = join(root, "public", "fonts");
 const fonts = section(
   "BUNDLED EMOJI FONTS",
   [
-    "Noto-COLRv1-SVG.ttf: Noto Color Emoji by Google, licensed under the SIL Open",
+    "Noto-SVG.ttf: Noto Color Emoji by Google, licensed under the SIL Open",
     "Font License 1.1.",
     "Twemoji_COLRv0.ttf: Twemoji graphics by the Twemoji project, licensed under",
     "CC-BY 4.0 (https://github.com/jdecked/twemoji).",
