@@ -41,6 +41,30 @@ pub fn open_readonly(db_file: &Path) -> Result<Connection, String> {
         .map_err(|e| format!("cannot open database {}: {e}", db_file.display()))
 }
 
+/// Let SQLite roll back a hot rollback journal (`<db>-journal`) left by a
+/// crash or power loss mid-commit (SPM-129). Only a read-write connection can
+/// do it: a read-only one fails with "attempt to write a readonly database",
+/// so the read-only validation must never be the first thing to open the file.
+///
+/// Does nothing without a journal file, and never creates the database
+/// (no `SQLITE_OPEN_CREATE`). SQLite itself decides whether a journal is hot
+/// (a zeroed or empty header is not) and deletes it after the rollback; the
+/// journal is never removed by hand. Failures are ignored on purpose: a
+/// Library on a read-only medium, or a file that is not a database, then
+/// fails the read-only validation that follows, with the same error as before.
+pub fn recover_hot_journal(db_file: &Path) {
+    let mut journal = db_file.as_os_str().to_owned();
+    journal.push("-journal");
+    if !Path::new(&journal).exists() {
+        return;
+    }
+    if let Ok(conn) = Connection::open_with_flags(db_file, OpenFlags::SQLITE_OPEN_READ_WRITE) {
+        // The first read takes a shared lock, which is when SQLite finds a
+        // hot journal and rolls it back.
+        let _ = conn.query_row("SELECT COUNT(*) FROM sqlite_master", [], |_| Ok(()));
+    }
+}
+
 /// Apply pending migrations inside one transaction. Idempotent.
 pub fn migrate(conn: &mut Connection) -> Result<(), String> {
     conn.execute_batch(

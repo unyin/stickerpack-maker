@@ -23,19 +23,20 @@ Sample Libraries for each case live in `tests/fixtures/library-format/` (see its
 ### 1.1 The Library folder
 
 - Any folder the user picks. The first-run flow suggests `<Documents>/Stickerpack Library`
-  (`commands.rs:112` `default_library_path`; on a Mac `~/Documents/Stickerpack Library`).
+  (`commands.rs:113` `default_library_path`; on a Mac `~/Documents/Stickerpack Library`).
 - **Create**: the folder must not exist, or be an empty folder; the app creates it (with
-  parents), then `library.db` and every migration (`library/mod.rs:77` `create_fresh`). On the
+  parents), then `library.db` and every migration (`library/mod.rs:83` `create_fresh`). On the
   Mac a folder Finder has opened often holds `.DS_Store` (Finder writes it when it saves the
   folder's view settings), so it is not empty and is refused.
   **[code only]**
-- **Re-point**: the folder must already be an intact Library (`library/mod.rs:49`
+- **Re-point**: the folder must already be an intact Library (`library/mod.rs:52`
   `validate_intact`), checked in this order:
   1. the path is an existing folder;
   2. it holds a regular file named `library.db` (`is_file()`, so on the Mac's case-insensitive
      APFS `Library.DB` passes too; only the Settings picker compares the name exactly,
      `src/api.ts:147`);
-  3. `library.db` opens read-only as SQLite and has the tables `schema_migrations` and `meta`;
+  3. `library.db` opens read-only as SQLite (after a read-write open lets SQLite roll back a
+     hot journal, section 4.1) and has the tables `schema_migrations` and `meta`;
   4. `meta` has the row `schema_kind = 'stickerpack-library'` (`db.rs:15` `SCHEMA_KIND`).
 
   Nothing else is checked: pack folders and image files are not looked at. The Settings
@@ -132,28 +133,34 @@ camelCase keys, every key optional on read:
   `src-tauri/Cargo.toml:29`). Text is UTF-8.
 - No pragmas are persisted: default page size, rollback journal (`journal_mode=DELETE`, not
   WAL). A crash mid-transaction can leave a hot `library.db-journal`; never delete it by hand,
-  or the database is left half-written. Only a read-write connection can roll it back.
-  **[code only]** v1 cannot open a Library while a hot journal exists: `library::open`
-  validates first with a read-only connection (`library/mod.rs:61`, `db.rs:39-41`) before its
-  read-write open (`library/mod.rs:103`), the app's status check runs the same read-only
-  validation (`commands.rs:51`), and a read-only connection fails on a hot journal ("attempt
-  to write a readonly database"; reproduced with SQLite 3.54). So after a crash during a
-  commit, v1 reports the Library Invalid and every command fails; nothing opens it read-write
-  to recover. A v3 reader must open read-write (or otherwise let
-  SQLite roll back) before any read-only validation. See Open questions.
+  or the database is left half-written. Only a read-write connection can roll it back: a
+  read-only one fails on it ("attempt to write a readonly database"; reproduced with SQLite
+  3.54).
+  **[code only]** v1 recovers it before validating (SPM-129): `validate_intact` calls
+  `db::recover_hot_journal` (`library/mod.rs:66`, `db.rs:55-66`) right before its read-only
+  open (`library/mod.rs:67`, `db.rs:39-41`). When `library.db-journal` exists, that opens
+  `library.db` read-write once, without `SQLITE_OPEN_CREATE`, and reads `sqlite_master`; that
+  first read makes SQLite roll the hot journal back and delete it (SQLite decides whether the
+  journal is hot; a zeroed header is not). Errors are ignored, so a Library on a read-only
+  medium still fails the read-only validation, with the same error as before. Every
+  validation path gets the recovery: `library::open` (`library/mod.rs:108`), the status check
+  (`commands.rs:52` in `build_state_dto`) and re-pointing (`commands.rs:146`). Validation is
+  therefore not strictly read-only: it can roll the database back to its last commit. A v3
+  reader must do the same: open read-write (or otherwise let SQLite roll back) before any
+  read-only validation. See Open questions, item 7.
 - The read-write connection `library::open` returns sets `PRAGMA foreign_keys = ON` (pack
-  deletion relies on the cascades) and `PRAGMA busy_timeout = 5000` (`library/mod.rs:105`).
+  deletion relies on the cascades) and `PRAGMA busy_timeout = 5000` (`library/mod.rs:111`).
   Neither pragma is set on the read-only validation connections (section 1.1;
-  `library/mod.rs:61` `db::open_readonly`, from `library::open` at `library/mod.rs:102` and
-  from the status check at `commands.rs:51`) or on creation's connection (`create_fresh` →
-  `db::create_and_migrate`, `db.rs:33-35`).
+  `library/mod.rs:67` `db::open_readonly`, from `library::open` at `library/mod.rs:108` and
+  from the status check at `commands.rs:52`), on the hot-journal recovery connection, or on
+  creation's connection (`create_fresh` → `db::create_and_migrate`, `db.rs:33-35`).
 - Each command opens its own connection (`pack_commands.rs:57` `with_library`); nothing keeps
   one open between commands.
 
 ### 4.2 Tables
 
 Created by the migrations in `src-tauri/migrations/` (sections 4.4-4.5). `schema_migrations`
-is created by the runner itself, before the migrations (`db.rs:46-53`).
+is created by the runner itself, before the migrations (`db.rs:70-77`).
 
 **`schema_migrations`**: which migrations ran.
 
@@ -250,16 +257,17 @@ What lives where:
 | 2 | `0002_domain.sql` | `packs`, `stickers`, `rename_journal` | SPM-2 |
 | 3 | `0003_pack_order.sql` | `packs.sort_order`, backfilled | SPM-25; current |
 
-The schema version is `COALESCE(MAX(schema_migrations.version), 0)` (`db.rs:93-98`).
+The schema version is `COALESCE(MAX(schema_migrations.version), 0)` (`db.rs:117-122`).
 
 ### 4.5 Upgrade on open (ADR-0007)
 
-Every command that touches the Library calls `library::open` (`library/mod.rs:101-111`):
+Every command that touches the Library calls `library::open` (`library/mod.rs:107-117`):
 
-1. `validate_intact` (section 1.1).
+1. `validate_intact` (section 1.1), which first lets SQLite roll back a hot journal
+   (section 4.1).
 2. Open read-write, set the pragmas (section 4.1).
 3. If the version is below the number of migrations the build knows, run `db::migrate`
-   (`db.rs:46-82`): `CREATE TABLE IF NOT EXISTS schema_migrations`, then ONE transaction that,
+   (`db.rs:70-106`): `CREATE TABLE IF NOT EXISTS schema_migrations`, then ONE transaction that,
    for each known version not yet in `schema_migrations`, runs its SQL and inserts
    `(version, name)`. Any failure rolls the whole upgrade back; the open fails.
 4. A database at or above the build's version is left alone: a newer Library opens, and
@@ -282,8 +290,8 @@ Library (schema 1-3) and may upgrade it to their own schema. A Library v3 has up
 created need not stay openable by a pre-v3 app; both carry the marker of Open question 10.
 
 What v1 does when it meets a newer Library: it does not refuse it. Any
-`MAX(schema_migrations.version)` at or above 3 counts as current (`db.rs:93-98`), so v1 opens
-the Library without migrating or writing anything (`db.rs:97` `is_current`) and then reads
+`MAX(schema_migrations.version)` at or above 3 counts as current (`db.rs:117-122`), so v1 opens
+the Library without migrating or writing anything (`db.rs:121` `is_current`) and then reads
 and writes it as schema 3:
 
 - **Reads** select whole rows and take each column by name, with strict `status` and
@@ -611,14 +619,16 @@ Not resolved here, except where marked **Decided**.
    not Missing, but the next rename plan moves it by its stored lower-case name, which APFS
    resolves to the same file.
 7. **[code only] Hot journal.** The rollback journal (`library.db-journal`) is SQLite's own
-   crash recovery for the database; no doc mentions it. v1 cannot open a Library while a hot
-   journal exists (section 4.1): its read-only validation fails, so a crash during a commit
-   leaves the Library Invalid until something opens it read-write. v3 must open read-write
-   before validating, and never delete the journal. Switching to WAL would avoid the trap: in
-   a quick test (SQLite 3.54, 2026-12-13) a read-only open after a crash with frames still in
-   `-wal` succeeded, with and without the `-shm` file. But `journal_mode=WAL` persists in the
-   database file, so v1 would then run in WAL too: a format change both apps inherit, adding
-   `-wal` and `-shm` files and changing what a backup must copy.
+   crash recovery for the database. Before SPM-129, v1 could not open a Library while a hot
+   journal existed: its read-only validation failed, so a crash during a commit left the
+   Library Invalid until something opened it read-write. **Decided** (owner, 2026-12-13;
+   fixed by SPM-129): v1 now lets SQLite roll the journal back with one read-write open before
+   validating (section 4.1); v3 must do the same, and never delete the journal. For context,
+   WAL was the alternative considered: in a quick test (SQLite 3.54, 2026-12-13) a read-only
+   open after a crash with frames still in `-wal` succeeded, with and without the `-shm`
+   file. But `journal_mode=WAL` persists in the database file, so v1 would then run in WAL
+   too: a format change both apps inherit, adding `-wal` and `-shm` files and changing what a
+   backup must copy.
 8. **[code only] Validation gaps** (section 7.1). Animated images: an animated WEBP or APNG
    of the right size and bytes passes validation as a static sticker. **Decided** (owner,
    2026-12-13): v3 accepts an animated WEBP or APNG by keeping its first frame; a static

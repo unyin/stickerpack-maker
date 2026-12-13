@@ -46,6 +46,9 @@ pub fn db_path(library_dir: &Path) -> PathBuf {
 /// the database file with our bootstrap schema, identified by the
 /// `meta.schema_kind` marker (table names alone are generic and could belong
 /// to any app's database). Used before re-pointing and when reporting status.
+/// First lets SQLite recover a hot journal left by a crash (SPM-129), so this
+/// is not strictly read-only: it can roll the database back to its last
+/// committed state.
 pub fn validate_intact(dir: &Path) -> Result<(), String> {
     if !dir.is_dir() {
         return Err(format!("{} is not an existing folder", dir.display()));
@@ -58,6 +61,9 @@ pub fn validate_intact(dir: &Path) -> Result<(), String> {
             dir.display()
         ));
     }
+    // A crash mid-commit can leave a hot journal that only a read-write
+    // connection can roll back (SPM-129); do that before the read-only open.
+    db::recover_hot_journal(&db_file);
     let conn = db::open_readonly(&db_file)?;
     let bootstrap_present = db::table_exists(&conn, "schema_migrations")?
         && db::table_exists(&conn, "meta")?
@@ -310,6 +316,143 @@ mod tests {
             let err = validate_intact(&dir).unwrap_err();
             assert!(err.contains("not a Stickerpack Maker Library"));
         }
+    }
+
+    const HOT_JOURNAL_CHILD_DIR: &str = "SPM_HOT_JOURNAL_CHILD_DIR";
+    const HOT_JOURNAL_CHILD_EXIT: i32 = 3;
+
+    /// Child half of the hot-journal tests: runs only when the parent test
+    /// re-executes this binary with `HOT_JOURNAL_CHILD_DIR` set. Starts a
+    /// transaction big enough to spill the page cache (so SQLite writes the
+    /// rollback journal and the database file), then exits before commit
+    /// (`exit` skips Drop, so the connection is never closed and the journal
+    /// stays hot; unlike `abort` it writes no macOS crash report).
+    #[test]
+    fn hot_journal_child_dies_mid_transaction() {
+        let Some(dir) = std::env::var_os(HOT_JOURNAL_CHILD_DIR) else {
+            return;
+        };
+        let conn = Connection::open(db_path(Path::new(&dir))).unwrap();
+        conn.execute_batch("PRAGMA cache_size = 10; BEGIN;").unwrap();
+        for _ in 0..200 {
+            conn.execute("INSERT INTO scratch (b) VALUES (zeroblob(4000))", [])
+                .unwrap();
+        }
+        std::process::exit(HOT_JOURNAL_CHILD_EXIT);
+    }
+
+    /// A Library with one committed scratch row, then a child process killed
+    /// mid-transaction, leaving a hot `library.db-journal`.
+    fn library_with_hot_journal() -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        create_fresh(root.path()).unwrap();
+        let conn = Connection::open(db_path(root.path())).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE scratch (b BLOB);
+             INSERT INTO scratch (b) VALUES (zeroblob(10));",
+        )
+        .unwrap();
+        drop(conn);
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "library::tests::hot_journal_child_dies_mid_transaction",
+                "--nocapture",
+            ])
+            .env(HOT_JOURNAL_CHILD_DIR, root.path())
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(HOT_JOURNAL_CHILD_EXIT),
+            "the child must exit mid-transaction (not panic, not run zero tests)\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let journal = root.path().join("library.db-journal");
+        assert!(
+            journal.metadata().map(|m| m.len() > 0).unwrap_or(false),
+            "the killed child must leave a non-empty journal\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // The premise of SPM-129: a read-only connection cannot use it.
+        assert!(db::open_readonly(&db_path(root.path()))
+            .and_then(|c| db::meta_value(&c, "schema_kind"))
+            .is_err());
+        root
+    }
+
+    fn scratch_rows(conn: &Connection) -> i64 {
+        conn.query_row("SELECT COUNT(*) FROM scratch", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn validate_and_open_recover_a_hot_journal_left_by_a_crash() {
+        let root = library_with_hot_journal();
+        validate_intact(root.path()).unwrap();
+        assert!(!root.path().join("library.db-journal").exists());
+        let conn = open(root.path()).unwrap();
+        // Back at the last commit: the killed transaction is gone.
+        assert_eq!(scratch_rows(&conn), 1);
+
+        // And through open() alone, from a fresh crash.
+        drop(conn);
+        let root = library_with_hot_journal();
+        let conn = open(root.path()).unwrap();
+        assert!(!root.path().join("library.db-journal").exists());
+        assert_eq!(scratch_rows(&conn), 1);
+    }
+
+    #[test]
+    fn a_journal_that_is_not_hot_is_left_to_sqlite() {
+        // A zeroed journal header is not hot: the database stays valid.
+        let root = tempfile::tempdir().unwrap();
+        create_fresh(root.path()).unwrap();
+        fs::write(root.path().join("library.db-journal"), [0u8; 512]).unwrap();
+        validate_intact(root.path()).unwrap();
+        drop(open(root.path()).unwrap());
+    }
+
+    #[test]
+    fn a_missing_database_is_still_reported_and_never_created() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("library.db-journal"), [1u8; 512]).unwrap();
+        let err = validate_intact(root.path()).unwrap_err();
+        assert!(err.contains(DB_FILE_NAME));
+        assert!(!db_path(root.path()).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hot_journal_on_a_read_only_library_keeps_the_old_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = library_with_hot_journal();
+        struct Restore(std::path::PathBuf);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+                for name in ["library.db", "library.db-journal"] {
+                    let _ = fs::set_permissions(self.0.join(name), fs::Permissions::from_mode(0o644));
+                }
+            }
+        }
+        let _restore = Restore(root.path().to_path_buf());
+        for name in ["library.db", "library.db-journal"] {
+            fs::set_permissions(root.path().join(name), fs::Permissions::from_mode(0o444)).unwrap();
+        }
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        // Root (and some CI sandboxes) ignores the permission bits.
+        let writable = fs::OpenOptions::new().append(true).open(db_path(root.path())).is_ok();
+        let result = validate_intact(root.path());
+        let journal_kept = root.path().join("library.db-journal").exists();
+        if writable {
+            return;
+        }
+        let err = result.unwrap_err();
+        assert_eq!(
+            err,
+            "cannot inspect database schema: attempt to write a readonly database"
+        );
+        assert!(journal_kept, "the journal must never be deleted by hand");
     }
 
     #[test]
