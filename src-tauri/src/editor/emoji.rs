@@ -12,7 +12,7 @@
 //! colour-covers the character it falls back to the text chain like any other
 //! character.
 //!
-//! A glyph the font ships an SVG drawing for (OT-SVG, the bundled Noto since
+//! A glyph the font ships an SVG drawing for (OT-SVG, the bundled Noto only,
 //! SPM-126) is drawn from it with resvg (emoji_svg.rs): the COLRv1 painter
 //! below gets Noto's transforms and gradients wrong. Everything else uses the
 //! COLR painter, which draws the paint graphs of the fonts that have no SVG.
@@ -66,6 +66,10 @@ pub enum EmojiSource {
     /// Font bytes in memory: a bundled font from the app's assets or the
     /// custom style's file read from its stored path.
     Bytes(Arc<Vec<u8>>),
+    /// The bundled Noto (SPM-126): font bytes like `Bytes`, but its glyphs are
+    /// drawn from the font's OT-SVG table with resvg (emoji_svg.rs). Only
+    /// the app's own Noto may be this; a custom font stays `Bytes`.
+    Noto(Arc<Vec<u8>>),
     /// A system font face (Apple Color Emoji, Segoe UI Emoji, an installed Noto), by fontdb id.
     System(fontdb::ID),
 }
@@ -96,7 +100,7 @@ impl EmojiFonts {
     pub(super) fn with_source<T>(&self, fonts: &Database, index: usize, work: impl FnOnce(&rustybuzz::Face) -> T) -> Option<T> {
         match &self.sources[index] {
             // Bundled and custom fonts are single-face .ttf files.
-            EmojiSource::Bytes(bytes) => rustybuzz::Face::from_slice(bytes, 0).map(|face| work(&face)),
+            EmojiSource::Bytes(bytes) | EmojiSource::Noto(bytes) => rustybuzz::Face::from_slice(bytes, 0).map(|face| work(&face)),
             EmojiSource::System(id) => fonts
                 .with_face_data(*id, |data, index| {
                     rustybuzz::Face::from_slice(data, index).map(|face| work(&face))
@@ -105,14 +109,15 @@ impl EmojiFonts {
         }
     }
 
-    /// The glyph's OT-SVG drawing when the chain source `index` is font bytes
-    /// whose face carries an SVG document for it (SPM-126), parsed once and
-    /// cached; `None` for system fonts and faces without one, which keep the
-    /// COLR painter.
+    /// The glyph's OT-SVG drawing when the chain source `index` is the bundled
+    /// Noto and its SVG table has a usable document for the glyph (SPM-126),
+    /// parsed once and cached; `None` for every other source (custom fonts,
+    /// Twemoji, system fonts) and for a glyph without one, which keep the COLR
+    /// painter. Layout bounds and painting both ask this, so they agree.
     pub(super) fn svg_glyph(&self, index: usize, face: &Face, id: GlyphId) -> Option<Arc<SvgGlyph>> {
         match &self.sources[index] {
-            EmojiSource::Bytes(bytes) => emoji_svg::glyph(bytes, face, id),
-            EmojiSource::System(_) => None,
+            EmojiSource::Noto(bytes) => emoji_svg::glyph(bytes, face, id),
+            EmojiSource::Bytes(_) | EmojiSource::System(_) => None,
         }
     }
 
@@ -795,7 +800,7 @@ mod tests {
         let chain = EmojiFonts::new(vec![
             broken,
             EmojiSource::Bytes(std::sync::Arc::new(emoji_test_font::bytes())),
-            EmojiSource::Bytes(bundled_bytes(BUNDLED_NOTO)),
+            EmojiSource::Noto(bundled_bytes(BUNDLED_NOTO)),
         ]);
         // The synthetic font covers the grinning face: source 1 wins.
         let grin: Vec<char> = "😀".chars().collect();
@@ -869,7 +874,7 @@ mod tests {
         // no fallback, the custom font draws.
         let chain = EmojiFonts::new(vec![
             EmojiSource::Bytes(std::sync::Arc::new(emoji_bitmap_test_font::bytes())),
-            EmojiSource::Bytes(bundled_bytes(BUNDLED_NOTO)),
+            EmojiSource::Noto(bundled_bytes(BUNDLED_NOTO)),
         ]);
         let glyphs = chain.resolve_run(&db, &grin, 100.0).unwrap();
         assert_eq!((glyphs[0].source, glyphs[0].bitmap_ppem), (0, Some(96)));
@@ -953,7 +958,7 @@ mod tests {
         // hand is drawn even though the sbix face comes first.
         let chain = EmojiFonts::new(vec![
             EmojiSource::Bytes(std::sync::Arc::new(emoji_bitmap_test_font::sbix_bytes())),
-            EmojiSource::Bytes(bundled_bytes(BUNDLED_NOTO)),
+            EmojiSource::Noto(bundled_bytes(BUNDLED_NOTO)),
         ]);
         let hand: Vec<char> = "🫵".chars().collect();
         let glyphs = chain.resolve_run(&db, &hand, 64.0).expect("the next source covers it");

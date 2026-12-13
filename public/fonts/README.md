@@ -10,7 +10,10 @@ derived build (recipe below).
 Why these builds (SPM-117): WebKit (WKWebView on macOS) fills COLRv1 clip boxes
 as solid rectangles, so the upstream COLRv1 files drew blocky in the text-edit
 overlay. Twemoji therefore ships as COLRv0, and Noto as COLRv1 + CPAL (read by
-the Rust canvas) plus an OT-SVG table (WebKit uses SVG when both exist).
+the Rust canvas) plus an OT-SVG table (the Rust canvas draws the SVG table since SPM-126). WebKit
+was measured on 2026-12-13 to draw this font from COLR, not from the SVG table
+(recolouring CPAL moved 95.8-99.5 % of the ink for 8 glyphs; the cause is not
+fully explained), so the earlier "WebKit uses SVG when both exist" was wrong.
 
 | File | Source (upstream) | sha256 | Licence |
 |---|---|---|---|
@@ -25,7 +28,13 @@ colour is ignored (18 visibly wrong: 🇫🇷 🇨🇵 🇲🇫 🇮🇨 🇲�
 🇱🇸 🇰🇪 🇸🇸 🇿🇼 📠). The script retargets those 136 uses to fill-less clones of the
 shape (+392 bytes in the compressed table). COLR, CPAL and the outlines are
 untouched, so the WebKit overlay (which draws COLR) is unaffected. The script
-is deterministic (head.modified kept): the same input gives the same sha256.
+is deterministic (head.modified kept): the same input gives the same sha256 (reproduced 2026-12-13).
+The patch step pins fontTools 4.60.2 while the nanoemoji step used 4.69.1 because
+4.69.1 does not install on the Mac's system Python 3.9 (pip offers nothing past
+4.60.2 there), whereas nanoemoji ran in a newer environment. The patch only
+rewrites the SVG table text and re-gzips it, and 4.60.2 reproduces the pinned
+sha256 from the pinned input; a 4.69.1 run was not possible to compare, so keep 4.60.2
+for this step.
 
 Both files re-verified 2026-12-11 (SPM-117, fontTools cmap read): each covers
 U+1FAF5 🫵 (Unicode 15, CMT-176), U+1FAF8 (15.1) and U+1FACE (16.0).

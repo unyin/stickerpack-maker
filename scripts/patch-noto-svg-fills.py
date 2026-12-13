@@ -1,55 +1,124 @@
-# Patches the bundled Noto font's OT-SVG table (SPM-126).
-#
-# The table has a defect: 43 glyphs `<use fill=C>` a path that hard-codes its own
-# fill F, so the use's colour is ignored (18 flags/icons draw visibly wrong: 🇫🇷 🇨🇵
-# 🇲🇫 🇮🇨 🇲🇬 🇨🇮 🇰🇭 🇲🇱 🇲🇩 🇲🇽 🇬🇼 🇹🇩 🇺🇬 🇱🇸 🇰🇪 🇸🇸 🇿🇼 📠). Browsers hit the same
-# defect; the COLR table is right. For each such use, this adds a fill-less clone
-# of the shape (id X.nf) and points the use at it, so the use's fill applies.
-# Only the SVG table changes (COLR/CPAL/glyf untouched); the SVG table is
-# re-gzipped. Deterministic: head.modified is kept.
-#
-# Usage (needs fontTools; the pinned build is in public/fonts/README.md):
-#   python scripts/patch-noto-svg-fills.py <Noto-COLRv1-SVG.ttf in> <patched out>
-import sys, re
+"""Patch the bundled Noto font's OT-SVG table (SPM-126).
+
+The table has a defect: 43 glyphs `<use fill=C>` a path that hard-codes its own
+fill F, so the use's colour is ignored (18 flags/icons draw visibly wrong:
+🇫🇷 🇨🇵 🇲🇫 🇮🇨 🇲🇬 🇨🇮 🇰🇭 🇲🇱 🇲🇩 🇲🇽 🇬🇼 🇹🇩 🇺🇬 🇱🇸 🇰🇪 🇸🇸 🇿🇼 📠). Browsers hit the
+same defect; the COLR table is right. For each such use this adds a fill-less
+clone of the shape (id X.nf) and points the use at it, so the use's fill
+applies. Only the SVG table changes (COLR/CPAL/glyf untouched); it is
+re-gzipped. Deterministic: head.modified is kept.
+
+Usage (needs fontTools; the pinned build is in public/fonts/README.md):
+    python scripts/patch-noto-svg-fills.py <Noto-COLRv1-SVG.ttf in> <patched out>
+"""
+import re
+import sys
 import xml.etree.ElementTree as ET
+
 from fontTools.ttLib import TTFont
-src, dst = sys.argv[1], sys.argv[2]
-f = TTFont(src, recalcTimestamp=False)
-NS = '{http://www.w3.org/2000/svg}'; XL = '{http://www.w3.org/1999/xlink}href'
-SHAPES = {'path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line'}
-def own_fill(el):
-    st = el.get('style') or ''
-    m = re.search(r'(?:^|;)\s*fill\s*:\s*([^;]+)', st)
-    return m.group(1).strip() if m else el.get('fill')
-ndocs = nuses = 0; odd = []
-for d in f['SVG '].docList:
-    data = d.data if isinstance(d.data, str) else d.data.decode()
-    root = ET.fromstring(data)
-    ids = {e.get('id'): e for e in root.iter() if e.get('id')}
-    targets = {}  # X -> F
-    for u in root.iter(NS + 'use'):
-        uf = own_fill(u); x = (u.get(XL) or '')[1:]; t = ids.get(x)
-        if t is None: continue
-        tf = own_fill(t)
-        if uf is None or tf is None or uf.lower() == tf.lower(): continue
-        if t.tag.replace(NS, '') not in SHAPES or (t.get('style') and 'fill' in t.get('style')): odd.append((d.startGlyphID, x)); continue
-        targets[x] = tf
-    if not targets: continue
-    for x, tf in targets.items():
-        m = re.search(r'<path\b[^>]*\bid="%s"[^>]*/>' % re.escape(x), data)
-        assert m, x
-        clone = re.sub(r'\sfill="[^"]*"', '', m.group(0)).replace('id="%s"' % x, 'id="%s.nf"' % x)
-        data = data[:m.end()] + clone + data[m.end():]
-    def fix(m):
-        global nuses
-        tag = m.group(0); h = re.search(r'xlink:href="#([^"]+)"', tag); fl = re.search(r'\sfill="([^"]*)"', tag)
-        if h and fl and h.group(1) in targets and fl.group(1).lower() != targets[h.group(1)].lower():
-            nuses += 1; return tag.replace('#%s"' % h.group(1), '#%s.nf"' % h.group(1))
+
+SVG_NS = "{http://www.w3.org/2000/svg}"
+XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
+
+
+def own_fill(element):
+    """The element's fill: its style's `fill:` if any, else its attribute."""
+    style = element.get("style") or ""
+    match = re.search(r"(?:^|;)\s*fill\s*:\s*([^;]+)", style)
+    return match.group(1).strip() if match else element.get("fill")
+
+
+def fills_to_fix(root):
+    """Map target id -> its own fill, for each shape a `<use>` colours in vain.
+
+    Returns (targets, skipped): `skipped` lists the ids of targets that are
+    not a `<path>` or that set fill through `style`; the patch leaves those
+    alone (the clone step only knows `<path>` markup).
+    """
+    by_id = {e.get("id"): e for e in root.iter() if e.get("id")}
+    targets, skipped = {}, []
+    for use in root.iter(SVG_NS + "use"):
+        use_fill = own_fill(use)
+        target_id = (use.get(XLINK_HREF) or "")[1:]
+        target = by_id.get(target_id)
+        if target is None:
+            continue
+        target_fill = own_fill(target)
+        if use_fill is None or target_fill is None or use_fill.lower() == target_fill.lower():
+            continue
+        is_path = target.tag == SVG_NS + "path"
+        if not is_path or "fill" in (target.get("style") or ""):
+            skipped.append(target_id)
+            continue
+        targets[target_id] = target_fill
+    return targets, skipped
+
+
+def add_fillless_clones(data, targets):
+    """Insert `<path id="X.nf">` (no fill) after each target path's markup.
+
+    Returns (new data, targets actually cloned).
+    """
+    cloned = {}
+    for target_id in targets:
+        pattern = r'<path\b[^>]*\bid="%s"[^>]*/>' % re.escape(target_id)
+        match = re.search(pattern, data)
+        if not match:
+            print("note: no <path> markup found for", target_id, "- left unpatched")
+            continue
+        cloned[target_id] = targets[target_id]
+        clone = re.sub(r'\sfill="[^"]*"', "", match.group(0))
+        clone = clone.replace('id="%s"' % target_id, 'id="%s.nf"' % target_id)
+        data = data[: match.end()] + clone + data[match.end():]
+    return data, cloned
+
+
+def retarget_uses(data, targets):
+    """Point each `<use>` whose fill differs from its target's at the clone.
+
+    Returns (new data, number of uses changed). Done with regexes, not
+    ElementTree, because re-serialising the document would rewrite all of it
+    and change the output bytes.
+    """
+    changed = 0
+
+    def retarget(match):
+        nonlocal changed
+        tag = match.group(0)
+        href = re.search(r'xlink:href="#([^"]+)"', tag)
+        fill = re.search(r'\sfill="([^"]*)"', tag)
+        if href and fill and href.group(1) in targets and fill.group(1).lower() != targets[href.group(1)].lower():
+            changed += 1
+            return tag.replace('#%s"' % href.group(1), '#%s.nf"' % href.group(1))
         return tag
-    data = re.sub(r'<use\b[^>]*>', fix, data)
-    d.data = data; ndocs += 1
-f['SVG '].compressed = True
-for d in f['SVG '].docList:
-    if hasattr(d, 'compressed'): d.compressed = True
-f.save(dst)
-print('docs patched', ndocs, 'uses retargeted', nuses, 'skipped (non-path/style targets)', odd)
+
+    return re.sub(r"<use\b[^>]*>", retarget, data), changed
+
+
+def main(src, dst):
+    font = TTFont(src, recalcTimestamp=False)
+    docs_patched = uses_retargeted = 0
+    skipped = []
+    for doc in font["SVG "].docList:
+        data = doc.data if isinstance(doc.data, str) else doc.data.decode()
+        # ElementTree only reads the document to find what to fix; the edit
+        # itself is textual, so every other byte stays as it was.
+        targets, odd = fills_to_fix(ET.fromstring(data))
+        skipped += [(doc.startGlyphID, target_id) for target_id in odd]
+        if not targets:
+            continue
+        data, cloned = add_fillless_clones(data, targets)
+        doc.data, changed = retarget_uses(data, cloned)
+        uses_retargeted += changed
+        docs_patched += 1
+    font["SVG "].compressed = True
+    for doc in font["SVG "].docList:
+        if hasattr(doc, "compressed"):
+            doc.compressed = True
+    font.save(dst)
+    print("docs patched", docs_patched, "uses retargeted", uses_retargeted,
+          "skipped (non-<path> or style-filled targets)", skipped)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

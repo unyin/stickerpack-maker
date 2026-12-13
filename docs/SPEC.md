@@ -413,8 +413,10 @@ or Settings, a long pack Title).
   **Twemoji** — bundled (COLRv0), artwork CC-BY 4.0 with the credit shown in Settings and the
   licence texts shipped beside the fonts (SPM-117: WebKit draws COLRv1 emoji as blocky clip-box
   rectangles in the text-edit overlay, so Twemoji ships as COLRv0 and Noto as COLRv1 plus an OT-SVG
-  table, which WebKit prefers; the canvas reads Noto's COLRv1; provenance in
-  `public/fonts/README.md`); **Windows** — the platform's system emoji font, nothing bundled (Segoe
+  table; the canvas draws Noto from that OT-SVG table with resvg, the COLRv1 painter being the
+  fallback, owner decision 2026-12-12, SPM-126, and WebKit was measured on 2026-12-13 to draw
+  this font from COLR, not SVG; provenance in `public/fonts/README.md`);
+  **Windows** — the platform's system emoji font, nothing bundled (Segoe
   UI Emoji on Windows; on macOS the option is labelled "macOS (system Apple Color Emoji)", SPM-79);
   **custom font file** — a user-picked .ttf/.otf/.woff2, read from where it is and never shipped;
   a custom file that is missing, not a font, over the app's own 512 MiB cap (SPM-79: it bounds
@@ -1387,7 +1389,8 @@ pass.
     same limit. Limits (owner decision 2026-11-24, amended by SPM-69): a custom emoji font
     the Rust parser still cannot colour-paint (woff2 bytes) renders in the DOM but the
     canvas falls back to the bundled Noto — woff2 decoding is parked in the v3 lot — and
-    SVG-in-OpenType is rejected (§9 Rejected ideas; owner, 2026-11-27). Since SPM-18 an optional outline (the text controls above)
+    SVG-in-OpenType is rejected for custom and system fonts (§9 Rejected ideas; owner,
+    2026-11-27), revised for the bundled Noto only (owner decision 2026-12-12, SPM-126). Since SPM-18 an optional outline (the text controls above)
     strokes those glyph outlines BEHIND the fill — round joins, the width the
     reach beyond the ink in the layer's own px, the same reach the pixel Outline
     effect's width gives on an unscaled layer (the tool converts its document
@@ -1811,7 +1814,10 @@ lives in the map's tickets, `.scratch/v2-path/map.md`).
   WebView2's sanitiser (OTS) drops (the canvas now applies `morx`, SPM-79); converted .ttf builds with
   GSUB cover it (owner, 2026-11-27).
 - Emoji fonts: SVG-in-OpenType emoji fonts on the canvas. COLR builds of the same artwork cover
-  it; not worth an SVG renderer in the text path (owner, 2026-11-27).
+  it; not worth an SVG renderer in the text path (owner, 2026-11-27). Revised 2026-12-12
+  (SPM-126, owner decision): the bundled Noto alone is drawn from its OT-SVG table with resvg,
+  since the hand-written COLRv1 painter mis-drew its transforms and gradients; custom and
+  system fonts stay as rejected here.
 - Animated .TGS stickers. Lottie vector animation needs a vector animation editor, a different
   app from this raster editor (owner, 2026-11-27).
 - DB reconstruction from orphaned files. Back up the Library folder, which holds the database;

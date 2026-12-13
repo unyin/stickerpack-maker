@@ -378,7 +378,7 @@ fn emoji_fonts<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &AppConfig) -> editor
     match cfg.emoji_style {
         EmojiStyle::Android => {
             if let Some(bytes) = noto_bytes(app) {
-                sources.push(EmojiSource::Bytes(bytes));
+                sources.push(EmojiSource::Noto(bytes));
             }
         }
         EmojiStyle::Twemoji => {
@@ -399,7 +399,7 @@ fn emoji_fonts<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &AppConfig) -> editor
             // bundled Noto, the canvas twin of the webview's Android
             // fallback (SPM-17's applyEmojiStyle).
             if let Some(bytes) = noto_bytes(app) {
-                sources.push(EmojiSource::Bytes(bytes));
+                sources.push(EmojiSource::Noto(bytes));
             }
         }
     }

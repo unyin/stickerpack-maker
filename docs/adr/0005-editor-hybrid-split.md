@@ -82,7 +82,17 @@ Every operation needs undo/redo. The owner values the editing feel above all (AD
   approximation of the fallback, not a mismatch the overlay can avoid.
 - Amended 2026-12-11 (SPM-117): "the same font the canvas commits" holds for Noto as one file carrying
   the same artwork twice: WebKit draws its OT-SVG table and the canvas its COLRv1, because WebKit draws
-  COLRv1 as clip-box rectangles.
+  COLRv1 as clip-box rectangles. The canvas half of this is superseded by the SPM-126 amendment below,
+  and the WebKit half by its 2026-12-13 measurement.
+
+## Amendment (SPM-126, owner decision 2026-12-12)
+
+**The canvas draws the bundled Noto from its OT-SVG table with resvg; the COLRv1 painter is the fallback.**
+
+- Per glyph, the Rust text path slices the glyph's SVG out of the font's table and renders it with resvg (`emoji_svg.rs`). When a glyph has no SVG or the slice fails to parse, the existing COLR painter draws it. Twemoji, custom emoji fonts and the system font are unchanged (`EmojiSource::Noto` marks the bundled font; custom fonts stay on COLR).
+- Why: the hand-written COLRv1 painter mis-drew transforms and gradients (the fire emoji came out blank, among others). This revises the earlier rejection of SVG-in-OpenType on the canvas, for the bundled Noto only; the SPM-117 amendment's "the canvas draws its COLRv1" no longer holds.
+- The font's SVG table also has a fill defect (43 glyphs, 136 uses), fixed by `scripts/patch-noto-svg-fills.py`; COLR, CPAL and outlines are untouched.
+- Measured 2026-12-13: WKWebView draws this font's glyphs from COLR, not from the SVG table. A CPAL-recolouring test (palette changed, SVG table left alone) had 95.8-99.5 % of the ink follow the palette across 8 tested glyphs. This supersedes the SPM-117 amendment's claim that WebKit prefers the SVG table; why WebKit does not use the SVG table is not fully explained. The patch changes only the SVG table, so the overlay is unaffected.
 
 ## Amendment (SPM-23, 2026-11-24)
 
@@ -102,7 +112,7 @@ tiny-skia. There is no sbix-specific painting branch (SPM-69, CMT-706). The requ
 - This qualifies the SPM-9 amendment's sharpness promise. Transformed output is sharp because text is re-rasterised from outlines — and bitmap emoji are not: above the font's biggest strike (96 px for the owner's font) they upscale and soften, in the DOM as on the canvas. ADR-0008's preview-equals-Apply guarantee is about effect previews, not this.
 - The custom-font cap is 128 MiB (`CUSTOM_EMOJI_FONT_MAX_BYTES`), pinned to Blink/WebView2's web-font limit, so an over-limit font is refused up front with a message naming that limit instead of the engine's opaque "Invalid font data" (SPM-70, CMT-698). The guard reads the file's on-disk size — exact for .ttf/.otf; a smaller compressed .woff2 can still expand past the engine's decompressed limit and land on its opaque refusal. The same guard serves the font library's copies when SPM-71 lands.
 - The planned app-owned `fonts/` folder sits in the app-config directory, separate from the pack Library: a picked custom font is copied in through the guard and listed in the Settings Emoji font dropdown; today's stored custom path moves into it once. This reverses SPM-17's "store the path, not a copy" decision — parked 2026-11-24 (CMT-340), retained by the owner's 2026-11-27 triage.
-- Rejected (owner, 2026-11-27): `.ttc` emoji fonts (Apple's ligatures live in AAT `morx`, which WebView2's sanitiser drops and the canvas does not apply) and SVG-in-OpenType on the canvas (COLR builds of the same artwork cover it). woff2 decoding and auto-slim at import are deferred to v3.
+- Rejected (owner, 2026-11-27): `.ttc` emoji fonts (Apple's ligatures live in AAT `morx`, which WebView2's sanitiser drops and the canvas does not apply) and SVG-in-OpenType on the canvas (COLR builds of the same artwork cover it; revised for the bundled Noto by the SPM-126 amendment, 2026-12-12). woff2 decoding and auto-slim at import are deferred to v3.
 
 ## Amendment (the image clipboard runs in Rust on arboard, 2026-12-02)
 
