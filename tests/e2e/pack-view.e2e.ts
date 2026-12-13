@@ -1009,3 +1009,23 @@ e2e("[SPM-103] the pack view's live emoji counter agrees with every shared emoji
     expect(await pm.emojiCount(), `${c.name}: ${JSON.stringify(text)}`).toBe(`${c.count} / 20`);
   }
 });
+
+e2e("[PV-20] the pack view is not a web page: a mouse drag across it selects nothing, and message text stays selectable", async (e) => {
+  const pm = await openCats(e);
+  const grid = (await e.page.locator(".pm-grid").boundingBox())!;
+  await e.page.mouse.move(grid.x + 2, grid.y + 2);
+  await e.page.mouse.down();
+  await e.page.mouse.move(grid.x + grid.width - 2, grid.y + grid.height + 120, { steps: 8 });
+  await e.page.mouse.up();
+  expect(await e.page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+  // An error line (a refused empty Title) can be selected and copied.
+  await pm.titleInput.fill("");
+  await pm.titleInput.press("Enter");
+  await pm.settle(350);
+  expect(await pm.message()).toBe("Enter a Title.");
+  const style = await e.page.locator(".pm-notices p.message").evaluate((el) => {
+    const cs = getComputedStyle(el) as any;
+    return cs.userSelect ?? cs.webkitUserSelect;
+  });
+  expect(style).toBe("text");
+});

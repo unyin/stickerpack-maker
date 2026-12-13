@@ -299,19 +299,19 @@ function CreditsCard() {
     // own box with a prominent title, like Library path and Appearance.
     <div className="card">
       <label className="field-label">Credits</label>
-      <p className="muted">
+      <p className="muted credit-line">
         Noto Color Emoji by Google, licensed under the SIL Open Font License 1.1.
       </p>
-      <p className="muted">
+      <p className="muted credit-line">
         Twemoji graphics by the Twemoji project, licensed CC-BY 4.0 (https://github.com/jdecked/twemoji).
       </p>
-      <p className="muted">
+      <p className="muted credit-line">
         Background removal uses the ISNet model (DIS, by Xuebin Qin and colleagues), licensed under the Apache License 2.0 (https://github.com/xuebinqin/DIS).
       </p>
-      <p className="muted">
+      <p className="muted credit-line">
         ONNX Runtime by Microsoft, licensed under the MIT License (https://github.com/microsoft/onnxruntime).
       </p>
-      <p className="muted">
+      <p className="muted credit-line">
         The fonts' full licence texts ship with the app beside the bundled font files.
       </p>
       {/* SPM-29: every shipped component's licence text, one file beside the exe. */}

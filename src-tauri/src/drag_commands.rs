@@ -8,12 +8,14 @@
 //! drag. The CrabNebula `drag` crate is wrapped by these two commands rather
 //! than exposed through a plugin permission, for that reason.
 //!
-//! Windows only (the v1 target): `drag` runs OLE `DoDragDrop` with a
-//! `CF_HDROP` file list. Elsewhere the commands resolve the path and do
-//! nothing (see `start_native_drag`).
+//! Windows (OLE `DoDragDrop` with a `CF_HDROP` file list) and macOS
+//! (`beginDraggingSession` with a file URL, SPM-80). On Linux the commands
+//! resolve the path and do nothing (see `start_native_drag`).
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
 use image::ImageFormat;
 use tauri::{State, WebviewWindow};
@@ -22,18 +24,26 @@ use crate::library::desync;
 use crate::pack_commands::{with_library, LibraryLock};
 use crate::SharedConfig;
 
+/// How long a macOS drag may run before the command thread stops waiting for
+/// its end callback (the drag itself is unaffected). A safety net only: a
+/// lost callback must not pin the command thread forever, and no real drag
+/// lasts ten minutes.
+#[cfg(target_os = "macos")]
+const DRAG_END_TIMEOUT: Duration = Duration::from_secs(600);
+
 /// The drag preview's longest side in px: the cursor image, not the file.
 const PREVIEW_SIDE: u32 = 96;
 
 /// A small PNG of the sticker for the drag cursor, or empty when the file
-/// cannot be decoded (the drag then runs without a preview image).
+/// cannot be decoded (see `macos_preview_png` for the macOS fallback).
 ///
-/// Always PNG, always small: the `drag` crate decodes the preview with the
-/// Windows imaging component, which reads PNG everywhere but WEBP only when
-/// the optional "WebP Image Extensions" are installed; and a 512 px
-/// bitmap is far too big for a cursor image. The app decodes with its own
-/// `image` crate (PNG, JPEG and WEBP) instead.
-#[cfg_attr(not(windows), allow(dead_code))] // only the Windows drag uses it (and the tests)
+/// Always PNG, always small: a 512 px bitmap is far too big for a cursor
+/// image, and PNG is the one format both platforms' decoders read for sure.
+/// NSImage reads WEBP itself (macOS 11+), but the Windows imaging component
+/// only does with the optional "WebP Image Extensions" installed. The app
+/// decodes with its own `image` crate (PNG, JPEG and WEBP) instead.
+// Only the Windows and macOS drags use it (and the tests).
+#[cfg_attr(not(any(test, windows, target_os = "macos")), allow(dead_code))]
 fn drag_preview_png(path: &Path) -> Vec<u8> {
     let Ok(img) = image::open(path) else { return Vec::new() };
     let mut out = Cursor::new(Vec::new());
@@ -43,15 +53,53 @@ fn drag_preview_png(path: &Path) -> Vec<u8> {
     }
 }
 
-/// Start the native drag of `path`. Blocks until the drag ends (dropped or
-/// cancelled), like OLE's `DoDragDrop`, so the pointer stays with the OS for
-/// the whole gesture; the command runs off the UI thread, and the drag itself
-/// is handed to it because OLE drag-and-drop must run on the thread that owns
-/// the window (the main thread; `tauri-plugin-drag` does the same).
-#[cfg(windows)]
+/// The macOS drag preview: `preview` itself, or a 1x1 transparent PNG when it
+/// is empty. The `drag` crate builds an NSImage from these bytes and panics
+/// on a nil one, so an undecodable file must still hand it a valid image;
+/// the file then drags without a meaningful cursor picture. (Windows copes
+/// with empty bytes and keeps them.)
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+fn macos_preview_png(preview: Vec<u8>) -> Vec<u8> {
+    if !preview.is_empty() {
+        return preview;
+    }
+    let mut out = Cursor::new(Vec::new());
+    image::RgbaImage::new(1, 1)
+        .write_to(&mut out, ImageFormat::Png)
+        .expect("encoding a 1x1 PNG into memory cannot fail");
+    out.into_inner()
+}
+
+/// Start the native drag of `path`. The drag itself is handed to the main
+/// thread because both platforms need the thread that owns the window
+/// (`tauri-plugin-drag` does the same); the command runs off the UI thread.
+///
+/// - Windows: `drag::start_drag` runs OLE `DoDragDrop`, which blocks until
+///   the drag ends (dropped or cancelled), so the pointer stays with the OS
+///   for the whole gesture.
+/// - macOS: `drag::start_drag` only calls `beginDraggingSession` and returns
+///   at once; AppKit then runs the drag from the main run loop and reports
+///   the end through the callback. This function waits for that callback so
+///   the command, like the Windows one, resolves when the drag ends. Waiting
+///   here never blocks the main thread (the command thread waits, the main
+///   thread has already returned to its event loop). If the session never
+///   starts, the callback is dropped unfired and the wait ends at once.
+#[cfg(any(windows, target_os = "macos"))]
 fn start_native_drag(window: &WebviewWindow, path: PathBuf) -> Result<(), String> {
     let preview = drag_preview_png(&path);
+    #[cfg(target_os = "macos")]
+    let preview = macos_preview_png(preview);
     let (tx, rx) = std::sync::mpsc::channel();
+    // The end-of-drag callback, per platform: macOS reports the end through
+    // it (and the command waits below); Windows' DoDragDrop blocks instead.
+    #[cfg(target_os = "macos")]
+    let (ended_tx, ended_rx) = std::sync::mpsc::channel::<()>();
+    #[cfg(target_os = "macos")]
+    let on_end = move |_result, _cursor| {
+        let _ = ended_tx.send(());
+    };
+    #[cfg(windows)]
+    let on_end = |_result, _cursor| {};
     let target = window.clone();
     window
         .run_on_main_thread(move || {
@@ -59,21 +107,95 @@ fn start_native_drag(window: &WebviewWindow, path: PathBuf) -> Result<(), String
                 &target,
                 drag::DragItem::Files(vec![path]),
                 drag::Image::Raw(preview),
-                |_result, _cursor| {},
+                on_end,
                 drag::Options::default(),
             )
             .map_err(|e| format!("cannot start the drag: {e}"));
             let _ = tx.send(result);
         })
         .map_err(|e| format!("cannot start the drag: {e}"))?;
-    rx.recv().map_err(|e| format!("the drag ended unexpectedly: {e}"))?
+    rx.recv().map_err(|e| format!("the drag ended unexpectedly: {e}"))??;
+    #[cfg(target_os = "macos")]
+    {
+        // Ends on the callback, or with Err when AppKit released the drag
+        // source without firing it; the timeout only frees this thread if a
+        // session somehow never reports back.
+        let _ = ended_rx.recv_timeout(DRAG_END_TIMEOUT);
+        release_webview_press(window);
+    }
+    Ok(())
 }
 
-/// Not Windows: a no-op. The `drag` crate's Linux (GTK) path needs a live GTK
-/// drag gesture that the webview's own event handling owns, and macOS is not a
-/// v1 target (SPEC §2), so neither is wired; the dev build on Linux still runs
-/// the Upload list, its previews simply do not drag out.
-#[cfg(not(windows))]
+/// The AppKit message-send bindings and helpers `release_webview_press` uses.
+#[cfg(target_os = "macos")]
+mod appkit {
+    use objc2::encode::{Encode, Encoding};
+
+    /// `NSPoint` (a `CGPoint`), spelled out so no AppKit or Foundation
+    /// bindings come with it.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct CGPoint {
+        pub x: f64,
+        pub y: f64,
+    }
+    // SAFETY: `repr(C)` over two doubles is `CGPoint`'s layout.
+    unsafe impl Encode for CGPoint {
+        const ENCODING: Encoding = Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]);
+    }
+
+    /// `NSEventTypeLeftMouseUp`.
+    pub const LEFT_MOUSE_UP: usize = 2;
+}
+
+/// macOS: tell the webview the mouse button is up. AppKit's drag session
+/// swallows the real mouse-up, so WKWebView would still count the button as
+/// down and turn the next press into a mouse move (the page would see no
+/// `mousedown`). Chromium sends the same synthetic event after a native drag.
+/// A failure to send leaves only that old quirk, so nothing is reported.
+#[cfg(target_os = "macos")]
+fn release_webview_press(window: &WebviewWindow) {
+    let _ = window.with_webview(|webview| {
+        use appkit::{CGPoint, LEFT_MOUSE_UP};
+        use objc2::msg_send;
+        use objc2::runtime::{AnyClass, AnyObject};
+
+        let view = webview.inner().cast::<AnyObject>();
+        let ns_window = webview.ns_window().cast::<AnyObject>();
+        if view.is_null() || ns_window.is_null() {
+            return;
+        }
+        let Some(event_class) = AnyClass::get(c"NSEvent") else { return };
+        // SAFETY: both pointers are live AppKit objects owned by the window,
+        // and this closure runs on the main thread (`with_webview`). The
+        // selectors and argument types are AppKit's documented ones.
+        unsafe {
+            let at: CGPoint = msg_send![ns_window, mouseLocationOutsideOfEventStream];
+            let number: isize = msg_send![ns_window, windowNumber];
+            let event: *mut AnyObject = msg_send![
+                event_class,
+                mouseEventWithType: LEFT_MOUSE_UP,
+                location: at,
+                modifierFlags: 0usize,
+                timestamp: 0.0f64,
+                windowNumber: number,
+                context: std::ptr::null_mut::<AnyObject>(),
+                eventNumber: 0isize,
+                clickCount: 1isize,
+                pressure: 0.0f32
+            ];
+            if !event.is_null() {
+                let _: () = msg_send![view, mouseUp: event];
+            }
+        }
+    });
+}
+
+/// Linux: a no-op. The `drag` crate's GTK path needs a live GTK drag gesture
+/// that the webview's own event handling owns, so it is not wired; the dev
+/// build on Linux still runs the Upload list, its previews simply do not drag
+/// out.
+#[cfg(not(any(windows, target_os = "macos")))]
 fn start_native_drag(_window: &WebviewWindow, _path: PathBuf) -> Result<(), String> {
     Ok(())
 }
@@ -129,6 +251,14 @@ mod tests {
         std::fs::write(&file, webp_sized(512, 512, "x")).unwrap();
         let img = decode(&drag_preview_png(&file));
         assert_eq!((img.width(), img.height()), (PREVIEW_SIDE, PREVIEW_SIDE));
+    }
+
+    #[test]
+    fn macos_preview_is_never_empty_and_always_a_png() {
+        let fallback = decode(&macos_preview_png(Vec::new()));
+        assert_eq!((fallback.width(), fallback.height()), (1, 1));
+        let real = vec![1, 2, 3];
+        assert_eq!(macos_preview_png(real.clone()), real);
     }
 
     #[test]
