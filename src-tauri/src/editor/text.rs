@@ -496,13 +496,15 @@ fn box_and_path(
         let ink = emoji.with_source(fonts, glyph.source, |face| {
             // COLR glyphs ink in font units, bitmap glyphs (SPM-69) in their
             // strike's pixels; `glyph.scale` converts either to px.
-            // A glyph with an SVG drawing (SPM-126) is measured by the SVG's
-            // own ink, the same box it is painted into.
+            // A Noto glyph (SPM-126) is measured by its SVG's own ink, the
+            // same box it is painted into; Noto has no COLR, so one without
+            // a tree has no ink (it never reaches here, `resolve_run` only
+            // hands out glyphs that have one).
             let bounds = match glyph.bitmap_ppem {
-                None => match emoji.svg_glyph(glyph.source, face, glyph.id) {
-                    Some(svg) => Some(svg.bounds()),
-                    None => colour_glyph_bounds(face, glyph.id),
-                },
+                None if emoji.is_noto(glyph.source) => {
+                    emoji.svg_glyph(glyph.source, face, glyph.id).map(|svg| svg.bounds())
+                }
+                None => colour_glyph_bounds(face, glyph.id),
                 Some(ppem) => bitmap_glyph_bounds(face, glyph.id, ppem),
             };
             bounds.map(|(x0, y0, x1, y1)| {
@@ -687,15 +689,20 @@ fn paint_colour(
     let (ox, oy) = (laid.metrics.origin_x, laid.metrics.origin_y);
     for glyph in &laid.colour {
         emoji.with_source(fonts, glyph.source, |face| match glyph.bitmap_ppem {
-            // COLR layers: the painter draws the paint graph in font units.
             None => {
-                // OT-SVG first (SPM-126): resvg draws the font's own SVG,
+                // The bundled Noto (SPM-126): resvg draws the font's own SVG,
                 // font units y down, from the pen origin on the baseline.
-                if let Some(svg) = emoji.svg_glyph(glyph.source, face, glyph.id) {
-                    let pen = Transform::from_translate(ox + glyph.x, oy + glyph.baseline);
-                    svg.paint(canvas, glyph.scale, transform.pre_concat(pen));
+                // It has no COLR, so a glyph without a tree draws nothing
+                // (never an outline: emoji are never monochrome, SPEC §5);
+                // `resolve_run` does not hand such a glyph out.
+                if emoji.is_noto(glyph.source) {
+                    if let Some(svg) = emoji.svg_glyph(glyph.source, face, glyph.id) {
+                        let pen = Transform::from_translate(ox + glyph.x, oy + glyph.baseline);
+                        svg.paint(canvas, glyph.scale, transform.pre_concat(pen));
+                    }
                     return;
                 }
+                // COLR layers: the painter draws the paint graph in font units.
                 let place = Transform::from_scale(glyph.scale, -glyph.scale)
                     .post_translate(ox + glyph.x, oy + glyph.baseline);
                 let mut painter = DrawPainter::new(face, canvas, transform.pre_concat(place));
@@ -1382,6 +1389,58 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The run's glyphs drawn at 100 px, side by side, as raw premultiplied
+    /// RGBA, plus their ids (what the canvas paints for the run).
+    fn draw_run(chain: &EmojiFonts, db: &Database, text: &str) -> (Vec<u16>, Vec<u8>) {
+        let chars: Vec<char> = text.chars().collect();
+        let glyphs = chain.resolve_run(db, &chars, 100.0).unwrap_or_else(|| panic!("{text:?} resolves"));
+        let mut canvas = Pixmap::new(400, 200).unwrap();
+        let mut pen = 20.0;
+        for g in &glyphs {
+            let svg = chain
+                .with_source(db, g.source, |face| chain.svg_glyph(g.source, face, g.id))
+                .flatten()
+                .unwrap_or_else(|| panic!("{text:?} glyph {} has an SVG", g.id.0));
+            svg.paint(&mut canvas, g.scale, Transform::from_translate(pen, 140.0));
+            pen += g.advance;
+        }
+        (glyphs.iter().map(|g| g.id.0).collect(), canvas.data().to_vec())
+    }
+
+    #[test]
+    fn vs16_sequences_draw_the_same_pixels_with_and_without_fe0f() {
+        // SPM-126 VS16 patch: Noto's GSUB has ligature variants with U+FE0F
+        // (mapped to an empty zero-width glyph) after every eligible
+        // component, so a qualified sequence draws exactly what the
+        // unqualified one does. The canvas routes a bare 🏳/❤ to text
+        // (not emoji-presentation), so the unqualified form is resolved
+        // through the font directly.
+        let (db, chain) = (fonts(), noto_chain());
+        for (qualified, bare) in [
+            ("🏳\u{FE0F}\u{200D}🌈", "🏳\u{200D}🌈"),
+            ("❤\u{FE0F}", "❤"),
+            ("☀\u{FE0F}", "☀"),
+            ("1\u{FE0F}\u{20E3}", "1\u{20E3}"),
+            ("👁\u{FE0F}\u{200D}🗨\u{FE0F}", "👁\u{200D}🗨"),
+        ] {
+            let (with_ids, with_pixels) = draw_run(&chain, &db, qualified);
+            let (bare_ids, bare_pixels) = draw_run(&chain, &db, bare);
+            assert_eq!(with_ids, bare_ids, "{qualified:?} shapes to the same glyphs as {bare:?}");
+            assert!(with_pixels == bare_pixels, "{qualified:?} and {bare:?} draw the same pixels");
+            assert!(with_pixels.chunks(4).filter(|p| p[3] > 0).count() > 2000, "{qualified:?} inks");
+        }
+        // End to end through render: the qualified heart is a colour glyph,
+        // not text, and its hidden FE0F glyph adds no advance (same layer
+        // width as the unqualified heart drawn through the font).
+        let out = render(&db, &chain, &spec("❤\u{FE0F}", 100.0)).unwrap();
+        assert!(colours(&out.image).len() > 2, "the qualified heart draws in colour");
+        let heart = chain.resolve_run(&db, &['❤'], 100.0).unwrap();
+        let qualified = chain.resolve_run(&db, &['❤', '\u{FE0F}'], 100.0).unwrap();
+        let total: f32 = qualified.iter().map(|g| g.advance).sum();
+        assert_eq!(total, heart[0].advance, "FE0F adds no advance to the heart");
+        assert!(out.image.width as f32 >= heart[0].advance - 1.0, "the layer is one heart wide");
     }
 
     #[test]

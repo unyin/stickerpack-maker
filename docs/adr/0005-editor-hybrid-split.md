@@ -82,17 +82,28 @@ Every operation needs undo/redo. The owner values the editing feel above all (AD
   approximation of the fallback, not a mismatch the overlay can avoid.
 - Amended 2026-12-11 (SPM-117): "the same font the canvas commits" holds for Noto as one file carrying
   the same artwork twice: WebKit draws its OT-SVG table and the canvas its COLRv1, because WebKit draws
-  COLRv1 as clip-box rectangles. The canvas half of this is superseded by the SPM-126 amendment below,
-  and the WebKit half by its 2026-12-13 measurement.
+  COLRv1 as clip-box rectangles. The canvas half of this is superseded by the SPM-126 amendment below.
+  The WebKit half stands (WebKit draws the SVG table), after the 2026-12-13 amendment below corrected
+  a wrong measurement of it.
 
 ## Amendment (SPM-126, owner decision 2026-12-12)
 
-**The canvas draws the bundled Noto from its OT-SVG table with resvg; the COLRv1 painter is the fallback.**
+**The canvas draws the bundled Noto from its OT-SVG table with resvg; the COLRv1 painter is the fallback (superseded 2026-12-13, see below).**
 
-- Per glyph, the Rust text path slices the glyph's SVG out of the font's table and renders it with resvg (`emoji_svg.rs`). When a glyph has no SVG or the slice fails to parse, the existing COLR painter draws it. Twemoji, custom emoji fonts and the system font are unchanged (`EmojiSource::Noto` marks the bundled font; custom fonts stay on COLR).
+- Per glyph, the Rust text path slices the glyph's SVG out of the font's table and renders it with resvg (`emoji_svg.rs`). When a glyph has no SVG or the slice fails to parse, the existing COLR painter drew it (superseded 2026-12-13: Noto has no COLR now, see the amendment below). Twemoji, custom emoji fonts and the system font are unchanged (`EmojiSource::Noto` marks the bundled font; custom fonts stay on COLR).
 - Why: the hand-written COLRv1 painter mis-drew transforms and gradients (the fire emoji came out blank, among others). This revises the earlier rejection of SVG-in-OpenType on the canvas, for the bundled Noto only; the SPM-117 amendment's "the canvas draws its COLRv1" no longer holds.
-- The font's SVG table also has a fill defect (43 glyphs, 136 uses), fixed by `scripts/patch-noto-svg-fills.py`; COLR, CPAL and outlines are untouched.
-- Measured 2026-12-13: WKWebView draws this font's glyphs from COLR, not from the SVG table. A CPAL-recolouring test (palette changed, SVG table left alone) had 95.8-99.5 % of the ink follow the palette across 8 tested glyphs. This supersedes the SPM-117 amendment's claim that WebKit prefers the SVG table; why WebKit does not use the SVG table is not fully explained. The patch changes only the SVG table, so the overlay is unaffected.
+- The font's SVG table also has a fill defect (43 glyphs, 136 uses), fixed by `scripts/patch-noto-font.py` (named `patch-noto-svg-fills.py` at the time).
+- Measured 2026-12-13: WKWebView drew this font's glyphs from COLR, not from the SVG table, while both were present (a CPAL-recolouring test had 95.8-99.5 % of the ink follow the palette across 8 tested glyphs). Superseded by the SPM-126 amendment of 2026-12-13 below, which drops COLR and CPAL so WebKit draws the SVG table.
+
+## Amendment (SPM-126, 2026-12-13): Noto is SVG-only; WebKit draws the SVG table
+
+**The bundled Noto ships as one SVG-only font (`Noto-SVG.ttf`): the OT-SVG table, no COLR or CPAL, no cmap format-14 subtable.** Owner decision 2026-12-13 (option a, one font).
+
+- Correction: the 2026-12-13 note above, "WKWebView draws this font from COLR, not the SVG table", was wrong as a rule. The Mac test found base + U+FE0F clusters (🏳️‍🌈 ❤️ ☀️ 1️⃣) drawn from Apple Color Emoji, because Noto's cmap lacks U+FE0F. With the COLR and CPAL tables dropped, WebKit draws Noto's SVG table (the earlier CPAL recolouring measurement saw COLR only because COLR was present, and with both tables WebKit blanks the base glyph of the first base + FE0F cluster on a page).
+- The VS16 fix, built into the font by `scripts/patch-noto-font.py`: COLR and CPAL dropped; the format-14 subtable dropped (with it WebKit hands VS16 clusters to Apple Color Emoji); U+FE0F mapped to an empty zero-advance glyph; GSUB ligature variants with that glyph after each FE0F-eligible component (1360), so qualified and unqualified sequences draw identical pixels. Measured on 3134 WebKit cells: none fall to Apple, none blank.
+- The canvas draws Noto from the SVG table only. There is no COLR painter fallback for it: a Noto glyph counts as colour exactly when it has a usable SVG tree, and one without (never the case for the shipped font, a test pins it) is not colour-covered. The COLR painter stays for Twemoji (COLRv0) and custom fonts.
+- Accepted cost: Chromium and WebView2 (the Windows build, the Playwright e2e) cannot draw OT-SVG, so the bundled Noto emoji draw blank in the DOM there. Windows is out of scope; v3 (Electron) will use the upstream COLRv1 font.
+- The script rename: `scripts/patch-noto-svg-fills.py` became `scripts/patch-noto-font.py` (fill fix plus VS16 fix, one pipeline).
 
 ## Amendment (SPM-23, 2026-11-24)
 

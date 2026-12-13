@@ -12,25 +12,30 @@
 //! colour-covers the character it falls back to the text chain like any other
 //! character.
 //!
-//! A glyph the font ships an SVG drawing for (OT-SVG, the bundled Noto only,
-//! SPM-126) is drawn from it with resvg (emoji_svg.rs): the COLRv1 painter
-//! below gets Noto's transforms and gradients wrong. Everything else uses the
-//! COLR painter, which draws the paint graphs of the fonts that have no SVG.
+//! The bundled Noto (`EmojiSource::Noto`) is drawn from its OT-SVG table with
+//! resvg (emoji_svg.rs), and only from that: the shipped font has no COLR or
+//! CPAL (dropped for the WebKit VS16 fix, SPM-126, see public/fonts/README.md),
+//! and a COLRv1 painter drew its transforms and gradients wrong before that.
+//! A Noto glyph is a colour glyph exactly when it has a usable SVG tree; one
+//! the SVG slicer cannot follow counts as not colour-covered, so the run falls
+//! through the chain like any uncovered run (a test pins that the shipped font
+//! has none). Everything else (Twemoji COLRv0, custom and system fonts) uses
+//! the COLR painter below.
 //!
-//! The COLR painter uses ttf-parser's COLR painter (v0 and v1) over
-//! tiny-skia: each layer's outline filled with its CPAL colour or gradient,
-//! with the clip, transform and composite-mode stacks the COLRv1 paint
-//! graph needs. Angular sweep gradients have no tiny-skia rasteriser; the
+//! The COLR painter (Twemoji, custom fonts) uses ttf-parser's COLR painter (v0
+//! and v1) over tiny-skia: each layer's outline filled with its CPAL colour or
+//! gradient, with the clip, transform and composite-mode stacks the COLRv1
+//! paint graph needs. Angular sweep gradients have no tiny-skia rasteriser; the
 //! bundled fonts use none (a guard test pins that). Since SPM-69 a font that
-//! carries its colour as bitmaps instead is painted too: CBDT/CBLC (PNG
-//! formats 17-19) and PNG sbix both come back from ttf-parser as PNG
-//! payloads, so one decode path serves both — the strike nearest at or above
-//! the text's size is chosen (the largest when none is that big), scaled and
-//! composited in the same tiny-skia path, top-left placed by the strike's own
-//! metrics. Large emoji therefore upscale from the font's biggest strike and
-//! look slightly soft where it tops out at 96 px (SPEC §6). A font whose only
-//! colour is SVG-in-OpenType stays uncovered (rejected, §9): SVG only draws
-//! glyphs the font also colour-covers through COLR.
+//! carries its colour as bitmaps instead is painted too: CBDT/CBLC (PNG formats
+//! 17-19) and PNG sbix both come back from ttf-parser as PNG payloads, so one
+//! decode path serves both — the strike nearest at or above the text's size is
+//! chosen (the largest when none is that big), scaled and composited in the
+//! same tiny-skia path, top-left placed by the strike's own metrics. Large
+//! emoji therefore upscale from the font's biggest strike and look slightly
+//! soft where it tops out at 96 px (SPEC §6). A custom font whose only colour
+//! is SVG-in-OpenType stays uncovered (rejected, §9): the SVG path serves the
+//! bundled Noto alone.
 //!
 //! Emoji runs (ZWJ sequences, flags, keycaps, skin tones) are SHAPED with
 //! rustybuzz (SPM-79), and only they are: it applies the chain font's GSUB
@@ -67,8 +72,9 @@ pub enum EmojiSource {
     /// custom style's file read from its stored path.
     Bytes(Arc<Vec<u8>>),
     /// The bundled Noto (SPM-126): font bytes like `Bytes`, but its glyphs are
-    /// drawn from the font's OT-SVG table with resvg (emoji_svg.rs). Only
-    /// the app's own Noto may be this; a custom font stays `Bytes`.
+    /// drawn from the font's OT-SVG table with resvg (emoji_svg.rs); the font
+    /// has no COLR. Only the app's own Noto may be this; a custom font stays
+    /// `Bytes`.
     Noto(Arc<Vec<u8>>),
     /// A system font face (Apple Color Emoji, Segoe UI Emoji, an installed Noto), by fontdb id.
     System(fontdb::ID),
@@ -109,16 +115,29 @@ impl EmojiFonts {
         }
     }
 
+    /// The font bytes when chain source `index` is the bundled Noto (SPM-126),
+    /// else `None`. The one place that tells Noto from the other sources.
+    fn noto_bytes(&self, index: usize) -> Option<&[u8]> {
+        match &self.sources[index] {
+            EmojiSource::Noto(bytes) => Some(bytes.as_slice()),
+            EmojiSource::Bytes(_) | EmojiSource::System(_) => None,
+        }
+    }
+
+    /// Whether chain source `index` is the bundled Noto, whose glyphs have an
+    /// SVG drawing and no COLR (SPM-126).
+    pub(super) fn is_noto(&self, index: usize) -> bool {
+        self.noto_bytes(index).is_some()
+    }
+
     /// The glyph's OT-SVG drawing when the chain source `index` is the bundled
     /// Noto and its SVG table has a usable document for the glyph (SPM-126),
     /// parsed once and cached; `None` for every other source (custom fonts,
-    /// Twemoji, system fonts) and for a glyph without one, which keep the COLR
-    /// painter. Layout bounds and painting both ask this, so they agree.
+    /// Twemoji, system fonts), which use the COLR painter. For Noto, `None`
+    /// means the glyph draws nothing: layout bounds and painting both ask this,
+    /// so they agree, and `resolve_run` never hands out such a glyph.
     pub(super) fn svg_glyph(&self, index: usize, face: &Face, id: GlyphId) -> Option<Arc<SvgGlyph>> {
-        match &self.sources[index] {
-            EmojiSource::Noto(bytes) => emoji_svg::glyph(bytes, face, id),
-            EmojiSource::Bytes(_) | EmojiSource::System(_) => None,
-        }
+        self.noto_bytes(index).and_then(|bytes| emoji_svg::glyph(bytes, face, id))
     }
 
     /// Resolve an emoji run (all characters in the run domain, SPM-20) into
@@ -136,8 +155,9 @@ impl EmojiFonts {
             // An unloadable source or a face that does not colour-cover the
             // run yields None and the chain moves on; the first source that
             // colour-covers it wins.
+            let noto = self.noto_bytes(index);
             if let Some(glyphs) =
-                self.with_source(fonts, index, |face| resolve_in(face, index, run, size)).flatten()
+                self.with_source(fonts, index, |face| resolve_in(face, index, noto, run, size)).flatten()
             {
                 return Some(glyphs);
             }
@@ -182,13 +202,15 @@ pub(super) fn png_strike<'a>(
 }
 
 /// Resolve a run against one face, or `None` when the face does not
-/// colour-cover it (see `EmojiFonts::resolve_run`).
+/// colour-cover it (see `EmojiFonts::resolve_run`). `noto` carries the font
+/// bytes when the face is the bundled Noto, whose colour glyphs are the ones
+/// with a usable SVG tree.
 ///
 /// The run is SHAPED with rustybuzz (SPM-79): it runs the font's GSUB
 /// ligatures (Noto, Twemoji, custom fonts) and its AAT `morx` tables (Apple
 /// Color Emoji has no GSUB at all) through one path. Only emoji runs are
 /// shaped; ordinary text layout stays unshaped (SPM-9's line, SPM-116).
-fn resolve_in(face: &rustybuzz::Face, source: usize, run: &[char], size: f32) -> Option<Vec<EmojiGlyph>> {
+fn resolve_in(face: &rustybuzz::Face, source: usize, noto: Option<&[u8]>, run: &[char], size: f32) -> Option<Vec<EmojiGlyph>> {
     let upem = face.units_per_em() as f32;
     // Advances are font units whatever the ink is, so they scale by the em.
     let em = size / upem;
@@ -225,10 +247,15 @@ fn resolve_in(face: &rustybuzz::Face, source: usize, run: &[char], size: f32) ->
         let covered = &run[start.min(run.len())..end.min(run.len())];
         // COLR layers are preferred — sharp at any size — and since SPM-69 a
         // PNG bitmap strike stands in for them: the glyph's ink is then the
-        // strike's pixels, scaled from the strike rather than the em. A
-        // notdef or monochrome glyph has neither, so it is no colour glyph.
+        // strike's pixels, scaled from the strike rather than the em. The
+        // bundled Noto has neither: its ink is the SVG tree (SPM-126), in font
+        // units like COLR. A notdef, monochrome or SVG-less glyph has none of
+        // these, so it is no colour glyph (the VS16 glyph `uniFE0F` and the
+        // other zero-width helpers land here and are skipped as ignorable).
         let ink = if id == GlyphId(0) {
             None
+        } else if let Some(bytes) = noto {
+            emoji_svg::glyph(bytes, face, id).map(|_| (em, None))
         } else if face.is_color_glyph(id) {
             Some((em, None))
         } else {
@@ -730,7 +757,7 @@ fn outline_path(face: &Face, id: GlyphId) -> Option<SkiaPath> {
 
 /// The bundled emoji fonts' asset paths (SPM-17's files in public/fonts,
 /// which vite copies into dist/, the app's frontendDist).
-pub(crate) const BUNDLED_NOTO: &str = "fonts/Noto-COLRv1-SVG.ttf";
+pub(crate) const BUNDLED_NOTO: &str = "fonts/Noto-SVG.ttf";
 pub(crate) const BUNDLED_TWEMOJI: &str = "fonts/Twemoji_COLRv0.ttf";
 
 /// The bundled fonts' bytes for tests (SPM-17's committed assets under
@@ -770,23 +797,33 @@ mod tests {
 
     /// The module's sweep limit, pinned: tiny-skia has no angular-gradient
     /// rasteriser, so the day a bundled font starts sweeping, this fails
-    /// before anything ships. Walks every colour glyph of both fonts.
+    /// before anything ships. Walks every colour glyph of Twemoji, the only
+    /// bundled font with COLR (the Noto check is the test below).
     #[test]
     fn the_bundled_fonts_sweep_nothing() {
-        // Twemoji is COLRv0 since SPM-117, so only Noto exercises the COLRv1
-        // gradient paths here.
-        for name in [BUNDLED_NOTO, BUNDLED_TWEMOJI] {
-            let bytes = bundled_bytes(name);
-            let face = Face::parse(&bytes, 0).unwrap();
-            let mut probe = KindProbe { sweeps: false };
-            for id in 0..face.number_of_glyphs() {
-                let id = GlyphId(id);
-                if face.is_color_glyph(id) {
-                    face.paint_color_glyph(id, 0, RgbaColor::new(0, 0, 0, 255), &mut probe);
-                }
+        // Twemoji is COLRv0 since SPM-117, so this walks no COLRv1 paint graph
+        // of ours; it stays as the guard for the day a COLRv1 font is bundled.
+        let bytes = bundled_bytes(BUNDLED_TWEMOJI);
+        let face = Face::parse(&bytes, 0).unwrap();
+        let mut probe = KindProbe { sweeps: false };
+        for id in 0..face.number_of_glyphs() {
+            let id = GlyphId(id);
+            if face.is_color_glyph(id) {
+                face.paint_color_glyph(id, 0, RgbaColor::new(0, 0, 0, 255), &mut probe);
             }
-            assert!(!probe.sweeps, "{name} uses a sweep gradient, which we cannot rasterise");
         }
+        assert!(!probe.sweeps, "{BUNDLED_TWEMOJI} uses a sweep gradient, which we cannot rasterise");
+    }
+
+    /// The SVG-only contract of the bundled Noto (SPM-126): no COLR and no
+    /// CPAL, so its colour comes from the OT-SVG table alone.
+    #[test]
+    fn the_bundled_noto_has_no_colr_or_cpal() {
+        let bytes = bundled_bytes(BUNDLED_NOTO);
+        let face = Face::parse(&bytes, 0).unwrap();
+        let raw = face.raw_face();
+        assert!(raw.table(ttf_parser::Tag::from_bytes(b"COLR")).is_none(), "Noto has a COLR table");
+        assert!(raw.table(ttf_parser::Tag::from_bytes(b"CPAL")).is_none(), "Noto has a CPAL table");
     }
 
     /// The chain walk: an unloadable first font and one that does not

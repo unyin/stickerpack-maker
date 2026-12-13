@@ -1,13 +1,15 @@
 //! The bundled Noto's glyphs drawn from its OT-SVG table with resvg (SPM-126),
 //! Tauri-free like the rest of the editor core (ADR-0005).
 //!
-//! Why: the COLRv1 painter (emoji.rs) gets the bundled Noto's paint graphs
-//! wrong (transforms, gradients: 🔥 blank, 🌍 missing blue, 🏳️‍🌈 mirrored). The
-//! bundled `Noto-COLRv1-SVG.ttf` also carries an SVG document for every
-//! colour glyph (SPM-117), and resvg draws those like a browser does. Only
-//! that font takes this path (`EmojiSource::Noto`): a user's custom emoji
-//! font, the COLRv0 Twemoji and the system fonts keep the COLR and bitmap
-//! painters, as does a Noto glyph without a usable SVG.
+//! Why: a COLRv1 painter got Noto's paint graphs wrong (transforms, gradients:
+//! 🔥 blank, 🌍 missing blue, 🏳️‍🌈 mirrored). The bundled `Noto-SVG.ttf`
+//! carries an SVG document for every colour glyph and no COLR or CPAL (both
+//! dropped for the WebKit VS16 fix, see public/fonts/README.md), and resvg
+//! draws those documents like a browser does. Only that font takes this path
+//! (`EmojiSource::Noto`): a user's custom emoji font, the COLRv0 Twemoji and
+//! the system fonts keep the COLR and bitmap painters. A Noto glyph without a
+//! usable SVG has no colour drawing at all: it is not colour-covered, so a run
+//! containing it falls through the chain (emoji.rs `resolve_in`).
 //!
 //! The documents are font units, y down, baseline at y = 0. Two shapes occur:
 //! - Most emoji (flags, people, faces) have their own small per-glyph
@@ -22,8 +24,8 @@
 //!   to the whole-tree render. The gunzipped text (~14 MB) is held for the
 //!   process lifetime. A glyph the slicer cannot follow (a `<style>`, a CDATA,
 //!   a reference it cannot find) is NOT parsed whole (that costs ~90 MB per
-//!   cached glyph): it has no SVG, so layout bounds and painting both fall
-//!   back to the COLR painter. A test asserts the shipped font never does.
+//!   cached glyph): it has no SVG, so `glyph` returns `None` (see above). A
+//!   test asserts the shipped font never does.
 //!
 //! Known limits of the slicer, neither present in the shipped font: it cannot
 //! tell attribute text from character data (an `id="x"` inside a `<text>`
@@ -84,7 +86,7 @@ impl SvgGlyph {
 
 /// The SVG for glyph `id` of the bundled Noto (`face` is that font parsed),
 /// parsed once and cached; `None` when the font has no usable SVG document
-/// for it (the caller falls back to the COLR painter).
+/// for it (the glyph then counts as not colour-covered).
 pub(super) fn glyph(bytes: &[u8], face: &Face, id: GlyphId) -> Option<Arc<SvgGlyph>> {
     static NOTO: OnceLock<NotoSvgCache> = OnceLock::new();
     // The cheap negative first.
@@ -446,9 +448,10 @@ mod tests {
     #[test]
     fn every_svg_glyph_of_the_shipped_font_yields_a_tree() {
         // The slicer has no whole-document fallback (it would cost ~90 MB per
-        // glyph): a glyph it cannot slice paints through COLR instead. For
-        // the shipped font that must never happen, so every glyph of the
-        // shared giant slices and every SVG-bearing glyph parses.
+        // glyph): a glyph it cannot slice counts as not colour-covered (Noto
+        // has no COLR to fall back on). For the shipped font that must never
+        // happen, so every glyph of the shared giant slices and every
+        // SVG-bearing glyph parses.
         let bytes = noto();
         let face = Face::parse(&bytes, 0).unwrap();
         let cache = NotoSvgCache::new(fingerprint(&bytes));
