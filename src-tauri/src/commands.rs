@@ -11,6 +11,7 @@ use serde::Serialize;
 use tauri::{Manager, Runtime, State};
 
 use crate::config::{AppConfig, EmojiStyle, ScrollMode};
+use crate::editor::emoji::{BUNDLED_NOTO, BUNDLED_TWEMOJI};
 use crate::pack_commands::LibraryLock;
 use crate::{editor, library, ml, SharedConfig};
 
@@ -296,11 +297,6 @@ pub fn open_licence_texts(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 // ---- The text renderer's emoji chain (SPM-20) ----
-
-/// The bundled emoji fonts' asset paths (SPM-17's files in public/fonts,
-/// which vite copies into dist/, the app's frontendDist).
-const BUNDLED_NOTO: &str = "fonts/Noto-COLRv1.ttf";
-const BUNDLED_TWEMOJI: &str = "fonts/Twemoji_COLRv1.ttf";
 
 /// A bundled emoji font's bytes, cached for the process: the embedded
 /// frontendDist asset at release (AssetResolver — no installer growth; the
