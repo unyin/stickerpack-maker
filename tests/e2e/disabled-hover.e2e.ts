@@ -6,6 +6,7 @@
 // test: the element under the control's centre is the control (or inside it).
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
+import { FILES, KEYS } from "./harness/platform-text";
 import { FIX } from "./harness/editor";
 import { Pm } from "./harness/pack-manager";
 import type { Locator, Page } from "playwright-core";
@@ -52,8 +53,8 @@ async function expectHoverable(control: Locator, name: string, reason: string): 
 
 e2e("[SPM-102] Editor: disabled Undo, Redo and Crop take the pointer, so their title can show", async (e) => {
   await e.openImage(FIX.square);
-  await expectHoverable(e.btn("Undo"), "Undo", "Undo (Ctrl+Z) — Nothing to step back to yet");
-  await expectHoverable(e.btn("Redo"), "Redo", "Redo (Ctrl+Y) — Nothing to step forward to yet");
+  await expectHoverable(e.btn("Undo"), "Undo", `Undo (${KEYS.undo}) — Nothing to step back to yet`);
+  await expectHoverable(e.btn("Redo"), "Redo", `Redo (${KEYS.redo}) — Nothing to step forward to yet`);
   await expectHoverable(e.btn("Crop"), "Crop", "Crop to 512×512 — Everything is already inside the 512×512 box.");
 });
 
@@ -178,7 +179,7 @@ e2e("[SPM-102] Editor: Save and the Long/Short side select take the pointer whil
   await e.answerDialog(FIX.small);
   await e.page.locator("button.editor-cell-add").click();
   await e.page.waitForFunction(() => (document.querySelector('button[data-tooltip^="Save"]') as HTMLButtonElement)?.getAttribute("aria-disabled") === "true");
-  await expectHoverable(e.btn("Save"), "Save", "Save… (Ctrl+S) — Save the canvas as a sticker in a pack");
+  await expectHoverable(e.btn("Save"), "Save", `Save… (${KEYS.save}) — Save the canvas as a sticker in a pack`);
   await expectHoverable(
     e.page.locator('select[data-slot="native-select"]').first(),
     "the Long/Short side select",
@@ -205,7 +206,7 @@ e2e("[SPM-102] Pack Manager: a disabled Upload… and a Missing sticker's Open i
   await pm.refreshButton.click();
   await pm.settle(400);
   await pm.openUploadList();
-  await expectHoverable(pm.page.locator(".ul-open").nth(1), "Open in explorer", "This sticker's file is Missing; replace it first.");
+  await expectHoverable(pm.page.locator(".ul-open").nth(1), FILES.button, "This sticker's file is Missing; replace it first.");
 });
 
 // [SPM-93] layout evidence: rendering a Button as disabled (focusable-when-disabled, the styled tooltip) must not change its

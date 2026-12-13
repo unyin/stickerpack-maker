@@ -19,16 +19,8 @@
 // var(--font-emoji).
 
 import { readCustomEmojiFont, setEmojiStyle, type EmojiStyle } from "./api";
+import { isMacPlatform } from "./platform";
 import { errorMessage } from "./ui";
-
-/**
- * Whether the webview runs on macOS (SPM-79). WKWebView's user agent always
- * says "Macintosh" (even on Apple Silicon); WebView2 on Windows never does.
- * `navigator.platform` is deprecated, so the user agent is the signal.
- */
-export function isMacPlatform(): boolean {
-  return typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent);
-}
 
 /** The platform's system emoji font, which the "windows" style draws with. */
 export function systemEmojiFont(mac: boolean = isMacPlatform()): string {

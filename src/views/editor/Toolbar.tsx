@@ -17,6 +17,7 @@ import { editorController as controller } from "../../editor/app/editor-controll
 import { Tip } from "../../components/Tip";
 import { fillToBox, fitToBox, scaleLongestSide, type ResizeSide } from "../../editor/model/document";
 import { saveBlocker } from "../../editor/save";
+import { primaryShortcutLabel } from "../../platform";
 import { sizeToolBlocker, type SizeTool } from "../../editor/view/geometry";
 import { enteredOf, useControllerVersion } from "./store";
 import { blockedTitle } from "./titles";
@@ -28,10 +29,10 @@ import { blockedTitle } from "./titles";
  */
 let typedSide = "";
 
-const saveStem = "Save… (Ctrl+S)";
-const undoStem = "Undo (Ctrl+Z)";
+const saveStem = `Save… (${primaryShortcutLabel("save")})`;
+const undoStem = `Undo (${primaryShortcutLabel("undo")})`;
 const undoTitle = `${undoStem} — Step back: the selection's own steps first, then the document's changes`;
-const redoStem = "Redo (Ctrl+Y)";
+const redoStem = `Redo (${primaryShortcutLabel("redo")})`;
 const redoTitle = `${redoStem} — Step forward again: the selection's own steps first, then the document's changes`;
 // The select's Name stem (the §2 title contract): its aria-label and the
 // tooltip's name come from this one string.

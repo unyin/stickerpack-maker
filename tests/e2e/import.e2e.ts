@@ -13,6 +13,7 @@
 // question, the decode, the layer and the history — never the stub.
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
+import { KEYS } from "./harness/platform-text";
 import { FIX, type Ed } from "./harness/editor";
 
 /**
@@ -33,7 +34,7 @@ const dialog = (e: Ed) => e.page.locator("[data-slot=dialog-content]");
 e2e("[#6c] the Paste button: a clipboard image becomes a selected \"Pasted image\" layer as one undo step, and a clipboard the webview refuses says why and adds nothing", async (e) => {
   await e.openImage(FIX.photo);
   expect(await e.activeToolTab()).toBe("Select");
-  const paste = e.btn("Paste (Ctrl+V)");
+  const paste = e.btn(`Paste (${KEYS.paste})`);
   expect(await paste.isEnabled()).toBe(true);
 
   // ---- an image on the clipboard: the real handler pastes it ----
@@ -61,7 +62,7 @@ e2e("[#6c] the Paste button: a clipboard image becomes a selected \"Pasted image
     };
   });
   await paste.click();
-  const refusal = "The clipboard can't be read here: press Ctrl+V to paste an image.";
+  const refusal = `The clipboard can't be read here: press ${KEYS.paste} to paste an image.`;
   expect(await e.until(() => e.say(), (t) => t === refusal)).toBe(refusal);
   expect(await e.layers(), "no layer from a refused read").toHaveLength(2);
   expect(await e.actions()).toEqual(["Opened image", "Paste image"]);
@@ -100,7 +101,7 @@ e2e("[#38d] the import cap holds for Add image as layer… and for the Paste but
   expect(await e.actions()).toEqual(["Opened image", "Add image as layer"]);
 
   // ---- the Paste button, same cap: Cancel refuses ----
-  const paste = e.btn("Paste (Ctrl+V)");
+  const paste = e.btn(`Paste (${KEYS.paste})`);
   await clipboardImage(e, FIX.huge);
   await paste.click();
   await dlg.waitFor();

@@ -8,6 +8,7 @@ import { Icon } from "../../react/Icon";
 import { Tip } from "../../components/Tip";
 import { useMounted } from "../../react/use-mounted";
 import type { PackView, StickerView } from "../api";
+import { fileManagerText, modifierClickLabel } from "../../platform";
 import { emojiCount, emojiWarning, EMOJI_MAX } from "../model/emoji";
 import {
   combinedSize,
@@ -95,7 +96,7 @@ export function EmptyPanel({ reorder }: { reorder: boolean }) {
           Press Esc or Done to finish.
         </p>
       ) : (
-        <p>Click a sticker to see its details. Ctrl+click adds or removes one, Shift+click selects a range, Esc clears.</p>
+        <p>Click a sticker to see its details. {modifierClickLabel("+")} adds or removes one, Shift+click selects a range, Esc clears.</p>
       )}
       <p className="muted">Drop PNG or WEBP stickers onto the pack to add them at the end.</p>
     </div>
@@ -104,6 +105,7 @@ export function EmptyPanel({ reorder }: { reorder: boolean }) {
 
 /** Detail panel: one sticker (SPEC §5). */
 export function DetailPanel({ sticker, previews, actions }: { sticker: StickerView; previews: Previews; actions: PanelActions }) {
+  const files = fileManagerText();
   const missing = sticker.missing;
   // `emoji`: the box's text, so its count and warning follow every keystroke.
   // The box itself is uncontrolled: the handlers write its value, as they did.
@@ -237,13 +239,13 @@ export function DetailPanel({ sticker, previews, actions }: { sticker: StickerVi
         <PanelAction
           label={
             <>
-              {"Open in explorer"}
+              {files.button}
               <Icon name="external" />
             </>
           }
           onClick={() => actions.reveal(sticker)}
           reason={missingReason}
-          title="Open the pack folder in Explorer with this file selected"
+          title={files.panelFileTitle}
         />
         <PanelAction label="Delete" onClick={() => actions.remove([sticker])} reason={null} title="Delete this sticker (Delete key)" variant="danger" />
       </div>
@@ -253,6 +255,7 @@ export function DetailPanel({ sticker, previews, actions }: { sticker: StickerVi
 
 /** Aggregate panel: several stickers; exactly Send to pack and Delete (SPEC §5). */
 export function AggregatePanel({ stickers, actions }: { stickers: StickerView[]; actions: PanelActions }) {
+  const files = fileManagerText();
   return (
     <div className="pm-aggregate">
       <h2>{`${stickerCountText(stickers.length)} selected`}</h2>
@@ -266,13 +269,14 @@ export function AggregatePanel({ stickers, actions }: { stickers: StickerView[];
         />
         <PanelAction label="Delete" onClick={() => actions.remove(stickers)} reason={null} title="Delete these stickers (Delete key)" variant="danger" />
       </div>
-      <p className="muted pm-hint">Edit, Replace and Open in explorer work on one sticker: click a single sticker.</p>
+      <p className="muted pm-hint">{files.oneStickerHint}</p>
     </div>
   );
 }
 
 /** Thumbnail panel: the same paradigm minus emoji and position (SPEC §5). */
 export function ThumbnailPanel({ view, previews, actions }: { view: PackView; previews: Previews; actions: PanelActions }) {
+  const files = fileManagerText();
   const name = view.pack.thumbnail;
   const file = view.thumbnailFile;
   const format = thumbnailFormat(name);
@@ -320,13 +324,13 @@ export function ThumbnailPanel({ view, previews, actions }: { view: PackView; pr
         <PanelAction
           label={
             <>
-              {"Open in explorer"}
+              {files.button}
               <Icon name="external" />
             </>
           }
           onClick={() => actions.revealThumbnail()}
           reason={file ? null : "There is no thumbnail file to show"}
-          title="Open the pack folder in Explorer with the thumbnail selected"
+          title={files.panelThumbnailTitle}
         />
       </div>
     </div>

@@ -24,6 +24,7 @@
 import { expect } from "bun:test";
 import type { Locator } from "playwright-core";
 import { e2e } from "./harness/test";
+import { KEYS } from "./harness/platform-text";
 import { FIX, LEFT_TOOLS_CLIP_HEIGHT, type Ed } from "./harness/editor";
 
 type BodyBox = { top: number; bottom: number; scrollTop: number; scrollHeight: number; clientHeight: number; clientWidth: number; scrollWidth: number; scroll: string | null };
@@ -74,7 +75,7 @@ e2e(
     expect(body.scrollWidth, "the body keeps the 192px panel's inner width").toBeLessThanOrEqual(body.clientWidth);
 
     // The last control of the category: the clipboard's Paste button.
-    const paste = e.btn("Paste (Ctrl+V)");
+    const paste = e.btn(`Paste (${KEYS.paste})`);
     const before = await boxOf(e, paste);
     // The body's VISIBLE bottom: inside its 1px border (as the 600-floor check below measures it).
     const visibleBottom = await bodyLoc(e, ".editor-tools").evaluate((el) => el.getBoundingClientRect().top + el.clientTop + el.clientHeight);
@@ -93,7 +94,7 @@ e2e(
     // handler deterministically reports that in the message row.
     await paste.click();
     await e.settle(200);
-    expect(await e.say()).toBe("No image data on the clipboard. Copied an image file? Press Ctrl+V.");
+    expect(await e.say()).toBe(`No image data on the clipboard. Copied an image file? Press ${KEYS.paste}.`);
 
     // The real window floor (tauri.conf.json minHeight 600), on every platform: scroll each category's body to its
     // end and the category's last control must then lie fully inside the body's visible rect, so nothing is clipped

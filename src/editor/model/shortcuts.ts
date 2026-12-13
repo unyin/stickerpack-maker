@@ -6,17 +6,18 @@
 // own copy) to the matcher.
 //
 // Pure decisions only: the CALLER owns the guard that shortcuts are live
-// (no text field or typing overlay has focus), like Delete and Ctrl+Z today.
+// (no text field or typing overlay has focus), like Delete and Cmd/Ctrl+Z today.
 // `shortcutOf` maps an event to an action and applies the table's own rules:
 //
 // - Bare keys only: any Ctrl, Alt or Meta held returns null, so the modified
-//   shortcuts (Ctrl+Z/Y/X/V/S, …) are unchanged.
+//   shortcuts (Cmd/Ctrl+Z/Y/X/V/S, …) are unchanged.
 // - Shift is part of a binding (E vs Shift+E), so a key with an unbound
 //   Shift returns null rather than falling back to its bare binding.
 // - Case is ignored when comparing letters and `shiftKey` alone decides the
 //   Shift+E pair: CapsLock changes the letter's case but not `shiftKey`, so
 //   it never changes which tool a key activates.
 // - Auto-repeat keydowns are ignored: holding a key must not re-fire.
+import { isMacPlatform, isPrimaryModifier } from "../../platform";
 import type { CanvasTool } from "./tools";
 
 /** What a bound key activates: a canvas tool, or the right panel's Text category. */
@@ -66,6 +67,18 @@ export function shortcutOf(
   const key = event.key.toLowerCase();
   const binding = table.find((b) => b.key.toLowerCase() === key && b.shift === event.shiftKey);
   return binding?.action ?? null;
+}
+
+/** Undo or Redo from a key event: the primary modifier (Cmd on a Mac) with Z, Y or Shift+Z (SPEC §6). */
+export function historyShortcutOf(
+  e: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
+  mac: boolean = isMacPlatform(),
+): "undo" | "redo" | null {
+  if (!isPrimaryModifier(e, mac)) return null;
+  const key = e.key.toLowerCase();
+  if (key === "z") return e.shiftKey ? "redo" : "undo";
+  // Cmd+Y stays live on a Mac next to the shown Shift+Cmd+Z (owner, 2026-12-11).
+  return key === "y" ? "redo" : null;
 }
 
 /** The binding's shortcut text for a tooltip ("V", "Shift+E"), or null when it has none. */
