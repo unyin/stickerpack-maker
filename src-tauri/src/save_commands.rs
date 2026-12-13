@@ -374,6 +374,28 @@ mod tests {
     }
 
     #[test]
+    fn a_save_into_a_full_pack_is_refused_and_the_999th_is_accepted() {
+        let mut lib = Lib::new();
+        let pack = create_pack(&mut lib.conn, lib.dir.path(), "Cats", None).unwrap();
+        let png = encoded(&sticker_image(8), SaveFormat::Png);
+        let append = SaveTarget::Append { pack_id: pack.id };
+        // One staged source, imported 998 times, then the Editor's save is the 999th.
+        let source = lib.dir.path().join("fill.png");
+        fs::write(&source, &png.bytes).unwrap();
+        let fill = vec![library::stickers::NewSticker { path: source, emoji_string: String::new() }; 998];
+        library::stickers::add_stickers(&mut lib.conn, lib.dir.path(), pack.id, &fill, None).unwrap();
+        let last = write_sticker(&mut lib.conn, lib.dir.path(), append, &png, "").unwrap();
+        assert_eq!(last.file_name, "999.png");
+        let err = write_sticker(&mut lib.conn, lib.dir.path(), append, &png, "").unwrap_err();
+        assert_eq!(err, "You are 879 stickers over the 120-sticker limit; this pack can't take any more.");
+        assert_eq!(load_stickers(&lib.conn, pack.id).unwrap().len(), 999);
+        assert!(!lib.dir.path().join("cats").join("1000.png").exists());
+        // Replace never adds: it still works in a full pack.
+        let replaced = write_sticker(&mut lib.conn, lib.dir.path(), SaveTarget::Replace { sticker_id: last.id }, &png, "").unwrap();
+        assert_eq!(replaced.id, last.id);
+    }
+
+    #[test]
     fn saves_append_at_the_pack_end_with_order_encoded_names() {
         let mut lib = Lib::new();
         let pack = create_pack(&mut lib.conn, lib.dir.path(), "Cats", None).unwrap();

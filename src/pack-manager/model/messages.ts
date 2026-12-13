@@ -77,10 +77,12 @@ export const GO_LIVE_CONFIRMATION =
 export const SHORT_NAME_LOCKED = "Locked: a Live pack's Short Name cannot change (Telegram short names are permanent).";
 
 /** The over-the-pack-cap banner (warn only, SPEC §3), or null under the cap. */
-export function packSizeText(count: number, subject = "This pack"): string | null {
-  return count > PACK_MAX_STICKERS
-    ? `${subject} has ${count} stickers; Telegram allows at most ${PACK_MAX_STICKERS}. Remove ${count - PACK_MAX_STICKERS} before uploading.`
-    : null;
+export function packSizeText(count: number, subject?: string): string | null {
+  if (count <= PACK_MAX_STICKERS) return null;
+  const over = count - PACK_MAX_STICKERS;
+  const amount = `${over} ${over === 1 ? "sticker" : "stickers"} over the ${PACK_MAX_STICKERS}-sticker limit`;
+  // The Send to pack report appends this after "Copied …", so it names the target; elsewhere the open pack is the subject.
+  return `${subject ? `${subject} is` : "You are"} ${amount}. Remove ${over === 1 ? "it" : "them"} before uploading.`;
 }
 
 export function warningText(warning: Warning | null, subject?: string): string | null {

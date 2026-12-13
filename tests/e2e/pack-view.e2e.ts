@@ -738,16 +738,61 @@ e2e("[PV-14] over 120 stickers: the count warns with the reason, not ready to go
   await pm.showList();
   const row = (await pm.rows()).find((r) => r.title === "Big")!;
   expect(row.status).toBe("121 / 120");
-  expect(row.statusTitle).toBe("121 stickers: Telegram allows at most 120");
+  expect(row.statusTitle).toBe("You are 1 sticker over the 120-sticker limit. Remove it before uploading.");
   await pm.openByRowClick("Big");
   expect(await pm.stickerCount()).toBe("121 stickers");
   expect(await pm.countWarns()).toBe(true);
-  const warn = "This pack has 121 stickers; Telegram allows at most 120. Remove 1 before uploading.";
+  const warn = "You are 1 sticker over the 120-sticker limit. Remove it before uploading.";
   expect(await pm.title(pm.page.locator(".pm-sticker-count"))).toBe(warn);
   // Upload stays available (the cap is a warning, not a block) but is not green.
   expect(await pm.uploadButton.isEnabled()).toBe(true);
   expect(await pm.uploadButton.getAttribute("class")).not.toContain("tone-success");
   expect(await pm.title(pm.uploadButton)).toBe("Upload… — Every sticker in order with its emoji, for uploading through @Stickers");
+});
+
+e2e("[PV-14b] Add images… past the 999 hard cap is refused whole with the core's message; the 999th still fits", async (e) => {
+  const pm = new Pm(e);
+  await pm.run((b) => b.addBigPack("Big", "big", 998), null);
+  await pm.showList();
+  await pm.openByRowClick("Big");
+  expect(await pm.stickerCount()).toBe("998 stickers");
+  // Two valid files do not fit (only one more does): nothing is added, not even the first.
+  await e.answerDialog(["C:\\fixtures\\wide.png", "C:\\fixtures\\square.png"]);
+  await pm.addImagesButton.click();
+  await pm.settle(600);
+  expect(await pm.message()).toBe("Adding 2 would put you 880 stickers over the 120-sticker limit; this pack can't take that many more.");
+  expect(await pm.stickerCount()).toBe("998 stickers");
+  expect(await pm.run((b) => b.stickers.filter((s: any) => s.packId === b.packs.find((p: any) => p.title === "Big").id).length, null)).toBe(998);
+  // One file fits and reaches exactly 999; the 120 warning still shows.
+  await e.answerDialog(["C:\\fixtures\\wide.png"]);
+  await pm.addImagesButton.click();
+  await pm.settle(600);
+  expect(await pm.stickerCount()).toBe("999 stickers");
+  expect(await pm.countWarns()).toBe(true);
+  // A full pack refuses even one.
+  await e.answerDialog(["C:\\fixtures\\square.png"]);
+  await pm.addImagesButton.click();
+  await pm.settle(600);
+  expect(await pm.message()).toBe("You are 879 stickers over the 120-sticker limit; this pack can't take any more.");
+  expect(await pm.stickerCount()).toBe("999 stickers");
+});
+
+e2e("[PV-14c] Send to pack… into a pack that cannot hold them all is refused in the dialog and changes nothing", async (e) => {
+  const { pm, ids } = await openColors(e);
+  await pm.run((b) => b.addBigPack("Dogs", "dogs", 998), null);
+  const colorsBefore = await disk(pm, "colors");
+  await pm.tile(ids[0]).click();
+  await pm.tile(ids[1]).click({ modifiers: ["ControlOrMeta"] });
+  await pm.settle(200);
+  await sendToDogs(pm);
+  // The refusal stays in the dialog, naming the target pack and how far over the limit it would go.
+  expect(await pm.dialogTitle()).toBe("Send 2 stickers to pack");
+  expect(await pm.dialog.locator("p", { hasText: "can't take" }).innerText()).toBe(
+    "Adding 2 would put you 880 stickers over the 120-sticker limit; the target pack can't take that many more.",
+  );
+  await pm.esc();
+  expect(await disk(pm, "colors")).toEqual(colorsBefore);
+  expect(await pm.run((b) => b.stickerIds(b.packs.find((p: any) => p.title === "Dogs").id).length, null)).toBe(998);
 });
 
 e2e("[PV-15] the thumbnail slot: empty, present, deleted, and Missing", async (e) => {

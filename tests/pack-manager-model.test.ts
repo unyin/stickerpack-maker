@@ -161,7 +161,7 @@ test("pack deletion wording depends on Draft or Live", () => {
 test("the over-cap count warning appears only above the pack cap (SPEC §6: a warning, never a banner)", () => {
   const cap = limits.pack.maxStickers;
   expect(packSizeText(cap)).toBeNull();
-  expect(packSizeText(cap + 2)).toContain(`at most ${cap}`);
+  expect(packSizeText(cap + 2)).toContain(`${cap}-sticker limit`);
 });
 
 function sticker(id: number, missing: boolean, bytes = 2048): StickerView {
@@ -224,8 +224,8 @@ test("Open in editor is offered only for files the Editor can import", () => {
 
 test("the target pack over the cap is worded for the target; the thumbnail format follows its name", () => {
   const cap = limits.pack.maxStickers;
-  expect(packSizeText(cap + 1, "The target pack")).toStartWith(`The target pack has ${cap + 1} stickers`);
-  expect(packSizeText(cap + 1)).toStartWith("This pack has");
+  expect(packSizeText(cap + 1, "The target pack")).toBe("The target pack is 1 sticker over the 120-sticker limit. Remove it before uploading.");
+  expect(packSizeText(cap + 10)).toBe("You are 10 stickers over the 120-sticker limit. Remove them before uploading.");
   expect(thumbnailFormat("thumbnail.webp")).toBe("webp");
   expect(thumbnailFormat("thumbnail.png")).toBe("png");
   expect(thumbnailFormat(null)).toBe("png");

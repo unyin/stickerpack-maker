@@ -6,7 +6,7 @@
 // not a second copy of it in Rust.
 import type { PackStatus, PackView } from "../api";
 import { EMOJI_MAX, EMOJI_MIN, emojiCountWarning } from "./emoji";
-import { PACK_MAX_STICKERS } from "./messages";
+import { PACK_MAX_STICKERS, packSizeText } from "./messages";
 
 /** What the rule needs to know about a pack. */
 export interface PackFacts {
@@ -63,7 +63,7 @@ export function packIssues(facts: PackFacts): PackIssue[] {
     issues.push({
       kind: "overLimit",
       label: `${facts.stickerCount} / ${PACK_MAX_STICKERS}`,
-      detail: `${facts.stickerCount} stickers: Telegram allows at most ${PACK_MAX_STICKERS}`,
+      detail: packSizeText(facts.stickerCount) ?? "",
     });
   }
   const emoji = facts.emojiStrings.filter((s) => emojiCountWarning(s) !== null).length;

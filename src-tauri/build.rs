@@ -107,6 +107,13 @@ fn limits() {
         "{}: emojiString.maxEmoji must be at least minEmoji",
         path.display()
     );
+    // The hard cap refuses what the warning cap only flags, so it cannot sit below it; and
+    // file names hold three digits ({:03}), so it cannot pass 999 (library-format.md).
+    assert!(
+        get("/pack/hardMaxStickers") >= get("/pack/maxStickers") && get("/pack/hardMaxStickers") <= 999,
+        "{}: pack.hardMaxStickers must lie between pack.maxStickers and 999",
+        path.display()
+    );
     assert!(
         get("/text/minFontSize") <= get("/text/maxFontSize"),
         "{}: text.minFontSize must not exceed text.maxFontSize",
@@ -125,6 +132,8 @@ fn limits() {
          pub const THUMBNAIL_MAX_KB: u64 = {};\n\
          /// Telegram's per-pack sticker cap; exceeding it warns (SPEC §3).\n\
          pub const PACK_MAX_STICKERS: usize = {};\n\
+         /// Hard cap: no pack holds more; adding past it is refused (SPEC §3).\n\
+         pub const PACK_HARD_MAX_STICKERS: usize = {};\n\
          /// Fewest emoji an Emoji String should hold; fewer warns (SPEC §3).\n\
          pub const EMOJI_MIN: usize = {};\n\
          /// Most emoji an Emoji String may hold; more warns (SPEC §3).\n\
@@ -145,6 +154,7 @@ fn limits() {
         get("/thumbnail/side"),
         get("/thumbnail/maxKilobytes"),
         get("/pack/maxStickers"),
+        get("/pack/hardMaxStickers"),
         get("/emojiString/minEmoji"),
         get("/emojiString/maxEmoji"),
         get("/pack/titleMaxChars"),

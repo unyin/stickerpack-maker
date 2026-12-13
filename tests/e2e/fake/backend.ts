@@ -64,10 +64,21 @@ export const STICKER_MAX_KB = limits.sticker.maxKilobytes;
 export const THUMBNAIL_SIDE = limits.thumbnail.side;
 export const THUMBNAIL_MAX_KB = limits.thumbnail.maxKilobytes;
 export const PACK_MAX_STICKERS = limits.pack.maxStickers;
+/** The hard cap: no pack holds more, and adding past it is refused (SPEC §3). */
+export const PACK_HARD_MAX_STICKERS = limits.pack.hardMaxStickers;
 export const TITLE_MAX_CHARS = limits.pack.titleMaxChars;
 export const SHORT_NAME_MAX_CHARS = limits.pack.shortNameMaxChars;
 export const EMOJI_MIN = limits.emojiString.minEmoji;
 export const EMOJI_MAX = limits.emojiString.maxEmoji;
+/** library/stickers.rs pack_full_error: the refusal text when `adding` more would pass the hard cap, else null. `pack` is "this pack" or "the target pack". */
+export function packFullError(count: number, adding: number, pack: string): string | null {
+  if (adding <= Math.max(0, PACK_HARD_MAX_STICKERS - count)) return null;
+  const stickers = (n: number) => `${n} ${n === 1 ? "sticker" : "stickers"}`;
+  if (count >= PACK_HARD_MAX_STICKERS) {
+    return `You are ${stickers(Math.max(0, count - PACK_MAX_STICKERS))} over the ${PACK_MAX_STICKERS}-sticker limit; ${pack} can't take any more.`;
+  }
+  return `Adding ${adding} would put you ${stickers(count + adding - PACK_MAX_STICKERS)} over the ${PACK_MAX_STICKERS}-sticker limit; ${pack} can't take that many more.`;
+}
 /** commands.rs CUSTOM_EMOJI_FONT_MAX_BYTES. */
 const CUSTOM_EMOJI_FONT_MAX_BYTES = 128 * 1024 * 1024;
 
@@ -1233,13 +1244,22 @@ export class Backend {
         const dir = this.packDirOf(pack.id);
         const rejected: { path: string; reason: string }[] = [];
         const staged: Slot[] = [];
-        for (const path of args.paths as string[]) {
+        // The hard cap counts the files that pass the sticker rules and refuses the whole import before any copy.
+        const checked = (args.paths as string[]).map((path) => {
           try {
-            const format = this.validateStickerFile(path);
-            staged.push({ sticker: null, file: this.stageCopy(dir, path), format, emojiString: "" });
+            return { ok: true as const, path, format: this.validateStickerFile(path) };
           } catch (err) {
-            rejected.push({ path, reason: err instanceof Error ? err.message : String(err) });
+            return { ok: false as const, path, error: err instanceof Error ? err.message : String(err) };
           }
+        });
+        const full = packFullError(this.stickersOf(pack.id).length, checked.filter((c) => c.ok).length, "this pack");
+        if (full) throw new Error(full);
+        for (const c of checked) {
+          if (!c.ok) {
+            rejected.push({ path: c.path, reason: c.error });
+            continue;
+          }
+          staged.push({ sticker: null, file: this.stageCopy(dir, c.path), format: c.format, emojiString: "" });
         }
         let addedIds: number[] = [];
         if (staged.length > 0) {
@@ -1308,6 +1328,9 @@ export class Backend {
           .filter((path) => !this.files.has(path))
           .map((path) => ({ path, reason: "sticker is Missing; replace it before sending" }));
         if (missing.length > 0) throw { message: "Missing stickers cannot be sent", fileErrors: missing };
+        // Hard cap: refuse the whole send before any copy when the target cannot hold every one.
+        const fullTarget = packFullError(this.stickersOf(args.targetPackId).length, selected.length, "the target pack");
+        if (fullTarget) throw { message: fullTarget, fileErrors: [] };
         // Phase 1: copy and verify every selected sticker into the target (staged temps);
         // any failure removes every staged copy and changes nothing.
         const sourceDir = this.packDirOf(sourcePackId);
@@ -1609,6 +1632,8 @@ export class Backend {
     }
     if (t.kind === "append") {
       this.pack(t.packId);
+      const full = packFullError(this.stickersOf(t.packId).length, 1, "this pack");
+      if (full) throw new Error(full);
       const s = this.newSticker(t.packId, m.format);
       s.emojiString = m.emojiString ?? "";
       this.files.set(this.stickerPath(s), file);

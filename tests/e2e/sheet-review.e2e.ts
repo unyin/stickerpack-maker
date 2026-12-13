@@ -154,7 +154,7 @@ e2e("[S-04] the Pack list with mixed states, in both themes: the badge matrix, t
     const rows = byTitle(await pm.rows());
     // The badge matrix, exactly: most severe first, +N for the other issue lines.
     expect(rows["Big"].status).toBe("121 / 120");
-    expect(rows["Big"].statusTitle).toBe("121 stickers: Telegram allows at most 120");
+    expect(rows["Big"].statusTitle).toBe("You are 1 sticker over the 120-sticker limit. Remove it before uploading.");
     expect(rows["Dogs"].status).toBe("Thumbnail Missing");
     expect(rows["Dogs"].statusTitle).toBe("The thumbnail file is Missing");
     expect(rows["Messy"].status).toBe("1 Missing +1");
@@ -296,7 +296,7 @@ e2e("[S-07] the Upload list over a 121-sticker Draft, in both themes: both note 
       expect(await notes.count(), "the dialog shows its two note lines").toBe(2);
       expect((await notes.allInnerTexts()).map((t) => t.trim())).toEqual([
         "This pack is a Draft: press Go Live once @Stickers' /publish succeeds.",
-        "This pack has 121 stickers; Telegram allows at most 120. Remove 1 before uploading.",
+        "You are 1 sticker over the 120-sticker limit. Remove it before uploading.",
       ]);
       expect(
         await notes.evaluateAll((ns) => ns.every((n) => n.getBoundingClientRect().height > 0 && n.getBoundingClientRect().width > 0)),
