@@ -90,8 +90,8 @@ camelCase keys, every key optional on read:
 ```
 
 - A pack's folder is `<Library>/<packs.short_name>` (`library/packs.rs:26`). While a Short
-  Name edit's folder rename is pending, the folder is still `<Library>/<packs.folder_rename_from>`
-  (section 6.4).
+  Name edit's folder rename is pending, the folder is still
+  `<Library>/<packs.folder_rename_from>` (section 6.4).
 - The app writes nothing else into the Library folder.
 
 ## 3. File names inside a pack folder
@@ -115,7 +115,7 @@ camelCase keys, every key optional on read:
 - No escaping exists or is needed: Short Names are ASCII letters, digits and single
   underscores (section 5.2), and sticker names are generated.
 - **Case.** The app writes lower-case extensions and compares names exactly. On the Mac's
-  case-insensitive APFS, a file renamed outside the app to `001.PNG` still is a file at
+  case-insensitive APFS, a file renamed outside the app to `001.PNG` is still a file at
   `001.png`, so it does not read as Missing. **[code only]** Missing is derived from
   `fs::metadata(..).is_file()` (`library/desync.rs:29` `file_info`); the rename engine checks
   names with `exists()` (`library/files.rs:255`, `:342`, `:363`); both resolve case the same
@@ -141,10 +141,12 @@ camelCase keys, every key optional on read:
   commit, v1 reports the Library Invalid and every command fails; nothing opens it read-write
   to recover. A v3 reader must open read-write (or otherwise let
   SQLite roll back) before any read-only validation. See Open questions.
-- Every connection `library::open` makes sets `PRAGMA foreign_keys = ON` (pack deletion relies
-  on the cascades) and `PRAGMA busy_timeout = 5000` (`library/mod.rs:105`). The one exception
-  is creation: `create_fresh` runs the migrations through `db::create_and_migrate`
-  (`db.rs:33-35`), on a connection with neither pragma.
+- The read-write connection `library::open` returns sets `PRAGMA foreign_keys = ON` (pack
+  deletion relies on the cascades) and `PRAGMA busy_timeout = 5000` (`library/mod.rs:105`).
+  Neither pragma is set on the read-only validation connections (section 1.1;
+  `library/mod.rs:61` `db::open_readonly`, from `library::open` at `library/mod.rs:102` and
+  from the status check at `commands.rs:51`) or on creation's connection (`create_fresh` →
+  `db::create_and_migrate`, `db.rs:33-35`).
 - Each command opens its own connection (`pack_commands.rs:57` `with_library`); nothing keeps
   one open between commands.
 
@@ -213,7 +215,8 @@ After every completed operation (enforced by code, not by constraints, unless no
 
 1. A pack's positions are exactly 1..N (ADR-0003; `library/stickers.rs:293-338` `write_rows`
    checks that no row is left out).
-2. `file_name = printf('%03d.%s', position, format)` for every sticker (`library/stickers.rs:306`).
+2. `file_name = printf('%03d.%s', position, format)` for every sticker
+   (`library/stickers.rs:306`).
 3. Every pack has its folder once committed (ADR-0004), at `short_name`, or at
    `folder_rename_from` while that is set.
 4. Every sticker's file exists, unless the sticker is Missing (section 8). Missing is never
@@ -275,17 +278,30 @@ Migrations are forward-only; a shipped one is never edited (`db.rs:17-19`). Down
 unsupported (ADR-0007).
 
 **Compatibility direction** (owner decision 2026-12-13): v3 and later must read any pre-v3
-Library (schema 1-3) and may upgrade it to their own schema (for example on the owner's
-say-so). A Library v3 has upgraded or created need not stay openable by a pre-v3 app.
+Library (schema 1-3) and may upgrade it to their own schema. A Library v3 has upgraded or
+created need not stay openable by a pre-v3 app.
 
 What v1 does when it meets a newer Library: it does not refuse it. Any
 `MAX(schema_migrations.version)` at or above 3 counts as current (`db.rs:93-98`), so v1 opens
-the Library and reads and writes it as schema 3, with its own explicit column lists
-(`library/packs.rs:191`, `library/stickers.rs:318`) and strict `status` and `format` reads
-(`library/schema.rs:96-98`, `:111-114`). Its writes can fail on a changed table, or succeed
-and leave rows v3 does not expect (ADR-0007 Consequences). v1 refuses cleanly, read-only and
-before any write, only when `validate_intact` fails (section 1.1), for example when
-`meta.schema_kind` is not `'stickerpack-library'`. See Open questions.
+the Library without migrating or writing anything (`db.rs:97` `is_current`) and then reads
+and writes it as schema 3:
+
+- **Reads** select whole rows and take each column by name, with strict `status` and
+  `format` parsing (`library/schema.rs:90-160`, `:96-98`, `:111-114`). A renamed or dropped
+  column, or a new `status` or `format` value, fails the read, all or nothing for that pack
+  or list.
+- **Pack reads change files first.** Every read of a pack's stickers starts with
+  `open_pack_files` (`library/packs.rs:344-351`; for the Pack view `library/desync.rs:204-206`):
+  it settles a pending folder rename, recreates a missing pack folder, rolls a pending rename
+  plan forward and sweeps temps. So v1 can change the files of a newer Library even when the
+  read that follows then fails.
+- **Writes** name their columns explicitly (`library/packs.rs:191`, `library/stickers.rs:318`),
+  so an insert fails on a new NOT NULL column without a default; other writes can succeed and
+  leave rows v3 does not expect (ADR-0007 Consequences).
+
+v1 refuses cleanly, read-only and before any write, only when `validate_intact` fails
+(section 1.1), for example when `meta.schema_kind` is not `'stickerpack-library'`. See Open
+questions.
 
 ## 5. Pack rules
 
@@ -376,7 +392,8 @@ A JSON array (`serde_json::to_string` of `Vec<Step>`, compact, keys in this orde
    skipped. An existing `.spm-tmp-<i>` at this point is tampering: error.
 7. **Mark phase 1**: `UPDATE rename_journal SET phase = 1` (`library/files.rs:306-313`).
 8. **Phase 2, place**: for each step `i` in order, if `.spm-tmp-<i>` exists, rename it to `to`
-   (error if `to` exists: tampering) or delete it when `to` is null (`library/files.rs:356-382`).
+   (error if `to` exists: tampering) or delete it when `to` is null
+   (`library/files.rs:356-382`).
 9. **Clear the journal**: `DELETE FROM rename_journal WHERE pack_id = ?`.
 
 After step 5 the operation must complete: everything later is roll-forward. On a failure
@@ -522,7 +539,8 @@ of 7.1; imported files were never re-encoded.
 
 ### 7.4 Pack and Telegram rules
 
-- More than 120 stickers in a pack: a warning only (`library/stickers.rs:111-113`, SPEC §3).
+- More than 120 stickers in a pack: a warning only (`library/stickers.rs:111-113`, SPEC §3;
+  a hard cap of 999 is decided, Open question 1).
 - Telegram's rules the code enforces are the ones above (sticker size and bytes, thumbnail
   size and bytes, Short Name slug, Title length) plus the warnings. No WhatsApp rule exists
   in the code.
@@ -601,15 +619,18 @@ Not resolved here, except where marked **Decided**.
    `-wal` succeeded, with and without the `-shm` file. But `journal_mode=WAL` persists in the
    database file, so v1 would then run in WAL too: a format change both apps inherit, adding
    `-wal` and `-shm` files and changing what a backup must copy.
-8. **[code only] Animated images** (section 7.1): an animated WEBP or APNG of the right size
-   and bytes passes validation as a static sticker. Should v3 refuse them? Send to pack
-   validates nothing, so a file changed outside the app enters the target pack unchecked;
-   should v3 validate it like an import?
+8. **[code only] Validation gaps** (section 7.1). Animated images: an animated WEBP or APNG
+   of the right size and bytes passes validation as a static sticker. **Decided** (owner,
+   2026-12-13): v3 accepts an animated WEBP or APNG by keeping its first frame; a static
+   WEBP stays accepted as now. Video or animated packs are a distant v5+ idea. Still open:
+   Send to pack validates nothing, so a file changed outside the app enters the target pack
+   unchecked; should v3 validate it like an import?
 9. **[code only] Corrupt rename plan.** A `rename_journal.plan` that is not valid JSON makes
    `load_journal` return an error (`library/files.rs:139-141`), which stops that pack's
    recovery, so the pack cannot be opened until the row is fixed by hand. What should v3 do
    with it?
 10. **[code only] v1 on a newer Library** (section 4.5): v1 opens a Library whose schema is
-    above 3 and writes it as schema 3, instead of refusing. Should v3, when it upgrades or
-    creates a Library, make v1 refuse it cleanly (for example a different `meta.schema_kind`
-    value, which v1's read-only validation rejects before any write)?
+    above 3 and writes it as schema 3, instead of refusing. **Decided** (owner, 2026-12-13):
+    when v3 upgrades a Library it changes `meta.schema_kind` (or an equivalent marker that
+    v1's `validate_intact` checks), so v1 refuses it cleanly, read-only and before any write.
+    This document describes v1's behaviour as it is.

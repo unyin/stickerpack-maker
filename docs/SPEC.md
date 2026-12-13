@@ -1871,8 +1871,9 @@ unless they start with `src/`.
   pickers (`src/dialog-seam.ts`). The behaviour behind them stays (below; Pickers).
 - The e2e seams (ADR-0011): the faked Tauri backend for headless Chromium, the `e2e-seams`
   cargo feature (picker answers, `e2e_seams.rs:50`; crash points, `library/files.rs:202-208`)
-  and the WebView2 driver overrides. Playwright drives Electron itself (its `_electron`
-  support is marked experimental). Keep a crash-point hook in some form: the rename engine's
+  and the WebView2 driver overrides. Playwright drives Electron itself: testing the renderer
+  in Chromium is solid; only launching the app through `_electron` is marked experimental
+  (owner, 2026-12-13). Keep a crash-point hook in some form: the rename engine's
   recovery is tested by killing it between phases.
 - Build-time glue: static ONNX Runtime plus clang's compiler-rt on macOS, and the Windows
   manifest embedding (`src-tauri/build.rs`).
@@ -1890,9 +1891,11 @@ behaviour. Where a rule lives only in code, it is stated here.
   how it is created and re-pointed, layout, file names, database and upgrade on open, pack
   rules, crash-safe renames and recovery, image and Emoji String rules, concurrency, desync
   and tolerance; ADR-0002, ADR-0003, ADR-0004, ADR-0007). Its Open questions list what no doc
-  settles yet.
+  settles yet and record owner decisions not yet built.
 - App config: `config.json` keys, defaults and the never-reset rule (`docs/library-format.md`
-  §1.2; `config.rs`). Where v3 stores it is new; reading the old file once is a choice.
+  §1.2; `config.rs`). Where v3 stores it is new. It follows the same rule as `library.db`
+  (owner, 2026-12-13): v3 reads old config files, and may change the format for its own
+  versions without backward compatibility.
 - Import (§6 Import and canvas): .jpg/.jpeg/.jfif/.png/.webp, decoded by content, so .jfif and
   misnamed files open as what they are (`editor/import.rs:46-47`); EXIF orientation applied,
   sides swapped for the rotated ones (`editor/import.rs:46-80`); over 2000 px, "Scale to fit"
@@ -1913,9 +1916,11 @@ behaviour. Where a rule lives only in code, it is stated here.
   stays put (`editor/text.rs:29-38`). Emoji are never drawn as monochrome outlines: a font in
   the style's chain that has only a monochrome glyph is skipped (`editor/emoji.rs:8-13`).
   Merge, Crop and save rasterise text again at the layer's transform, so scaled text is sharp.
-- Outline and fuzzy glow (§6 Outline; ADR-0008: the preview is Apply's own code): both grow a
-  mask from the alpha silhouette and draw it behind the layer, normal blending, so opaque
-  pixels never change. Outline: Euclidean distance transform, anti-aliased edge, rounded
+- Outline and fuzzy glow (§6 Outline; ADR-0008: the preview is Apply's own code). Outline and
+  glow may look different in v3: use what Skia/Chromium offers rather than port the exact
+  effect code below (owner, 2026-12-13). v1's effect, for reference: both grow a mask from
+  the alpha silhouette and draw it behind the layer, normal blending, so opaque pixels never
+  change. Outline: Euclidean distance transform, anti-aliased edge, rounded
   corners. Glow (colour, radius, softness, opacity): grow by `radius × (1 − softness)`, then
   three box blurs over the rest, blur radius rounded to whole px and at least 1 when soft;
   drawn at its opacity (`editor/effects.rs:16`). Sizes are document px divided by the
@@ -1952,13 +1957,14 @@ behaviour. Where a rule lives only in code, it is stated here.
   only, never colours, so the refine brush restores them exactly (`ml/matting.rs:86-88`).
   Canvas 2D stores premultiplied pixels, which rounds the colour of low-alpha pixels; v3 must
   hold such pixels outside a canvas wherever exactness matters.
-- Background removal (§6 Background removal; ADR-0006): ISNet general use, pinned URL, SHA-256
-  and size (`ml/model.rs:25-34`); downloaded once to `<file>.part`, renamed in only when both
-  match, cancellable (`ml/download.rs:82-101`). Input: the layer stretched to 1024², alpha
-  ignored, divided by its brightest channel value, then (x − 0.5) / 1 (`ml/matting.rs:12-16`);
-  output min-max normalised, a flat map keeping everything (`ml/matting.rs:44-47`); the mask
-  resized back with Lanczos3 and multiplied into alpha; a result with nothing visible is the
-  "nothing found" error (`ml/mod.rs:96-110`).
+- Background removal (§6 Background removal; ADR-0006). Likely replaced by Apple Intelligence
+  (Vision subject lifting, v3 parking lot; owner, 2026-12-13). If ISNet stays: ISNet general
+  use, pinned URL, SHA-256 and size (`ml/model.rs:25-34`); downloaded once to `<file>.part`,
+  renamed in only when both match, cancellable (`ml/download.rs:82-101`). Input: the layer
+  stretched to 1024², alpha ignored, divided by its brightest channel value, then (x − 0.5) / 1
+  (`ml/matting.rs:12-16`); output min-max normalised, a flat map keeping everything
+  (`ml/matting.rs:44-47`); the mask resized back with Lanczos3 and multiplied into alpha; a
+  result with nothing visible is the "nothing found" error (`ml/mod.rs:96-110`).
 - Clipboard (§2; ADR-0005 clipboard amendment): set and get an image; the controls are SPM-68
   (todo). Ctrl+V also takes copied image files (ADR-0005 clipboard amendment).
 - Close/quit guard (§6; ADR-0012): the page keeps the main process told whether a close must
@@ -1976,16 +1982,19 @@ behaviour. Where a rule lives only in code, it is stated here.
   (§5 Pack list; `pack_commands.rs:349-372`); the Upload list's drag-out (§5 Upload list);
   sticker and thumbnail bytes served by id, never by a path the page names.
 - Font list (§6 Text): every system family by its English name when it has one, sorted
-  case-insensitively,
-  each once, feeds the font dropdown (`editor/text.rs:150-158`). v3 needs its own source: the
-  Local Font Access API with Electron granting `local-fonts`, or a Node font enumerator.
+  case-insensitively, each once, feeds the font dropdown (`editor/text.rs:150-158`). v3's
+  source is the Local Font Access API, with Electron granting `local-fonts` (owner,
+  2026-12-13); the list must show newly installed fonts.
 - File drops (§5 Bulk import; §6 Drop an image on the Editor): the Editor's and the Pack view's
   drop targets and their plans (`src/views/editor/EditorApp.tsx:258-270`,
   `src/pack-manager/view/pack-view.tsx:745-760`), rebuilt on Electron's drag events.
 - Pickers (§5, §6; `docs/library-format.md` §1.1): the native file pickers with their filters
-  and multi-select as `src/api.ts:98-136` and `src/pack-manager/api.ts:170-179` set them; the
-  Library picker asks for the `library.db` file, checks its name exactly and passes its parent
-  folder (`src/api.ts:143-174`). Electron's `dialog.showOpenDialog` takes the same options.
+  and multi-select as they set them; every picker goes through `openNativePicker`
+  (`src/dialog-seam.ts:48`): `src/api.ts:98-140`, the Editor's image picker
+  (`src/editor/api.ts:65-73`, §6), `src/pack-manager/api.ts:170-179` and the thumbnail picker
+  (`src/pack-manager/view/pack-view.tsx:545-553`). The Library picker asks for the `library.db`
+  file, checks its name exactly and passes its parent folder (`src/api.ts:143-174`). Electron's
+  `dialog.showOpenDialog` takes the same options.
 - Theme: the native title bar follows the theme override (`src/theme.ts:39-42`). The override
   lives in the webview's `localStorage` (`docs/library-format.md` §1.2), so it does not carry
   over.
