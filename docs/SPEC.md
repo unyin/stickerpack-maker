@@ -1807,14 +1807,16 @@ checked against the code and the tracker on 2026-12-13. Paths are under `src-tau
 unless they start with `src/`.
 
 **Workarounds v3 can drop.** Each exists only because of WebKit/WKWebView, WebView2 or Tauri.
-- Emoji font swaps for WebKit (SPM-117, on its branch, owner-tested 2026-12-12): WebKit fills
-  COLRv1 clip boxes as rectangles, so SPM-117 replaced both bundled fonts, for the DOM and the
-  canvas alike: Noto as a COLRv1 + OT-SVG build (`Noto-COLRv1-SVG.ttf`), Twemoji as COLRv0
-  (`Twemoji_COLRv0.ttf`). (The SPM-126 spike of 2026-12-13 found WebKit draws these Noto
-  glyphs from COLR, not from the SVG table; why the swap still fixes the overlay is not fully
-  explained, and the overlay draws correctly either way.) Chromium draws COLRv1 itself: ship
-  one COLRv1 file per bundled style (the system style ships none), so v3 can return to the
-  original 5 MB `Noto-COLRv1.ttf`.
+- Emoji font swaps for WebKit (SPM-117, on its branch, owner-tested 2026-12-12; SPM-126):
+  WebKit fills COLRv1 clip boxes as rectangles, so SPM-117 replaced both bundled fonts, for
+  the DOM and the canvas alike: Noto as a COLRv1 + OT-SVG build, Twemoji as COLRv0
+  (`Twemoji_COLRv0.ttf`). WebKit draws that Noto from its SVG table. SPM-126 (owner decision
+  2026-12-13) then drops COLR from the Noto file and adds a U+FE0F glyph, so WebKit stops
+  drawing emoji followed by U+FE0F (🏳️‍🌈 ❤️ 1️⃣) from Apple Color Emoji: the bundled Noto
+  becomes SVG-only. Chromium draws COLRv1 itself and cannot draw OT-SVG, so v3 must not carry
+  the SVG-only Noto over: ship one COLRv1 file per bundled style (the system style ships
+  none), returning to the original 5 MB `Noto-COLRv1.ttf` from upstream or this repo's
+  history.
 - The Rust COLRv1 painter (`editor/emoji.rs`) and its bugs (SPM-126: Noto 🔥 blank, mirrored
   and flattened gradients): Rust paints emoji because it draws the text. SPM-126 (in progress,
   not yet merged, branch `feat/spm-126-resvg-noto`) is making the canvas draw Noto from the
