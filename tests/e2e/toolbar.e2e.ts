@@ -2,6 +2,7 @@
 import { expect } from "bun:test";
 import type { Locator } from "playwright-core";
 import { e2e } from "./harness/test";
+import { KEYS } from "./harness/platform-text";
 import { FIX, type Ed } from "./harness/editor";
 
 const TOOL_TAB_OF: Record<string, string> = { Move: "Select", Rectangle: "Select", Lasso: "Select", Wand: "Select", Erase: "Paint", Restore: "Paint", Warp: "Paint", Outline: "Effects", Glow: "Effects" };
@@ -14,7 +15,7 @@ const RESTORE_TIP =
   "Restore (Shift+E) — Paint on the selected image layer (or the base image) to bring back what was removed or erased";
 const FIT_TIP =
   "Fit in 512 — Scale everything on the canvas together, as one image, so its longest side is 512 px; the canvas becomes 512×512 with transparent padding";
-const UNDO_BLOCKED_TIP = "Undo (Ctrl+Z) — Nothing to step back to yet";
+const UNDO_BLOCKED_TIP = `Undo (${KEYS.undo}) — Nothing to step back to yet`;
 
 e2e("[#10b] an enabled control's styled tooltip carries the SPEC §2 text (Name (Shortcut) — description) with SPEC §6's shortcut, not the native title; a disabled one (Undo) keeps its contract text as the native title", async (e) => {
   await e.openImage(FIX.photo);
@@ -95,8 +96,8 @@ e2e("[#10] disabled controls' titles start with their own name; the fresh sessio
   // Fresh 512x512 session: Undo/Redo, Fit/Cover/Long side, Resize (empty field), Crop, Cut, Delete, Move up/down, Merge.
   let disabled = await e.disabledButtons();
   const byText = (n: string) => disabled.find((d) => d.text === n)!;
-  expect(byText("Undo").title).toBe("Undo (Ctrl+Z) — Nothing to step back to yet");
-  expect(byText("Redo").title).toBe("Redo (Ctrl+Y) — Nothing to step forward to yet");
+  expect(byText("Undo").title).toBe(`Undo (${KEYS.undo}) — Nothing to step back to yet`);
+  expect(byText("Redo").title).toBe(`Redo (${KEYS.redo}) — Nothing to step forward to yet`);
   expect(byText("Fit in 512").title).toBe("Fit in 512 — The image already fills 512×512.");
   expect(byText("Cover 512").title).toBe("Cover 512 — The image already covers 512×512.");
   expect(byText("Long side 512").title).toBe("Long side 512 — The image's longest side is already 512 px.");
@@ -104,7 +105,7 @@ e2e("[#10] disabled controls' titles start with their own name; the fresh sessio
   expect(byText("Crop to 512×512").title).toBe("Crop to 512×512 — Everything is already inside the 512×512 box.");
   // The exact blocker, not just a prefix: a wrong reason (no selection vs a text layer vs a missed selection)
   // reads differently, and this session's Cut has no layer selected at all (view/geometry.ts cutBlocker).
-  expect(byText("Cut").title).toBe("Cut (Ctrl+X) — Select the one image layer to cut from.");
+  expect(byText("Cut").title).toBe(`Cut (${KEYS.cut}) — Select the one image layer to cut from.`);
   for (const d of disabled) {
     expect(d.title.startsWith(d.text), `"${d.text}" names itself first: "${d.title}"`).toBe(true);
     expect(d.title, `"${d.text}" names itself and says why`).toMatch(/ — .+/);
@@ -125,16 +126,16 @@ e2e("[#10] disabled controls' titles start with their own name; the fresh sessio
   await e.page.waitForFunction(() => { const b = document.querySelector('button[data-tooltip^="Save"]'); return !!b && ((b as HTMLButtonElement).disabled || b.getAttribute("aria-disabled") === "true"); });
   disabled = await e.disabledButtons();
   // Busy is not a reason of its own (SPEC §2): an otherwise idle control keeps its idle copy while it waits.
-  expect(disabled.find((d) => d.text === "Save…")!.title).toBe("Save… (Ctrl+S) — Save the canvas as a sticker in a pack");
+  expect(disabled.find((d) => d.text === "Save…")!.title).toBe(`Save… (${KEYS.save}) — Save the canvas as a sticker in a pack`);
   // The Add cell that started the work is disabled too, and keeps its own idle copy.
   const addCell = e.page.locator("button.editor-cell-add");
   expect(await addCell.isDisabled(), "Add image as layer… is disabled while busy").toBe(true);
   expect(await e.title(addCell)).toBe("Add image as layer… — Pick an image and place it on top of the canvas at its native pixel size");
   expect(await e.btn("Reset view").isDisabled(), "Reset view is disabled while busy").toBe(true);
   expect(await e.title(e.btn("Reset view"))).toBe("Reset view — Zoom and centre the canvas in view (changes the view only)");
-  expect(await e.title(e.btn("Undo"))).toBe("Undo (Ctrl+Z) — Step back: the selection's own steps first, then the document's changes");
+  expect(await e.title(e.btn("Undo"))).toBe(`Undo (${KEYS.undo}) — Step back: the selection's own steps first, then the document's changes`);
   // The text layer is still the selection while the import is held, so Cut's own reason is the text one.
-  expect(await e.title(e.btn("Cut"))).toBe("Cut (Ctrl+X) — Text layers can't be cut: merge the text into an image layer first.");
+  expect(await e.title(e.btn("Cut"))).toBe(`Cut (${KEYS.cut}) — Text layers can't be cut: merge the text into an image layer first.`);
   for (const d of disabled) {
     expect(d.title.startsWith(d.text), `busy: "${d.text}" names itself first: "${d.title}"`).toBe(true);
   }
@@ -658,10 +659,10 @@ e2e("[#10d] the Cut button lifts the drawn selection's pixels into a Cutout laye
   await e.toolTab("Select");
   const cut = e.btn("Cut");
   expect(await cut.isDisabled(), "no layer selected yet").toBe(true);
-  expect(await e.title(cut)).toBe("Cut (Ctrl+X) — Select the one image layer to cut from.");
+  expect(await e.title(cut)).toBe(`Cut (${KEYS.cut}) — Select the one image layer to cut from.`);
   await e.page.locator(".editor-layers-list li").first().click();
   expect(await e.title(cut), "a layer, but nothing drawn on it yet").toBe(
-    "Cut (Ctrl+X) — Draw a selection on the canvas with Rectangle, Lasso or Wand first.",
+    `Cut (${KEYS.cut}) — Draw a selection on the canvas with Rectangle, Lasso or Wand first.`,
   );
   await e.tool("Rectangle").click();
   await e.dragDoc([200, 220], [280, 280]);
@@ -683,7 +684,7 @@ e2e("[#10d] the Cut button lifts the drawn selection's pixels into a Cutout laye
   expect(await e.tool("Move").getAttribute("aria-pressed"), "the Move tool comes back with the cutout").toBe("true");
   expect(await cut.isDisabled(), "the selection was used up, so Cut is blocked again").toBe(true);
   expect(await e.title(cut), "with its own reason").toBe(
-    "Cut (Ctrl+X) — Draw a selection on the canvas with Rectangle, Lasso or Wand first.",
+    `Cut (${KEYS.cut}) — Draw a selection on the canvas with Rectangle, Lasso or Wand first.`,
   );
   // The cutout really carries the lifted pixels: its own size is the rectangle's box, and it is not transparent.
   const cutout = (await e.sessionDoc()).layers.find((l) => l.name === "Cutout")!;
@@ -845,7 +846,7 @@ e2e("[#10i] Remove background's first use asks before the download, Cancel downl
   expect(await e.note(), "the note is the download's progress").toBe("Downloading the background removal model: 0% (0 of 179 MB)…");
   expect(await e.page.locator(".editor-message.is-note").count(), "in the neutral tone").toBe(1);
   expect(await e.title(e.btn("Save…")), "and the disabled Save says the same (SPEC §2)").toBe(
-    "Save… (Ctrl+S) — Downloading the background removal model: 0% (0 of 179 MB)…",
+    `Save… (${KEYS.save}) — Downloading the background removal model: 0% (0 of 179 MB)…`,
   );
 
   await cancel.click();

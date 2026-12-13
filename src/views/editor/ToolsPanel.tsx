@@ -32,6 +32,7 @@ import type { ShortcutAction } from "../../editor/model/shortcuts";
 import type { CanvasTool } from "../../editor/model/tools";
 import type { EffectControls } from "../../editor/view/effect-controls";
 import { cutBlocker } from "../../editor/view/geometry";
+import { primaryShortcutLabel } from "../../platform";
 import { blockedTitle, toolTitle } from "./titles";
 import { EffectActions, EffectSettings, WarpSettings, effectTargetView } from "./EffectControls";
 import { TabLabel } from "./TabLabel";
@@ -49,9 +50,9 @@ const TAB_TITLES: Record<ToolsPanelTab, string> = {
   text: toolTitle("Text", "text-tab", "Add and style text layers"),
 };
 
-const cutStem = "Cut (Ctrl+X)";
+const cutStem = `Cut (${primaryShortcutLabel("cut")})`;
 const cutTitle = `${cutStem} — Move the selected pixels into a new floating layer at the same spot`;
-const pasteTitle = "Paste (Ctrl+V) — Paste an image from the clipboard as a new layer";
+const pasteTitle = `Paste (${primaryShortcutLabel("paste")}) — Paste an image from the clipboard as a new layer`;
 const removeBackgroundStem = "Remove background";
 const removeBackgroundTitle =
   `${removeBackgroundStem} — Make the background of the selected image layer (or the base image) transparent; works offline after a one-time model download`;

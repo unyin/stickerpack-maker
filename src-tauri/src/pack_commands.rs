@@ -341,13 +341,20 @@ pub fn sticker_file_path(sticker_id: i64, config: State<'_, SharedConfig>, lock:
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+/// What the user's file manager is called in the messages below (the webview's
+/// wording by platform lives in src/platform.ts).
+#[cfg(target_os = "macos")]
+const FILE_MANAGER: &str = "Finder";
+#[cfg(not(target_os = "macos"))]
+const FILE_MANAGER: &str = "the file explorer";
+
 /// Open the pack folder in the file explorer with the file selected
 /// (SPEC §4). tauri-plugin-opener's `reveal_item_in_dir` uses the shell's
 /// select-item API on Windows (Explorer opens the folder, file selected)
 /// and the platform equivalent elsewhere. Called from Rust with a path the
 /// core resolves, so the webview gets no general reveal permission.
 fn reveal(path: PathBuf) -> Result<(), String> {
-    tauri_plugin_opener::reveal_item_in_dir(&path).map_err(|e| format!("cannot show {} in the file explorer: {e}", path.display()))
+    tauri_plugin_opener::reveal_item_in_dir(&path).map_err(|e| format!("cannot show {} in {FILE_MANAGER}: {e}", path.display()))
 }
 
 #[tauri::command(async)]
@@ -363,7 +370,7 @@ pub fn reveal_pack(pack_id: i64, config: State<'_, SharedConfig>, lock: State<'_
         library::schema::load_pack(conn, pack_id).map(|pack| packs::pack_dir(dir, &pack))
     })?;
     tauri_plugin_opener::open_path(&dir, None::<&str>)
-        .map_err(|e| format!("cannot open {} in the file explorer: {e}", dir.display()))
+        .map_err(|e| format!("cannot open {} in {FILE_MANAGER}: {e}", dir.display()))
 }
 
 #[tauri::command(async)]

@@ -14,12 +14,21 @@ No Telegram network calls in v1. The data model mirrors Telegram's rules so Bot 
 (`createNewStickerSet`, `addStickerToSet`, `replaceStickerInSet`, `setStickerPositionInSet`,
 `setStickerEmojiList`, `setStickerSetTitle`, `setStickerSetThumbnail`) is a clean later addition.
 Uploads in v1 are manual via @Stickers, in filename order, from the Upload list (§5): each file
-dragged straight out of the app or from the explorer.
+dragged straight out of the app or from the explorer (Finder on a Mac).
 
 ## 2. Platform and stack
 
 - Windows v1; macOS port in progress (EPIC-11): Apple Silicon only, ad-hoc signed, not
   notarized (owner, 2026-11-30); Linux maybe. (ADR-0001)
+- **Keys and wording by platform** (owner, 2026-12-11, SPM-78). One seam, `src/platform.ts`,
+  decides. On macOS **Cmd** is the only shortcut and multi-select modifier: Ctrl does not trigger
+  a shortcut and Ctrl+click does not multi-select (it is the Mac's right-click). Windows keeps
+  Ctrl (and whatever it accepted before). Wheel zoom is the one exception: a Ctrl+scroll zooms on
+  a Mac too, because WebKit reports a trackpad pinch as ctrl+wheel. The UI text follows the
+  platform: Windows says "Ctrl+S", "Ctrl+Z", "Ctrl+Y", "Ctrl+X", "Ctrl+V", "Ctrl+click" and "Open
+  in explorer"; a Mac says "⌘S", "⌘Z", "⇧⌘Z" (Redo; ⌘Y works too), "⌘X", "⌘V", "⌘-click" and "Show
+  in Finder" (tooltips and messages naming Explorer say Finder). This spec writes the Windows
+  keys; read each Ctrl as Cmd on a Mac and each Open in explorer as Show in Finder.
 - **Tauri**: Rust core (files, library, SQLite) + web-frontend canvas editor.
 - Background removal runs offline via ONNX with a one-time model download. ONNX runs in Rust
   (`ort`, ONNX Runtime linked statically) with the ISNet general-use model (ADR-0006).
@@ -30,8 +39,8 @@ dragged straight out of the app or from the explorer.
   `CF_DIBV5`, the formats WebView2, Qt apps such as Telegram Desktop, GIMP and Office read
   (cross-app alpha fidelity is an owner hand test before SPM-68 ships); the read command is
   meant for the Paste button. Until then the Paste button reads through the webview's clipboard
-  API (§6), and the webview's paste event stays for Ctrl+V, because it also takes image files
-  copied in Explorer.
+  API (§6), and the webview's paste event stays for Ctrl+V (⌘V on a Mac), because it also takes
+  image files copied in Explorer (Finder).
 - **View layer: React with shadcn/ui on Base UI** (ADR-0010; SPM-53; style owner-picked
   2026-12-01). The code sits in `src/components/ui` (shadcn CLI, `components.json`, style
   `base-nova`) with `cn()` in `src/lib/utils.ts` and the `@` alias for `src`.
@@ -342,7 +351,8 @@ dragged straight out of the app or from the explorer.
 - **Desync checks run when a pack is opened, on a manual refresh, and each time the Pack list
   is shown (SPM-25). Never on app start** (the app opens in the Editor). Each check first
   recovers the pack's own interrupted work (ADR-0004), then marks absent files **Missing**.
-- "Open in explorer" opens the pack folder **with the sticker's file selected**.
+- "Open in explorer" ("Show in Finder" on a Mac) opens the pack folder **with the sticker's file
+  selected**.
 
 ## 5. Pack Manager
 
@@ -374,8 +384,8 @@ or Settings, a long pack Title).
 
 ### Pack view modes
 - **Normal (default)**: dragging does nothing. Selection: click = select that sticker
-  (replaces any selection); Ctrl+click = toggle in/out; Shift+click = range; Esc = clear
-  selection. One selected → detail panel; several → aggregate panel.
+  (replaces any selection); Ctrl+click (⌘-click on a Mac) = toggle in/out; Shift+click = range;
+  Esc = clear selection. One selected → detail panel; several → aggregate panel.
 - **Reorder** (toggle button in the pack toolbar): drag to reorder, one sticker at a time;
   selection shortcuts inactive; Esc or the toggle exits. Reorder renames files on disk (§4).
   Reorder mode is obvious at a glance: every sticker tile turns a theme-matched green, and a
@@ -410,9 +420,17 @@ or Settings, a long pack Title).
   as monochrome text glyphs (owner decision 2026-11-22). The emoji font is a Settings choice
   (SPM-17, owner decisions 2026-11-21): **Android** — bundled Noto Color Emoji (SIL OFL 1.1),
   the default, covering emoji the installed Segoe UI Emoji lacks (e.g. 🫵, Unicode 15);
-  **Twemoji** — bundled, artwork CC-BY 4.0 with the credit shown in Settings and the licence
-  texts shipped beside the fonts; **Windows** — the platform's system emoji font, nothing bundled (Segoe UI Emoji on
-  Windows; on macOS the option is labelled "macOS (system Apple Color Emoji)", SPM-79);
+  **Twemoji** — bundled (COLRv0), artwork CC-BY 4.0 with the credit shown in Settings and the
+  licence texts shipped beside the fonts (SPM-117: WebKit draws COLRv1 emoji as blocky clip-box
+  rectangles in the text-edit overlay, so Twemoji ships as COLRv0 and Noto as an SVG-only font,
+  `Noto-SVG.ttf`: an OT-SVG table, no COLR or CPAL. WebKit draws that table in the overlay and the
+  canvas draws it with resvg (owner decision 2026-12-12, SPM-126). COLR was dropped, with the
+  variation-selector subtable, so WebKit draws variation-selector-16 emoji such as 🏳️‍🌈 ❤️ 1️⃣
+  from Noto instead of Apple Color Emoji (owner decision 2026-12-13). Chromium and WebView2 cannot
+  draw OT-SVG, so the bundled Noto draws blank in the DOM there; accepted, the Mac is the supported
+  platform (owner decision 2026-12-13). Provenance and recipe in `public/fonts/README.md`);
+  **Windows** — the platform's system emoji font, nothing bundled (Segoe
+  UI Emoji on Windows; on macOS the option is labelled "macOS (system Apple Color Emoji)", SPM-79);
   **custom font file** — a user-picked .ttf/.otf/.woff2, read from where it is and never shipped;
   a custom file that is missing, not a font, over the app's own 512 MiB cap (SPM-79: it bounds
   what is read whole and passed over IPC), or refused by the embedded web engine (some
@@ -1395,7 +1413,9 @@ pass.
     same limit. Limits (owner decision 2026-11-24, amended by SPM-69): a custom emoji font
     the Rust parser still cannot colour-paint (woff2 bytes) renders in the DOM but the
     canvas falls back to the bundled Noto — woff2 decoding is parked in the v3 lot — and
-    SVG-in-OpenType is rejected (§9 Rejected ideas; owner, 2026-11-27). Since SPM-18 an optional outline (the text controls above)
+    SVG-in-OpenType is rejected for custom and system fonts (§9 Rejected ideas; owner,
+    2026-11-27), revised for the bundled Noto only (owner decision 2026-12-12, SPM-126; the
+    bundled Noto is SVG-only since 2026-12-13, so it has no COLR painter fallback). Since SPM-18 an optional outline (the text controls above)
     strokes those glyph outlines BEHIND the fill — round joins, the width the
     reach beyond the ink in the layer's own px, the same reach the pixel Outline
     effect's width gives on an unscaled layer (the tool converts its document
@@ -1802,6 +1822,9 @@ Entries dated 2026-11-27/28 came from the v2 triage; their reasoning lives in th
     prototype first).
   - Low value, listed for completeness: text recognition on meme captions, translation,
     Writing Tools in text fields, pasting a Genmoji as an image layer.
+- A from-scratch rebuild of the app on Electron, carrying over the lessons learned so far
+  (owner is considering it, 2026-12-11). It would reverse ADR-0001, which chose Tauri over
+  Electron mainly for install size (Electron ~200–300 MB).
 
 ### v4 parking lot
 - Editor: a "deep fry" tool: colour filters, grain, noise and the like in one go (owner,
@@ -1819,7 +1842,10 @@ lives in the map's tickets, `.scratch/v2-path/map.md`).
   WebView2's sanitiser (OTS) drops (the canvas now applies `morx`, SPM-79); converted .ttf builds with
   GSUB cover it (owner, 2026-11-27).
 - Emoji fonts: SVG-in-OpenType emoji fonts on the canvas. COLR builds of the same artwork cover
-  it; not worth an SVG renderer in the text path (owner, 2026-11-27).
+  it; not worth an SVG renderer in the text path (owner, 2026-11-27). Revised 2026-12-12
+  (SPM-126, owner decision): the bundled Noto alone is drawn from its OT-SVG table with resvg,
+  since the hand-written COLRv1 painter mis-drew its transforms and gradients (and since
+  2026-12-13 the font carries no COLR at all); custom and system fonts stay as rejected here.
 - Animated .TGS stickers. Lottie vector animation needs a vector animation editor, a different
   app from this raster editor (owner, 2026-11-27).
 - DB reconstruction from orphaned files. Back up the Library folder, which holds the database;

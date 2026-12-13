@@ -42,9 +42,9 @@ import {
 } from "../src/pack-manager/model/selection";
 
 const order = [10, 11, 12, 13, 14];
-const plain = { ctrl: false, shift: false };
-const ctrl = { ctrl: true, shift: false };
-const shift = { ctrl: false, shift: true };
+const plain = { toggle: false, shift: false };
+const toggle = { toggle: true, shift: false };
+const shift = { toggle: false, shift: true };
 
 test("click selects one sticker, replacing any selection", () => {
   let s = clickSticker(NO_SELECTION, order, 11, plain);
@@ -54,14 +54,14 @@ test("click selects one sticker, replacing any selection", () => {
   expect(panelFor(s)).toBe("detail");
 });
 
-test("ctrl+click toggles in and out, keeping pack order", () => {
+test("toggle-click toggles in and out, keeping pack order", () => {
   let s = clickSticker(NO_SELECTION, order, 13, plain);
-  s = clickSticker(s, order, 10, ctrl);
+  s = clickSticker(s, order, 10, toggle);
   expect(s.ids).toEqual([10, 13]);
   expect(panelFor(s)).toBe("aggregate");
-  s = clickSticker(s, order, 13, ctrl);
+  s = clickSticker(s, order, 13, toggle);
   expect(s.ids).toEqual([10]);
-  s = clickSticker(s, order, 10, ctrl);
+  s = clickSticker(s, order, 10, toggle);
   expect(s.ids).toEqual([]);
   expect(panelFor(s)).toBe("none");
 });
@@ -75,15 +75,15 @@ test("shift+click selects the range from the anchor, either direction", () => {
   expect(s.ids).toEqual([10, 11]);
   // Without an anchor, shift+click is a plain click.
   expect(clickSticker(NO_SELECTION, order, 12, shift).ids).toEqual([12]);
-  // Ctrl+click moves the anchor.
-  s = clickSticker(clickSticker(NO_SELECTION, order, 10, plain), order, 14, ctrl);
+  // A Cmd/Ctrl+click moves the anchor.
+  s = clickSticker(clickSticker(NO_SELECTION, order, 10, plain), order, 14, toggle);
   expect(clickSticker(s, order, 12, shift).ids).toEqual([12, 13, 14]);
 });
 
 test("the thumbnail is selected alone and never joins a sticker selection", () => {
   const s = clickThumbnail();
   expect(panelFor(s)).toBe("thumbnail");
-  const next = clickSticker(s, order, 12, ctrl);
+  const next = clickSticker(s, order, 12, toggle);
   expect(next).toEqual({ ids: [12], thumbnail: false, anchor: 12 });
   expect(clickSticker(s, order, 12, shift).thumbnail).toBe(false);
 });
@@ -94,8 +94,8 @@ test("pruning drops stickers that left the pack and reorders to pack order", () 
   expect(clickSticker(s, order, 999, plain)).toBe(s);
 });
 
-test("cmd counts as ctrl", () => {
-  expect(modifiersOf({ ctrlKey: false, metaKey: true, shiftKey: false })).toEqual(ctrl);
+test("cmd counts as the toggle modifier", () => {
+  expect(modifiersOf({ ctrlKey: false, metaKey: true, shiftKey: false })).toEqual(toggle);
 });
 
 test("modes are exclusive; Esc leaves Reorder or clears the selection", () => {

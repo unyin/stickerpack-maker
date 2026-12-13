@@ -72,6 +72,15 @@ arboard = "3.7"
 # Emoji has no GSUB) through one path. 0.20 depends on the same ttf-parser
 # 0.25, so there is no second copy. Ordinary text layout stays unshaped.
 rustybuzz = "0.20"
+# Noto's colour emoji from the font's OT-SVG table (SPM-126): resvg draws the
+# per-glyph SVG; the shipped Noto has no COLR (a COLRv1 painter got its
+# transforms and gradients wrong, and COLR was dropped for the WebKit VS16
+# fix). No default features: no text/system-fonts/raster-images (the emoji
+# SVGs are plain paths and gradients). resvg re-exports usvg and uses the same
+# tiny-skia 0.12 as the canvas. flate2 gunzips the SVG documents (already in
+# the tree via the zip/png stack).
+resvg = { version = "0.51", default-features = false }
+flate2 = "1"
 
 # Native file drag-out of the Upload list (SPM-21): CrabNebula's `drag`,
 # OLE DoDragDrop with a CF_HDROP file list on Windows, beginDraggingSession

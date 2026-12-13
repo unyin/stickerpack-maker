@@ -3,6 +3,7 @@
 // the behaviour asserted here; the fake models the Rust contracts.
 import { expect } from "bun:test";
 import { e2e } from "./harness/test";
+import { CLICK_HINT, FILES } from "./harness/platform-text";
 import type { Ed } from "./harness/editor";
 import { callsOf, disk, Pm } from "./harness/pack-manager";
 import cases from "../../src/shared/emoji-count-cases.json";
@@ -94,7 +95,7 @@ e2e("[PV-02] Short Name: a folder that is in use elsewhere is refused; a blocked
   await pm.settle(350);
   expect(await pm.shortNameInput.inputValue()).toBe("cats_two");
   expect(await pm.notice()).toBe(
-    "The Short Name changed, but the folder could not be renamed yet (it may be open in Explorer). Close it and press Refresh.",
+    FILES.renameNotice,
   );
   expect(await disk(pm, "cats")).toEqual(files);
   // Once it is free, Refresh finishes the rename.
@@ -234,7 +235,7 @@ e2e("[PV-05] a Missing sticker: the tile flag, the panel banner, disabled Edit/S
   expect(await pm.title(pm.panelButton("Edit"))).toBe(reason);
   expect(await pm.panelButton("Send to pack…").isDisabled()).toBe(true);
   expect(await pm.title(pm.panelButton("Send to pack…"))).toBe(reason);
-  expect(await pm.panelButton("Open in explorer").isDisabled()).toBe(true);
+  expect(await pm.panelButton(FILES.button).isDisabled()).toBe(true);
   // Replace and Delete stay available: they are how a Missing slot is fixed.
   expect(await pm.panelButton("Replace…").isEnabled()).toBe(true);
   expect(await pm.panelButton("Delete slot").isEnabled()).toBe(true);
@@ -370,7 +371,7 @@ e2e("[PV-08] selection: click, Ctrl+click, Shift+click and Esc pick the panel", 
   expect(await pm.panel()).toContain("2 stickers selected");
   const aggregateButtons = (await pm.page.locator(".pm-aggregate .pm-panel-actions button").allInnerTexts()).map((t) => t.trim());
   expect(aggregateButtons).toEqual(["Send to pack…", "Delete"]);
-  expect(await pm.panel()).toContain("Edit, Replace and Open in explorer work on one sticker");
+  expect(await pm.panel()).toContain(FILES.oneStickerHint);
 
   // Shift+click extends from the anchor (the last plain or Ctrl click).
   await pm.tile(ids[2]).click({ modifiers: ["Shift"] });
@@ -381,7 +382,7 @@ e2e("[PV-08] selection: click, Ctrl+click, Shift+click and Esc pick the panel", 
   await pm.page.keyboard.press("Escape");
   await pm.settle(200);
   expect((await pm.tiles()).filter((t) => t.selected)).toHaveLength(0);
-  expect(await pm.panel()).toContain("Ctrl+click adds or removes one, Shift+click selects a range, Esc clears");
+  expect(await pm.panel()).toContain(CLICK_HINT);
 
   // The thumbnail slot is selected on its own and shows its own panel.
   await pm.thumbTile.click();

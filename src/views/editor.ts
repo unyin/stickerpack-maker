@@ -1,11 +1,11 @@
 // The Editor (SPEC §6, SPM-5 foundation): one session at a time. With no
 // session, "Open image" starts one; while open, "Add image as layer" and
-// pasting (Ctrl+V) bring in other images; "Close" ends it (warning on unsaved
+// pasting (Cmd/Ctrl+V) bring in other images; "Close" ends it (warning on unsaved
 // changes). The session survives switching tabs: the view is built once.
 // SPM-9 adds the text tool, the cut selection tools and paste; SPM-8 the
 // effect tools (outline, fuzzy glow, warp/bulge); SPM-7 the background
 // removal and its Erase/Restore refine brushes; SPM-10 the save pipeline
-// (Save…, Ctrl+S); SPM-12 the Thumbnail mode sessions the Pack Manager's
+// (Save…, Cmd/Ctrl+S); SPM-12 the Thumbnail mode sessions the Pack Manager's
 // thumbnail slot opens; SPM-22 the magic-wand selection; SPM-23 the selection
 // composing across the three selection tools.
 //
@@ -25,6 +25,7 @@ import { IMPORT_MAX_SIDE, type ImageInfo } from "../editor/api";
 import { editorController, type EditorNav } from "../editor/app/editor-controller";
 import { EXHAUSTED_TITLE } from "../editor/save";
 import { megabytes } from "../editor/view/download-text";
+import { isMacPlatform, isPrimaryModifier } from "../platform";
 import { EffectControls } from "../editor/view/effect-controls";
 import { confirmChoice } from "../react/app-dialog";
 import { QuitNote } from "../react/quit-note-line";
@@ -241,9 +242,9 @@ export function confirmGiveUp(text: string): Promise<boolean> {
   });
 }
 
-/** Ctrl+S (Cmd+S): Save. EditorApp's keyboard ladder is its caller. */
-export function isSaveShortcut(e: KeyboardEvent): boolean {
-  return (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s";
+/** Cmd/Ctrl+S: Save. EditorApp's keyboard ladder is its caller. */
+export function isSaveShortcut(e: KeyboardEvent, mac: boolean = isMacPlatform()): boolean {
+  return isPrimaryModifier(e, mac) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s";
 }
 
 /** A PNG over the size cap (owner decision 2026-11-21): offer WEBP; Cancel, the safe choice, keeps the dialog. */

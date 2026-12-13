@@ -12,6 +12,7 @@ import { editorController as controller, type RightTab } from "../../editor/app/
 import { Tip } from "../../components/Tip";
 import { ActionsPanel } from "./ActionsPanel";
 import { EmojiPanel } from "./EmojiPanel";
+import { modifierClickLabel } from "../../platform";
 import { LayersPanel } from "./LayersPanel";
 import { TabLabel } from "./TabLabel";
 import { useToolsBodyScroll } from "./use-tools-body-scroll";
@@ -20,7 +21,7 @@ const TABS: readonly { name: RightTab; label: string; title: string }[] = [
   {
     name: "layers",
     label: "Layers",
-    title: "Layers — The layer stack, base at the bottom; click a row to select a layer (Ctrl-click toggles)",
+    title: `Layers — The layer stack, base at the bottom; click a row to select a layer (${modifierClickLabel("-")} toggles)`,
   },
   {
     name: "actions",

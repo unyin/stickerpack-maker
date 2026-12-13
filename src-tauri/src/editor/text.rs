@@ -496,7 +496,14 @@ fn box_and_path(
         let ink = emoji.with_source(fonts, glyph.source, |face| {
             // COLR glyphs ink in font units, bitmap glyphs (SPM-69) in their
             // strike's pixels; `glyph.scale` converts either to px.
+            // A Noto glyph (SPM-126) is measured by its SVG's own ink, the
+            // same box it is painted into; Noto has no COLR, so one without
+            // a tree has no ink (it never reaches here, `resolve_run` only
+            // hands out glyphs that have one).
             let bounds = match glyph.bitmap_ppem {
+                None if emoji.is_noto(glyph.source) => {
+                    emoji.svg_glyph(glyph.source, face, glyph.id).map(|svg| svg.bounds())
+                }
                 None => colour_glyph_bounds(face, glyph.id),
                 Some(ppem) => bitmap_glyph_bounds(face, glyph.id, ppem),
             };
@@ -682,8 +689,20 @@ fn paint_colour(
     let (ox, oy) = (laid.metrics.origin_x, laid.metrics.origin_y);
     for glyph in &laid.colour {
         emoji.with_source(fonts, glyph.source, |face| match glyph.bitmap_ppem {
-            // COLR layers: the painter draws the paint graph in font units.
             None => {
+                // The bundled Noto (SPM-126): resvg draws the font's own SVG,
+                // font units y down, from the pen origin on the baseline.
+                // It has no COLR, so a glyph without a tree draws nothing
+                // (never an outline: emoji are never monochrome, SPEC §5);
+                // `resolve_run` does not hand such a glyph out.
+                if emoji.is_noto(glyph.source) {
+                    if let Some(svg) = emoji.svg_glyph(glyph.source, face, glyph.id) {
+                        let pen = Transform::from_translate(ox + glyph.x, oy + glyph.baseline);
+                        svg.paint(canvas, glyph.scale, transform.pre_concat(pen));
+                    }
+                    return;
+                }
+                // COLR layers: the painter draws the paint graph in font units.
                 let place = Transform::from_scale(glyph.scale, -glyph.scale)
                     .post_translate(ox + glyph.x, oy + glyph.baseline);
                 let mut painter = DrawPainter::new(face, canvas, transform.pre_concat(place));
@@ -839,7 +858,7 @@ fn draw_window(
 
 #[cfg(test)]
 mod tests {
-    use super::super::emoji::{bundled_bytes, EmojiSource};
+    use super::super::emoji::{bundled_bytes, EmojiSource, BUNDLED_NOTO, BUNDLED_TWEMOJI};
     use super::super::emoji_bitmap_test_font;
     use super::super::emoji_test_font;
     use super::super::fallback_test_font;
@@ -1095,8 +1114,9 @@ mod tests {
         // Unicode-15 hand and a grinning face must draw in colour — the
         // Windows-test bug (CMT-176) stays fixed on the canvas side.
         for (source, text) in [("noto", "🫵"), ("twemoji", "😀")] {
-            let file = format!("fonts/{}.ttf", if source == "noto" { "Noto-COLRv1" } else { "Twemoji_COLRv1" });
-            let chain = EmojiFonts::new(vec![EmojiSource::Bytes(bundled_bytes(&file))]);
+            let file = if source == "noto" { BUNDLED_NOTO } else { BUNDLED_TWEMOJI };
+            let bytes = bundled_bytes(file);
+            let chain = EmojiFonts::new(vec![if source == "noto" { EmojiSource::Noto(bytes) } else { EmojiSource::Bytes(bytes) }]);
             let out = render(&fonts(), &chain, &spec(text, 100.0)).unwrap();
             assert!(colours(&out.image).len() > 1, "{source} draws more than one colour");
             assert!(out.image.pixels.chunks(4).any(|p| p[3] > 0), "{source} inks");
@@ -1109,7 +1129,7 @@ mod tests {
         // SoftLight, SourceIn). The popped layer is a device-space
         // pixmap, so it must composite with the identity transform; with
         // the font-unit matrix the flag shrank to a ~7 px speck.
-        let chain = EmojiFonts::new(vec![EmojiSource::Bytes(bundled_bytes("fonts/Noto-COLRv1.ttf"))]);
+        let chain = EmojiFonts::new(vec![EmojiSource::Noto(bundled_bytes(BUNDLED_NOTO))]);
         for text in ["🇫🇷", "🇯🇵"] {
             let out = render(&fonts(), &chain, &spec(text, 96.0)).unwrap();
             let (x0, y0, x1, y1, n) = ink_stats(&out.image);
@@ -1117,6 +1137,310 @@ mod tests {
             assert!(n > 4000, "{text}: {n} ink pixels");
             assert!(colours(&out.image).len() > 2, "{text} is coloured");
         }
+    }
+
+    /// The colour of the pixel at (x, y), straight RGBA.
+    fn pixel(image: &Rgba, x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * image.width + x) * 4) as usize;
+        image.pixels[i..i + 4].try_into().unwrap()
+    }
+
+    fn noto_chain() -> EmojiFonts {
+        EmojiFonts::new(vec![EmojiSource::Noto(bundled_bytes(BUNDLED_NOTO))])
+    }
+
+    #[test]
+    fn noto_emoji_draw_from_the_fonts_svg() {
+        // SPM-126: the COLRv1 painter drew Noto's fire blank. The SVG path
+        // draws it with real ink and warm colours.
+        let out = render(&fonts(), &noto_chain(), &spec("🔥", 100.0)).unwrap();
+        let (x0, y0, x1, y1, n) = ink_stats(&out.image);
+        assert!(x1 - x0 >= 60 && y1 - y0 >= 80, "fire bbox ({x0},{y0})-({x1},{y1})");
+        assert!(n > 3000, "fire inks {n} pixels");
+        let warm = out.image.pixels.chunks(4).filter(|p| p[3] > 200 && p[0] > 200 && p[2] < 120).count();
+        assert!(warm > 1000, "fire is orange/yellow ({warm} warm pixels)");
+    }
+
+    #[test]
+    fn the_noto_svg_patch_fixes_the_french_flag() {
+        // SPM-126 font patch: the SVG's blue stripe hard-coded black
+        // before. The hoist stripe (left) must be Noto's blue, #002395.
+        let out = render(&fonts(), &noto_chain(), &spec("🇫🇷", 100.0)).unwrap();
+        let (x0, y0, x1, y1, _) = ink_stats(&out.image);
+        let at = |fx: f32| pixel(&out.image, x0 + ((x1 - x0) as f32 * fx) as u32, (y0 + y1) / 2);
+        let [r, g, b, a] = at(0.12);
+        assert!(a > 250, "the left stripe is opaque");
+        assert!(r < 40 && (g as i32 - 0x23).abs() < 40 && (b as i32 - 0x95).abs() < 40, "left stripe is blue, got ({r},{g},{b})");
+        let [r, g, b, _] = at(0.5);
+        assert!(r > 200 && g > 200 && b > 200, "the middle stripe is white, got ({r},{g},{b})");
+        let [r, g, b, _] = at(0.88);
+        assert!(r > 170 && g < 80 && b < 90, "the right stripe is red, got ({r},{g},{b})");
+    }
+
+    #[test]
+    fn the_noto_rainbow_flag_is_not_mirrored() {
+        // SPM-126: the painter mirrored it. Noto's flag waves: its cloth
+        // rises toward the upper left and sinks toward the right, the
+        // orientation Chromium draws from the same SVG (measured in the
+        // spike: ink top row 1 px at 20% of the width, 13 px at 80%). A
+        // horizontal mirror reverses the two.
+        let out = render(&fonts(), &noto_chain(), &spec("🏳️‍🌈", 100.0)).unwrap();
+        let (x0, _, x1, _, n) = ink_stats(&out.image);
+        assert!(n > 5000, "the flag inks");
+        let top_at = |fx: f32| {
+            let x = x0 + ((x1 - x0) as f32 * fx) as u32;
+            (0..out.image.height).find(|&y| pixel(&out.image, x, y)[3] > 0).unwrap()
+        };
+        let (left, right) = (top_at(0.2), top_at(0.8));
+        assert!(left + 6 <= right, "the cloth's top edge is higher on the left ({left}) than the right ({right})");
+        // Bands run red (top) to violet (bottom): the first opaque pixel of
+        // a middle column is red, not blue.
+        let mid = x0 + (x1 - x0) / 2;
+        let [r, _, b, _] = pixel(&out.image, mid, top_at(0.5) + 4);
+        assert!(r > 180 && r > b, "the top band is red, got r={r} b={b}");
+    }
+
+    /// Hue in degrees (0-360) of an opaque pixel; `None` for greys.
+    fn hue([r, g, b, _]: [u8; 4]) -> Option<f32> {
+        let (r, g, b) = (r as f32, g as f32, b as f32);
+        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+        if max - min < 24.0 {
+            return None;
+        }
+        let d = max - min;
+        let h = if max == r { ((g - b) / d).rem_euclid(6.0) } else if max == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+        Some(h * 60.0)
+    }
+
+    fn noto_render(text: &str) -> Rgba {
+        render(&fonts(), &noto_chain(), &spec(text, 100.0)).unwrap().image
+    }
+
+    /// Pixels of the image with alpha over 250 whose colour `keep` accepts.
+    fn count_opaque(image: &Rgba, keep: impl Fn([u8; 4]) -> bool) -> usize {
+        image.pixels.chunks(4).filter(|p| p[3] > 250 && keep([p[0], p[1], p[2], p[3]])).count()
+    }
+
+    #[test]
+    fn the_noto_globe_has_its_blue_ocean() {
+        // SPM-126: the COLRv1 painter drew 🌍 with only the bottom ~15% blue.
+        // Measured at 100 px: 9742 inked pixels, 4411 blue (b > r + 60 and
+        // b > g), 3723 green land. Asserted: blue is over a quarter of the ink.
+        let img = noto_render("🌍");
+        let (.., n) = ink_stats(&img);
+        let blue = count_opaque(&img, |[r, g, b, _]| b as i32 > r as i32 + 60 && b > g);
+        assert!(blue * 4 > n && blue > 2500, "globe: {blue} blue pixels of {n}");
+    }
+
+    #[test]
+    fn the_noto_smiling_face_with_hearts_is_yellow_not_orange() {
+        // SPM-126: 🥰 had an orange tint. Measured: the face area (the centre
+        // of the ink box) is hue 51.5 deg; asserted 42-62 (orange is under 38,
+        // the hearts around it are red, hue under 30).
+        let img = noto_render("🥰");
+        let (x0, y0, x1, y1, _) = ink_stats(&img);
+        let (cx, cy) = ((x0 + x1) / 2, (y0 + y1) / 2);
+        for (dx, dy) in [(0i32, 0i32), (-8, 6), (8, 6)] {
+            let p = pixel(&img, (cx as i32 + dx) as u32, (cy as i32 + dy) as u32);
+            let h = hue(p).unwrap_or_else(|| panic!("the face is coloured, got {p:?}"));
+            assert!(p[3] > 250 && (42.0..62.0).contains(&h), "face hue {h} at ({dx},{dy}) is {p:?}");
+        }
+    }
+
+    #[test]
+    fn the_noto_smiling_face_with_hearts_is_not_squashed() {
+        // SPM-126: the bug drew 🥰 squashed. Measured at 100 px: the ink box
+        // is 117 x 114 px, aspect 1.026; asserted 0.97-1.08.
+        let (x0, y0, x1, y1, _) = ink_stats(&noto_render("🥰"));
+        let aspect = (x1 - x0 + 1) as f32 / (y1 - y0 + 1) as f32;
+        assert!((0.97..1.08).contains(&aspect), "aspect {aspect} of ink box ({x0},{y0})-({x1},{y1})");
+    }
+
+    /// Mean colour of the opaque pixels in cell (gx, gy) of a 3x3 grid over the
+    /// image's ink box.
+    fn cell_mean(image: &Rgba, gx: u32, gy: u32) -> [u32; 3] {
+        let (x0, y0, x1, y1, _) = ink_stats(image);
+        let (w, h) = ((x1 - x0 + 1) / 3, (y1 - y0 + 1) / 3);
+        let (mut sum, mut c) = ([0u32; 3], 0u32);
+        for y in y0 + gy * h..y0 + (gy + 1) * h {
+            for x in x0 + gx * w..x0 + (gx + 1) * w {
+                let p = pixel(image, x, y);
+                if p[3] > 250 {
+                    (0..3).for_each(|i| sum[i] += p[i] as u32);
+                    c += 1;
+                }
+            }
+        }
+        sum.map(|v| v / c.max(1))
+    }
+
+    #[test]
+    fn the_noto_party_popper_and_unicorn_render_with_plausible_colours() {
+        // Measured at 100 px: 🎉 5961 inked pixels, 715 blue, 3400+ warm
+        // (hue < 60); 🦄 6701 inked pixels, 2386 pink (hue 330-360).
+        let popper = noto_render("🎉");
+        let (.., n) = ink_stats(&popper);
+        assert!(n > 3500, "🎉 inks {n}");
+        assert!(count_opaque(&popper, |p| hue(p).is_some_and(|h| h < 60.0)) > 1800, "🎉 has its warm cone");
+        assert!(count_opaque(&popper, |p| hue(p).is_some_and(|h| (190.0..260.0).contains(&h))) > 300, "🎉 has blue");
+        // Shape/region check (SVG 205,145,39 vs COLR painter 216,150,24 in the
+        // left-middle cell of a 3x3 grid over the ink box): the SVG's orange
+        // is less blue-starved.
+        let [_, _, blue] = cell_mean(&popper, 0, 1);
+        assert!(blue >= 33, "🎉 left-middle cell mean blue {blue}");
+        let unicorn = noto_render("🦄");
+        let (.., n) = ink_stats(&unicorn);
+        assert!(n > 4000, "🦄 inks {n}");
+        assert!(count_opaque(&unicorn, |p| hue(p).is_some_and(|h| h >= 330.0)) > 1500, "🦄 is pink");
+        // Vertical placement: the SVG render sits one row higher than the COLRv1
+        // painter's. Strongest alpha in image rows 0 and 1 at 100 px: SVG 175 and
+        // 255, COLRv1 painter 0 and 120; asserted 90 and 190 (margin 85/90, 65/70).
+        let row_max = |y: u32| (0..unicorn.width).map(|x| pixel(&unicorn, x, y)[3]).max().unwrap();
+        assert!(row_max(0) >= 90, "🦄 row 0 max alpha {}", row_max(0));
+        assert!(row_max(1) >= 190, "🦄 row 1 max alpha {}", row_max(1));
+    }
+
+    #[test]
+    fn a_rotated_scaled_noto_layer_rasterises_like_the_flat_render() {
+        // The merge/crop/save path (rasterise_placed) draws the SVG under the
+        // layer transform. At 90 degrees and scale 1 the result is the flat
+        // render turned: the document pixel (-y - 1, x) holds flat (x, y).
+        let (db, chain, s) = (fonts(), noto_chain(), spec("🌍", 100.0));
+        let flat = render(&db, &chain, &s).unwrap().image;
+        let t = LayerTransform { x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0, rotation: 90.0 };
+        let placed = rasterise_placed(&db, &chain, &s, &t).unwrap();
+        let (mut diff, mut seen, mut worst) = (0u64, 0u64, 0u8);
+        for y in 0..flat.height {
+            for x in 0..flat.width {
+                let (px, py) = (-(y as i32) - 1 - placed.x, x as i32 - placed.y);
+                if px < 0 || py < 0 || px >= placed.image.width as i32 || py >= placed.image.height as i32 {
+                    assert_eq!(pixel(&flat, x, y)[3], 0, "flat ink ({x},{y}) falls outside the placed window");
+                    continue;
+                }
+                let (a, b) = (pixel(&flat, x, y), pixel(&placed.image, px as u32, py as u32));
+                for c in 0..4 {
+                    let d = a[c].abs_diff(b[c]);
+                    diff += d as u64;
+                    worst = worst.max(d);
+                }
+                seen += 4;
+            }
+        }
+        let mean = diff as f64 / seen as f64;
+        eprintln!("rotated render: mean channel diff {mean:.3}, worst {worst}");
+        assert!(mean < 1.0, "the turned render matches the flat one (mean diff {mean})");
+        let blue = |i: &Rgba| count_opaque(i, |[r, g, b, _]| b as i32 > r as i32 + 60 && b > g);
+        assert!(blue(&placed.image) > 2500, "the turned globe keeps its blue ocean ({})", blue(&placed.image));
+
+        // A 30 degree, 1.5x layer: ink exists, covers ~2.25x the flat area and
+        // stays inside the rotated, scaled layout box.
+        let t = LayerTransform { x: 40.0, y: 25.0, scale_x: 1.5, scale_y: 1.5, rotation: 30.0 };
+        let placed = rasterise_placed(&db, &chain, &s, &t).unwrap();
+        let (.., flat_n) = ink_stats(&flat);
+        let (.., placed_n) = ink_stats(&placed.image);
+        let ratio = placed_n as f64 / flat_n as f64;
+        assert!((2.0..2.5).contains(&ratio), "ink area ratio {ratio} vs 2.25");
+        let (c, sn) = (30f32.to_radians().cos(), 30f32.to_radians().sin());
+        let corners = [(0.0, 0.0), (flat.width as f32, 0.0), (0.0, flat.height as f32), (flat.width as f32, flat.height as f32)]
+            .map(|(x, y)| (40.0 + 1.5 * (x * c - y * sn), 25.0 + 1.5 * (x * sn + y * c)));
+        let (min_x, max_x) = corners.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+        let (min_y, max_y) = corners.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+        let (x0, y0, x1, y1, _) = ink_stats(&placed.image);
+        let (gx0, gy0) = (placed.x as f32 + x0 as f32, placed.y as f32 + y0 as f32);
+        let (gx1, gy1) = (placed.x as f32 + x1 as f32 + 1.0, placed.y as f32 + y1 as f32 + 1.0);
+        assert!(gx0 >= min_x - 1.0 && gy0 >= min_y - 1.0 && gx1 <= max_x + 1.0 && gy1 <= max_y + 1.0,
+            "ink ({gx0},{gy0})-({gx1},{gy1}) inside the layer box ({min_x},{min_y})-({max_x},{max_y})");
+    }
+
+    #[test]
+    fn noto_svg_ink_stays_inside_the_laid_out_bounds() {
+        // Layout measures a glyph by svg.bounds() and paint draws the same
+        // tree, so the ink must sit inside the bounds: the six glyphs the
+        // COLRv1 painter got wrong, plus a flag and a shared-document symbol.
+        let (db, chain) = (fonts(), noto_chain());
+        for text in ["🔥", "🌍", "🏳️‍🌈", "🥰", "🎉", "🦄", "🇫🇷", "➡"] {
+            let chars: Vec<char> = text.chars().collect();
+            let glyphs = chain.resolve_run(&db, &chars, 100.0).unwrap_or_else(|| panic!("{text} resolves"));
+            for g in &glyphs {
+                let svg = chain
+                    .with_source(&db, g.source, |face| chain.svg_glyph(g.source, face, g.id))
+                    .flatten()
+                    .unwrap_or_else(|| panic!("{text} has an SVG"));
+                let mut canvas = Pixmap::new(400, 400).unwrap();
+                svg.paint(&mut canvas, g.scale, Transform::from_translate(100.0, 250.0));
+                let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+                for (i, p) in canvas.data().chunks(4).enumerate() {
+                    if p[3] > 0 {
+                        let (x, y) = (i as u32 % 400, i as u32 / 400);
+                        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+                    }
+                }
+                assert!(x0 != u32::MAX, "{text} draws ink");
+                let (l, b, r, t) = svg.bounds();
+                let (bl, bt, br, bb) = (100.0 + l * g.scale, 250.0 - t * g.scale, 100.0 + r * g.scale, 250.0 - b * g.scale);
+                assert!(
+                    x0 as f32 >= bl - 1.5 && y0 as f32 >= bt - 1.5 && (x1 + 1) as f32 <= br + 1.5 && (y1 + 1) as f32 <= bb + 1.5,
+                    "{text}: ink ({x0},{y0})-({x1},{y1}) inside bounds ({bl},{bt})-({br},{bb})"
+                );
+                // And the bounds are tight, not a loose over-estimate.
+                assert!(
+                    bl + 3.0 > x0 as f32 && bt + 3.0 > y0 as f32 && br - 3.0 < (x1 + 1) as f32 && bb - 3.0 < (y1 + 1) as f32,
+                    "{text}: bounds hug the ink on all four edges: ink ({x0},{y0})-({x1},{y1}), bounds ({bl},{bt})-({br},{bb})"
+                );
+            }
+        }
+    }
+
+    /// The run's glyphs drawn at 100 px, side by side, as raw premultiplied
+    /// RGBA, plus their ids (what the canvas paints for the run).
+    fn draw_run(chain: &EmojiFonts, db: &Database, text: &str) -> (Vec<u16>, Vec<u8>) {
+        let chars: Vec<char> = text.chars().collect();
+        let glyphs = chain.resolve_run(db, &chars, 100.0).unwrap_or_else(|| panic!("{text:?} resolves"));
+        let mut canvas = Pixmap::new(400, 200).unwrap();
+        let mut pen = 20.0;
+        for g in &glyphs {
+            let svg = chain
+                .with_source(db, g.source, |face| chain.svg_glyph(g.source, face, g.id))
+                .flatten()
+                .unwrap_or_else(|| panic!("{text:?} glyph {} has an SVG", g.id.0));
+            svg.paint(&mut canvas, g.scale, Transform::from_translate(pen, 140.0));
+            pen += g.advance;
+        }
+        (glyphs.iter().map(|g| g.id.0).collect(), canvas.data().to_vec())
+    }
+
+    #[test]
+    fn vs16_sequences_draw_the_same_pixels_with_and_without_fe0f() {
+        // SPM-126 VS16 patch: Noto's GSUB has ligature variants with U+FE0F
+        // (mapped to an empty zero-width glyph) after every eligible
+        // component, so a qualified sequence draws exactly what the
+        // unqualified one does. The canvas routes a bare 🏳/❤ to text
+        // (not emoji-presentation), so the unqualified form is resolved
+        // through the font directly.
+        let (db, chain) = (fonts(), noto_chain());
+        for (qualified, bare) in [
+            ("🏳\u{FE0F}\u{200D}🌈", "🏳\u{200D}🌈"),
+            ("❤\u{FE0F}", "❤"),
+            ("☀\u{FE0F}", "☀"),
+            ("1\u{FE0F}\u{20E3}", "1\u{20E3}"),
+            ("👁\u{FE0F}\u{200D}🗨\u{FE0F}", "👁\u{200D}🗨"),
+        ] {
+            let (with_ids, with_pixels) = draw_run(&chain, &db, qualified);
+            let (bare_ids, bare_pixels) = draw_run(&chain, &db, bare);
+            assert_eq!(with_ids, bare_ids, "{qualified:?} shapes to the same glyphs as {bare:?}");
+            assert!(with_pixels == bare_pixels, "{qualified:?} and {bare:?} draw the same pixels");
+            assert!(with_pixels.chunks(4).filter(|p| p[3] > 0).count() > 2000, "{qualified:?} inks");
+        }
+        // End to end through render: the qualified heart is a colour glyph,
+        // not text, and its hidden FE0F glyph adds no advance (same layer
+        // width as the unqualified heart drawn through the font).
+        let out = render(&db, &chain, &spec("❤\u{FE0F}", 100.0)).unwrap();
+        assert!(colours(&out.image).len() > 2, "the qualified heart draws in colour");
+        let heart = chain.resolve_run(&db, &['❤'], 100.0).unwrap();
+        let qualified = chain.resolve_run(&db, &['❤', '\u{FE0F}'], 100.0).unwrap();
+        let total: f32 = qualified.iter().map(|g| g.advance).sum();
+        assert_eq!(total, heart[0].advance, "FE0F adds no advance to the heart");
+        assert!(out.image.width as f32 >= heart[0].advance - 1.0, "the layer is one heart wide");
     }
 
     #[test]
@@ -1127,7 +1451,7 @@ mod tests {
         // is 5 + keycap mark directly (the browser's shaper drops
         // unmapped default-ignorables the same way).
         let db = fonts();
-        let chain = EmojiFonts::new(vec![EmojiSource::Bytes(bundled_bytes("fonts/Noto-COLRv1.ttf"))]);
+        let chain = EmojiFonts::new(vec![EmojiSource::Noto(bundled_bytes(BUNDLED_NOTO))]);
         let family: Vec<char> = "👨‍👩‍👧‍👦".chars().collect();
         let glyphs = chain.resolve_run(&db, &family, 100.0).expect("Noto ligates the family sequence");
         assert_eq!(glyphs.len(), 1, "the four-person run reduces to one glyph");
