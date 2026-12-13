@@ -111,7 +111,7 @@ camelCase keys, every key optional on read:
   `001…N` with each sticker's own extension: PNG and WEBP may mix in one pack (SPEC §3).
 - **[code only]** Past position 999 the name grows to four digits (`1000.png`), which sorts
   before `101.png` by name. No limit stops a pack from getting there: 120 is a warning
-  (ADR-0003). A hard cap of 999 is decided but not yet built (Open questions 1).
+  (ADR-0003). A hard cap of 999 is decided but not yet built (Open question 1).
 - No escaping exists or is needed: Short Names are ASCII letters, digits and single
   underscores (section 5.2), and sticker names are generated.
 - **Case.** The app writes lower-case extensions and compares names exactly. On the Mac's
@@ -279,7 +279,7 @@ unsupported (ADR-0007).
 
 **Compatibility direction** (owner decision 2026-12-13): v3 and later must read any pre-v3
 Library (schema 1-3) and may upgrade it to their own schema. A Library v3 has upgraded or
-created need not stay openable by a pre-v3 app.
+created need not stay openable by a pre-v3 app; both carry the marker of Open question 10.
 
 What v1 does when it meets a newer Library: it does not refuse it. Any
 `MAX(schema_migrations.version)` at or above 3 counts as current (`db.rs:93-98`), so v1 opens
@@ -556,7 +556,7 @@ of 7.1; imported files were never re-encoded.
   realistic risk is two different apps on one Library (a dev build next to the installed one,
   or v1 next to v3). Any v1 read sweeps `.spm-tmp-*` files when no journal is pending (section
   6.3), so one app can delete the other's staged copies. Owner decision 2026-12-13: not
-  guarded, accepted (Open questions 3).
+  guarded, accepted (Open question 3).
 - **Missing sticker**: the row's file is absent. Shown as Missing; the slot can be reordered,
   deleted, or have its Emoji String edited; Replace fixes it; Edit and Send are refused
   (ADR-0003, SPEC §5). Its rename steps are skipped (6.2 step 6).
@@ -622,15 +622,20 @@ Not resolved here, except where marked **Decided**.
 8. **[code only] Validation gaps** (section 7.1). Animated images: an animated WEBP or APNG
    of the right size and bytes passes validation as a static sticker. **Decided** (owner,
    2026-12-13): v3 accepts an animated WEBP or APNG by keeping its first frame; a static
-   WEBP stays accepted as now. Video or animated packs are a distant v5+ idea. Still open:
-   Send to pack validates nothing, so a file changed outside the app enters the target pack
-   unchecked; should v3 validate it like an import?
+   WEBP stays accepted as now. Keeping the first frame means re-encoding it, an exception to
+   section 7.1's byte-for-byte rule for that import. Video or animated packs are a distant
+   v5+ idea. Still open: Send to pack validates nothing, so a file changed outside the app
+   enters the target pack unchecked; should v3 validate it like an import? And what does v3
+   do with animated files already inside a pre-v3 Library: read them as-is, or convert them
+   to their first frame?
 9. **[code only] Corrupt rename plan.** A `rename_journal.plan` that is not valid JSON makes
    `load_journal` return an error (`library/files.rs:139-141`), which stops that pack's
    recovery, so the pack cannot be opened until the row is fixed by hand. What should v3 do
    with it?
 10. **[code only] v1 on a newer Library** (section 4.5): v1 opens a Library whose schema is
     above 3 and writes it as schema 3, instead of refusing. **Decided** (owner, 2026-12-13):
-    when v3 upgrades a Library it changes `meta.schema_kind` (or an equivalent marker that
-    v1's `validate_intact` checks), so v1 refuses it cleanly, read-only and before any write.
-    This document describes v1's behaviour as it is.
+    when v3 upgrades a Library it changes `meta.schema_kind` (or an equivalent marker that v1's
+    `validate_intact` checks), so v1 refuses it cleanly, read-only and before any write. The
+    same marker goes on a Library v3 creates: that follows from the owner's decision
+    (2026-12-13), whose purpose is that v1 refuses any v3-format Library. This document
+    describes v1's behaviour as it is.

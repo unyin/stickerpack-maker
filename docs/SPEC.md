@@ -1729,7 +1729,8 @@ Entries dated 2026-11-27/28 came from the v2 triage; their reasoning lives in th
   instead of or as well as the green tint (owner, 2026-11-21: animations are a bigger job).
 - Editor, warp: hold Alt to pinch (shrink) instead of bulge (owner, 2026-11-22).
 - Editor: a screen-wide colour sampler for the eyedropper, beyond the canvas. Needs Rust
-  screen capture: capture, DPI, multi-monitor, an overlay window (owner, 2026-11-23).
+  screen capture: capture, DPI, multi-monitor, an overlay window (owner, 2026-11-23) (in v3
+  maybe Electron's EyeDropper; v3 notes).
 - Editor: speech bubbles, e.g. with Konva's Label and Tag (owner, 2026-11-22).
 - Editor: arrows and shapes (owner, 2026-11-22).
 - Editor: text along a curve, e.g. with Konva's TextPath (owner, 2026-11-22).
@@ -1791,14 +1792,14 @@ Entries dated 2026-11-27/28 came from the v2 triage; their reasoning lives in th
     prototype first).
   - Low value, listed for completeness: text recognition on meme captions, translation,
     Writing Tools in text fields, pasting a Genmoji as an image layer.
-- A from-scratch rebuild of the app on Electron, carrying over the lessons learned so far
-  (owner is considering it, 2026-12-11). Decided for v3 (owner, 2026-12-13): everything is
-  rewritten in TypeScript and no Rust code is carried over; Skia-level text and emoji come with
-  Chromium, while the effects keep their own code (v3 notes below). It reverses ADR-0001,
-  which chose Tauri over Electron mainly for install size (Electron ~200–300 MB). v3 must
-  still open the owner's existing Libraries: the contract is `docs/library-format.md`, with
-  sample Libraries in `tests/fixtures/library-format/`. What v3 can drop and what it must
-  rebuild are listed in the v3 notes below.
+- A from-scratch rebuild of the app on Electron, carrying over the lessons learned so far (owner
+  is considering it, 2026-12-11). Decided for v3 (owner, 2026-12-13): everything is rewritten in
+  TypeScript and no Rust code is carried over; Skia-level text, emoji and effects come with
+  Chromium (outline and glow may look different; v3 notes below). It reverses ADR-0001, which
+  chose Tauri over Electron mainly for install size (Electron ~200–300 MB). v3 must still open
+  the owner's existing Libraries: the contract is `docs/library-format.md`, with sample
+  Libraries in `tests/fixtures/library-format/`. What v3 can drop and what it must rebuild are
+  listed in the v3 notes below.
 
 ### v3 notes
 Preparation for the Electron rebuild (owner decision 2026-12-13, SPM-128): a reference list,
@@ -1842,22 +1843,22 @@ unless they start with `src/`.
   (`src/editor/view/stage.ts:313-318`, `:407-411`) are certain drops, and so is the stepper's
   sticky fast-spin burst (slider rows and number fields, SPM-118,
   `src/editor/view/wheel-steps.ts:10-17`). The Adaptive rule (wheel zooms, trackpad pans) and
-  its Settings override (Adaptive/Pan/Zoom) stay. Chromium's signals on the Mac, from its
-  source (research 2026-12-13, `docs/research/2026-12-13-v3-chromium.md` §3): `wheelDeltaY` is
-  the raw notch count × 120, unaccelerated, while `deltaY` is accelerated; a trackpad (any
-  continuous device) gives `wheelDeltaY === -3 * deltaY` exactly; `WheelEvent.momentum` marks
-  inertial trackpad events (Chrome 151+, Electron 44+); pinch is a wheel with `ctrlKey` set
-  while Control is not physically down, zoom `exp(-deltaY/100)`; `deltaMode` is always 0 on
-  the Mac; pages get no gesture phase; Electron's `scroll-touch-*` events were removed in 23.
-  Detection order: pinch, then `momentum`, then the −3× identity (trackpad), then a nonzero
-  multiple of 120 (mouse, one step per notch), then today's magnitude guess. `scroll.ts`
-  already has the 120 rule (`:80`) behind the WebKit ones, and pinch as ctrl+wheel (`:26-27`,
-  `:40-41`). The Settings override stays because smooth-scrolling mouse drivers send
-  continuous events and read as a trackpad. If these signals hold, SPM-125's problem (a fast
-  mouse spin pans in Adaptive, as acceleration grows deltaY) goes away: the notch count
-  ignores acceleration. All of it must first be confirmed by recording real Mac events
-  in an Electron build (slow notch, fast spin, swipe, flick, pinch, Ctrl+notch, page zoom ≠ 1)
-  and kept as fixtures; `tests/fixtures/wheel-mac/` are WebKit's.
+  its Settings override (Adaptive/Pan/Zoom) stay. Chromium's signals on the Mac, from its source
+  (research 2026-12-13, `docs/research/2026-12-13-v3-chromium.md` §3): for a mouse wheel,
+  `wheelDeltaY` is the raw notch count × 120, unaccelerated, while `deltaY` is accelerated; a
+  trackpad (any continuous device) gives `wheelDeltaY === -3 * deltaY` exactly;
+  `WheelEvent.momentum` marks inertial trackpad events (Chrome 151+, Electron 44+); pinch is a
+  wheel with `ctrlKey` set while Control is not physically down, zoom `exp(-deltaY/100)`;
+  `deltaMode` is always 0 on the Mac; pages get no gesture phase; Electron's `scroll-touch-*`
+  events were removed in 23. Detection order: pinch, then `momentum`, then the −3× identity
+  (trackpad), then a nonzero multiple of 120 (mouse, one step per notch), then today's magnitude
+  guess. `scroll.ts` already has the 120 rule (`:80`) behind the WebKit ones, and pinch as
+  ctrl+wheel (`:26-27`, `:40-41`). The Settings override stays because smooth-scrolling mouse
+  drivers send continuous events and read as a trackpad. If these signals hold, SPM-125's
+  problem (a fast mouse spin pans in Adaptive, as acceleration grows deltaY) goes away: the
+  notch count ignores acceleration. All of it must first be confirmed by recording real Mac
+  events in an Electron build (slow notch, fast spin, swipe, flick, pinch, Ctrl+notch, page zoom
+  ≠ 1) and kept as fixtures; `tests/fixtures/wheel-mac/` are WebKit's.
 - The macOS `terminate:` interception (ADR-0012, `quit_commands.rs:229`): AppKit quits reach
   no Tauri event. With it goes the swapped `-[NSApplication sendEvent:]`
   (`quit_commands.rs:14-20`), which hands Cmd+Q to the main menu before the web view, because
@@ -1928,15 +1929,15 @@ behaviour. Where a rule lives only in code, it is stated here.
   the style's chain that has only a monochrome glyph is skipped (`editor/emoji.rs:8-13`).
   Merge, Crop and save rasterise text again at the layer's transform, so scaled text is sharp.
 - Outline and fuzzy glow (§6 Outline; ADR-0008: the preview is Apply's own code). Outline and
-  glow may look different in v3: use what Skia/Chromium offers rather than port the exact
-  effect code below (owner, 2026-12-13). v1's effect, for reference: both grow a mask from
-  the alpha silhouette and draw it behind the layer, normal blending, so opaque pixels never
-  change. Outline: Euclidean distance transform, anti-aliased edge, rounded
-  corners. Glow (colour, radius, softness, opacity): grow by `radius × (1 − softness)`, then
-  three box blurs over the rest, blur radius rounded to whole px and at least 1 when soft;
-  drawn at its opacity (`editor/effects.rs:16`). Sizes are document px divided by the
-  layer's scale; the layer grows by the reach on every side and gets a new top-left
-  (`editor/effects.rs:10-30`). Outline on a text layer restyles the text instead (SPM-18).
+  glow may look different in v3: use what Skia/Chromium offers rather than port the exact effect
+  code below (owner, 2026-12-13). v1's effect, for reference: both grow a mask from the alpha
+  silhouette and draw it behind the layer, normal blending, so opaque pixels never change.
+  Outline: Euclidean distance transform, anti-aliased edge, rounded corners. Glow (colour,
+  radius, softness, opacity): grow by `radius × (1 − softness)`, then three box blurs over the
+  rest, blur radius rounded to whole px and at least 1 when soft; drawn at its opacity
+  (`editor/effects.rs:16`). Sizes are document px divided by the layer's scale; the layer grows
+  by the reach on every side and gets a new top-left (`editor/effects.rs:10-30`). Outline on a
+  text layer restyles the text instead (SPM-18).
 - Warp/bulge brush (§6 Enlarge selected parts): already TypeScript; carry over.
 - Cut and Delete with a selection (§6 Cut / paste / resize; ADR-0009): the selection maps into
   the layer's own grid through the inverse transform; a pixel is in when its centre is inside
@@ -1958,30 +1959,32 @@ behaviour. Where a rule lives only in code, it is stated here.
   is discarded in the same undo step, text included (`editor/crop.rs:1-13`).
 - Save (§6 Save; ADR-0005): flatten bottom to top, clipping everything outside the canvas;
   sticker or thumbnail rules on the canvas size; PNG encoded once at best compression; WEBP
-  lossless first (effort 75), then lossy at the highest quality 0-100 that fits, alpha
-  lossless; nothing fits means nothing written (`editor/encode.rs:1-6`, `:33-64`); the file is
-  then validated again by the Library like any import (`save_commands.rs:163-202`). Canvas
-  WEBP, measured in Chromium (research 2026-12-13, `docs/research/2026-12-13-v3-chromium.md`
-  §1): `toBlob('image/webp', 1.0)` is truly lossless (any other quality is lossy, and quality
-  is the only control: no alpha quality or sharp YUV). The loss is at the canvas input, which
-  stores 8-bit premultiplied pixels: opaque pixels and alpha stay exact, but straight RGB moves
-  by at most 127 at alpha 1–15, 8 at 16–63, 2 at 64–191, 1 at 192–254 and 0 at 255. Composited
-  over black or white that is under 1/255, invisible on a sticker; it shows only if a later
-  step raises faint edge pixels' alpha, or in exact pixel comparisons. It happens once, so
-  repeated saves do not drift. A canvas created with `colorType: 'float16'` (Chrome 137+, every
-  current Electron) is exact end to end. v3 options for exact output: float16 canvases, or
-  libwebp fed straight pixels (WASM, or e.g. `sharp` in the main or a utility process). GIMP's
-  WEBP export is bit-exact from straight 8-bit pixels, like today's Rust export.
+  lossless first (effort 75), then lossy at the highest quality 0-100 that fits, alpha lossless;
+  nothing fits means nothing written (`editor/encode.rs:1-6`, `:33-64`); the file is then
+  validated again by the Library like any import (`save_commands.rs:163-202`). Canvas WEBP,
+  measured in Chromium (research 2026-12-13, `docs/research/2026-12-13-v3-chromium.md` §1):
+  `toBlob('image/webp', 1.0)` is truly lossless (any other quality is lossy, and quality is the
+  only control: no alpha quality or sharp YUV). The loss is at the canvas input, which stores
+  8-bit premultiplied pixels: opaque pixels and alpha stay exact, but straight RGB moves by at
+  most 127 at alpha 1–15, 8 at 16–63, 2 at 64–191, 1 at 192–254 and 0 at 255. Composited over
+  black or white that is under 1/255, invisible on a sticker; it shows only if a later step
+  raises faint edge pixels' alpha, or in exact pixel comparisons. It happens once, so repeated
+  saves do not drift. A canvas created with `colorType: 'float16'` (Chrome 137+, every current
+  Electron) is exact end to end. v3 options for exact output: float16 canvases may be the
+  preferred route (owner, 2026-12-13); libwebp fed straight pixels (WASM, or e.g. `sharp` in the
+  main or a utility process) is the alternative. GIMP's WEBP export is bit-exact from straight
+  8-bit pixels, like today's Rust export.
 - Straight alpha: Rust keeps straight RGBA8 throughout, and background removal multiplies alpha
   only, never colours, so the refine brush restores them exactly (`ml/matting.rs:86-88`). An
   8-bit canvas rounds the colour of low-alpha pixels (the numbers under Save); v3 keeps such
-  pixels in float16 canvases or outside a canvas wherever exactness matters.
-- Background removal (§6 Background removal; ADR-0006). Likely replaced by Apple Intelligence
-  (Vision subject lifting, v3 parking lot; owner, 2026-12-13). If ISNet stays: ISNet general
-  use, pinned URL, SHA-256 and size (`ml/model.rs:25-34`); downloaded once to `<file>.part`,
-  renamed in only when both match, cancellable (`ml/download.rs:82-101`). Input: the layer
-  stretched to 1024², alpha ignored, divided by its brightest channel value, then (x − 0.5) / 1
-  (`ml/matting.rs:12-16`); output min-max normalised, a flat map keeping everything
+  pixels in float16 canvases (the likely route, owner 2026-12-13) or outside a canvas wherever
+  exactness matters.
+- Background removal (§6 Background removal; ADR-0006). Likely replaced by Apple's Vision
+  subject lifting (the v3 parking lot's Apple options; owner, 2026-12-13). If ISNet stays: ISNet
+  general use, pinned URL, SHA-256 and size (`ml/model.rs:25-34`); downloaded once to
+  `<file>.part`, renamed in only when both match, cancellable (`ml/download.rs:82-101`). Input:
+  the layer stretched to 1024², alpha ignored, divided by its brightest channel value, then (x −
+  0.5) / 1 (`ml/matting.rs:12-16`); output min-max normalised, a flat map keeping everything
   (`ml/matting.rs:44-47`); the mask resized back with Lanczos3 and multiplied into alpha; a
   result with nothing visible is the "nothing found" error (`ml/mod.rs:96-110`).
 - Clipboard (§2; ADR-0005 clipboard amendment): set and get an image; the controls are SPM-68
