@@ -556,10 +556,21 @@ every sticker in order with its emoji, to copy from. All of it is owner decision
   the @Stickers chat"). Pressing it and moving a few pixels starts a native OS file drag of that
   file, so it can be dropped into Telegram Desktop. The webview names only a sticker or pack id;
   the app resolves the path itself (as Open in explorer does), so the page can never ask to drag
-  an arbitrary file. Windows only (OLE drag and drop of the file); the cursor image is a small
-  PNG made by the app, since Windows may not decode WEBP. Other platforms do not drag. The drag
-  handle is pointer-only by nature (a native file drag); each entry's Open in explorer button is
-  the keyboard route to the file.
+  an arbitrary file. Windows (OLE drag and drop) and macOS (AppKit dragging session) drag the
+  file out; the cursor image is a small PNG made by the app, since Windows may not decode WEBP.
+  The gesture runs on mouse events (a left press, then moves and the release followed on the
+  window), because the macOS drag session swallows the real mouse-up; the app sends the webview
+  a synthetic mouse-up when the drag ends, so the next press starts a drag too (SPM-80).
+  Linux does not drag. The drag handle is pointer-only by nature (a native file drag); each
+  entry's Open in explorer button is the keyboard route to the file.
+- **No page-style selection.** Dragging the mouse across empty space selects nothing and images
+  do not drag as images (the body is `user-select: none`, `img` has `-webkit-user-drag: none`);
+  text boxes (inputs, textareas) and read-only text that shows a path, file name, URL, error or
+  notice stay selectable (for example `.message` error lines, the Editor message row, notices
+  and banners, the pack info notice, the rejected-files list, the detail panels' File and other
+  rows, Upload-list notes, the Settings and first-run paths and credits, the invalid-file
+  dialog), buttons inside them excepted, while pack names, sticker tiles and the toolbar do not
+  (SPM-80, owner report 2026-12-13).
 
 ### Pack-level
 - **UI conventions**: the app-wide dialog and dismissible-message rules are in §2.

@@ -83,9 +83,9 @@ resvg = { version = "0.51", default-features = false }
 flate2 = "1"
 
 # Native file drag-out of the Upload list (SPM-21): CrabNebula's `drag`,
-# OLE DoDragDrop with a CF_HDROP file list on Windows (the v1 target). Not
-# built elsewhere: see src/drag_commands.rs.
-[target.'cfg(windows)'.dependencies]
+# OLE DoDragDrop with a CF_HDROP file list on Windows, beginDraggingSession
+# on macOS (SPM-80). Not built on Linux: see src/drag_commands.rs.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 drag = "2.1.1"
 
 # The macOS quit hook (SPM-115): Cmd+Q, the app menu's Quit and the Dock's
