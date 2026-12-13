@@ -101,6 +101,7 @@ names them and says what stays manual and why.
    - [#37l] Replacing a sticker whose pack cannot be read: Replace is disabled with the gone line, "Save as a new sticker" is selected, and the new save goes through.
    - [#37m], [#37n] A thumbnail whose pack cannot be read, or was deleted after the session opened: Save is disabled with the pack-gone line, and even a forced click writes no file.
    - [#37o] The write fails: the reason shows in the dialog, the format and pack are kept, the session stays unsaved and no file exists; a second Save writes the file and clears the unsaved change.
+   - [#37p] A save into a pack that already holds 999 stickers is refused: the core's "You are 879 stickers over the 120-sticker limit; this pack can't take any more." shows in the dialog and no 1000th file is written.
 38. [#38a], [#38b] A PNG over the 512 KB sticker cap is offered Save as WEBP and saves as WEBP; a WEBP that still exceeds the cap — the encoding exhausted — shows the give-up question, whose two ways out both work (mocked size results; the real encoder is `O-05`).
    - [#38c] The import cap: an image over 2000 px is asked Scale to fit or Cancel (`Image too large`); Cancel adds nothing and Scale to fit loads a 2000×286 layer. [#38d] Add image as layer… and the Paste button both prompt at 2100×300 the same way.
 39. [#39] Saved-note links open the Pack Manager (sticker and thumbnail). (The real sticker it lands on is `O-06`.)
@@ -153,6 +154,8 @@ the Windows system menu.
 - [PV-12e] Move whose target append commits but cannot place a copy reports saved copies and kept originals. The target holds the staged bytes until the Pack list recovers it; opening the target then shows the new sticker and the final filename.
 - [PV-13] Deleting one sticker and several: the confirmation (Cancel the safe default for both, Esc deletes nothing), the renumbering of the rows and of the files on disk, and the notice; the confirmations show previews and positions, never a sticker's Emoji String (SPM-112, owner 2026-12-04; the stickers have one, read from the panel's field).
 - [PV-14] Over 120 stickers: the count warns with the reason and the pack is not ready to go live.
+- [PV-14b] Hard cap, Add images…: in a pack of 998, two valid files are refused whole ("Adding 2 would put you 880 stickers over the 120-sticker limit; this pack can't take that many more.", nothing added), one file reaches exactly 999 (the over-120 warning still shows), and a full pack refuses even one ("You are 879 stickers over the 120-sticker limit; this pack can't take any more.").
+- [PV-14c] Hard cap, Send to pack…: sending two stickers into a pack of 998 is refused in the dialog ("Adding 2 would put you 880 stickers over the 120-sticker limit; the target pack can't take that many more."), and neither pack changes.
 - [PV-15] The thumbnail slot: empty, present, deleted (with its confirmation) and Missing.
 - [PV-16] The panel's copy button copies the Emoji String, flashes green ("Copied") and restores.
 - [PV-17] Edit asks "Edit sticker #N?" with Edit / Replace… / Cancel (Cancel focused; Esc and Cancel change nothing and stay in the Pack Manager); Replace… puts a valid picked file in the slot (its bytes on disk, the position and Emoji String kept, the other files untouched); Edit opens the sticker in the Editor, whose save offers "Replace #N in <pack>".

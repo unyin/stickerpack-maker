@@ -464,6 +464,23 @@ mod tests {
     }
 
     #[test]
+    fn import_past_the_hard_cap_is_refused_whole_with_the_message() {
+        let mut lib = Lib::new();
+        let pack = create_pack(&mut lib.conn, lib.dir.path(), "P", None).unwrap();
+        let one = lib.source("one.png", png(STICKER_SIDE, 10, "1"));
+        let fill = vec![one.clone(); 998];
+        import_files(&mut lib.conn, lib.dir.path(), &lib.memo, pack.id, &fill).unwrap();
+        let before = load_stickers(&lib.conn, pack.id).unwrap().len();
+        assert_eq!(before, 998);
+        let err = import_files(&mut lib.conn, lib.dir.path(), &lib.memo, pack.id, &[one.clone(), one.clone()]).unwrap_err();
+        assert_eq!(err, "Adding 2 would put you 880 stickers over the 120-sticker limit; this pack can't take that many more.");
+        assert_eq!(load_stickers(&lib.conn, pack.id).unwrap().len(), 998);
+        // The one that fits is accepted, reaching exactly 999.
+        let ok = import_files(&mut lib.conn, lib.dir.path(), &lib.memo, pack.id, &[one]).unwrap();
+        assert_eq!(ok.view.stickers.len(), 999);
+    }
+
+    #[test]
     fn reorder_renames_files_on_disk_and_returns_the_new_view() {
         let mut lib = Lib::new();
         let pack = create_pack(&mut lib.conn, lib.dir.path(), "P", None).unwrap();

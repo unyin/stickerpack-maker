@@ -181,3 +181,16 @@ e2e("[#37o] the write fails: the reason stays in the dialog with the chosen form
   expect(await stored(e, "C:\\Library\\cats\\004.webp"), "the retry wrote the file").toBe(true);
   expect(await e.dirty(), "and cleared the unsaved change").toBe(false);
 });
+
+e2e("[#37p] the pack is full (999): Save is refused with the core's message in the dialog, and nothing is written", async (e) => {
+  await e.backend((b) => b.addBigPack("Full", "full", 999));
+  await e.openImage(FIX.square);
+  await e.openSave();
+  await e.pickPack("Full");
+  await e.pressSave();
+  expect(await e.saveDialog.count(), "a refused save keeps the dialog up").toBe(1);
+  expect(await e.saveDialog.locator(".message").innerText()).toBe("You are 879 stickers over the 120-sticker limit; this pack can't take any more.");
+  expect(await e.backend((b) => b.lastSave)).toMatchObject({ target: { kind: "append" } });
+  expect(await stored(e, "C:\\Library\\full\\1000.png")).toBe(false);
+  expect(await e.backend((b) => b.stickers.filter((s: any) => s.packId === b.packs.find((p: any) => p.title === "Full").id).length)).toBe(999);
+});

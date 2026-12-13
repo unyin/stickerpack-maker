@@ -44,7 +44,7 @@ test("a Missing thumbnail file", () => {
 test("over the limit: 120 passes, 121 is N / 120", () => {
   expect(packIssues(facts({ emojiStrings: good(120) }))).toEqual([]);
   expect(packIssues(facts({ emojiStrings: good(125) }))).toEqual([
-    { kind: "overLimit", label: "125 / 120", detail: "125 stickers: Telegram allows at most 120" },
+    { kind: "overLimit", label: "125 / 120", detail: "You are 5 stickers over the 120-sticker limit. Remove them before uploading." },
   ]);
 });
 

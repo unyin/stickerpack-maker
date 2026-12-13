@@ -310,6 +310,20 @@ dragged straight out of the app or from the explorer (Finder on a Mac).
   **Live** pack deletes locally only, warning that the Telegram pack remains and must be
   removed via @Stickers.
 - Warn (do not block) when a pack exceeds **120 stickers** (Telegram's cap).
+- **Hard cap: 999 stickers per pack** (owner decision 2026-12-13, SPM-130). Sticker files are
+  named by position in three digits (`001.png`), and position 1000 would give `1000.png`,
+  which sorts before `101.png` in @Stickers. The Rust core refuses to add past 999, so import
+  (files, folders, drops), Send to pack and the Editor's Save as a new sticker all stop at it.
+  The whole operation is refused, never a part of it, with a message that names the limit
+  and the 120 limit, never the number 999 (owner decision 2026-12-14: every message counts
+  against 120): "Adding 5 would put you 882 stickers over the 120-sticker limit; this pack
+  can't take that many more." ("the target pack" when sending; "You are 879 stickers over
+  the 120-sticker limit; this pack can't take any more." when the pack is already at the cap).
+  The over-120 warning reads "You are 10 stickers over the 120-sticker limit. Remove them
+  before uploading." Files that fail the sticker
+  rules do not count toward an import. Replace, reorder and delete add nothing and are never
+  refused. The 120 warning is unchanged and still shows between 121 and 999. A cap at 120
+  would save no space: names stay three digits either way.
 
 ### Sticker
 - One finished, flattened PNG or WEBP image belonging to **exactly one pack**, with its own
@@ -487,7 +501,8 @@ or Settings, a long pack Title).
   Missing states afterwards).
 - Failure rules: any copy failure → roll back partial copies, originals untouched, per-file
   error report. Delete-phase failure → explicit report of the final state (what was copied,
-  what remains); never silent loss. Target reaching the 120-sticker cap → warning.
+  what remains); never silent loss. Target reaching the 120-sticker cap → warning; the send
+  would take the target past the 999 hard cap (§3) → refused whole before any copy, nothing changed.
 
 ### Replacement rules
 - *Drop-in*: file must already be a valid sticker (PNG/WEBP, one side exactly 512 px,
@@ -625,9 +640,10 @@ every sticker in order with its emoji, to copy from. All of it is owner decision
   - **The status badge** comes from ONE issue rule (`model/pack-issues.ts`) that the Pack
     view's green **Upload…** shares (ready = a Draft with no issues). Issues, most severe
     first: N Missing stickers ("1 sticker is Missing" / "N stickers are Missing"); Thumbnail
-    Missing ("The thumbnail file is Missing"); over the limit, "N / 120" ("N stickers:
-    Telegram allows at most 120"); emoji issues, "1 emoji issue" / "N emoji issues" ("1
-    sticker's Emoji String is outside 1–20" / "N stickers' Emoji Strings are outside 1–20");
+    Missing ("The thumbnail file is Missing"); over the limit, "N / 120" ("You are M
+    stickers over the 120-sticker limit. Remove them before uploading.", M = N − 120;
+    "Remove it" when M is 1); emoji issues, "1 emoji issue" / "N emoji issues" ("1 sticker's
+    Emoji String is outside 1–20" / "N stickers' Emoji Strings are outside 1–20");
     Empty ("No stickers yet"). With several, ONE badge: the most severe label plus " +N" (N =
     the others), and the tooltip lists every line. Issues show on Live packs too. A Draft with
     none reads **Ready to upload** (soft success tone; "Every check passes: ready for
@@ -1618,6 +1634,7 @@ pass.
 | Editor import | ≤2000×2000 | dialog: scale-to-fit or abort |
 | Emoji string | 1–20 emoji | warn only |
 | Pack size | ≤120 stickers | warn only |
+| Pack size, hard cap | ≤999 stickers | adding past it is refused whole (import, Send to pack, Editor save) |
 | Title | 1–64 chars | validate |
 | Short name | a-z A-Z 0-9 _, starts with letter, no `__`, ≤64; unique in Library; not a Windows reserved name | validate; locked when Live |
 

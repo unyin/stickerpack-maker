@@ -81,7 +81,7 @@ test("only a Draft pack shows the reminder", () => {
 
 test("past 120 stickers the over-limit warning shows, at or under it nothing does", () => {
   expect(packSizeText(120)).toBeNull();
-  expect(packSizeText(125)).toContain("125 stickers");
+  expect(packSizeText(125)).toContain("5 stickers over");
 });
 
 test("the preferred width fits ten emoji per row with half a glyph to spare", () => {

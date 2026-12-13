@@ -99,7 +99,7 @@ camelCase keys, every key optional on read:
 
 | Name | What | Rule |
 |---|---|---|
-| `NNN.png`, `NNN.webp` | a sticker | `format!("{position:03}.{ext}")` (`library/files.rs:28`): the position zero-padded to at least three digits, a dot, the format in lower case. Must equal the row's `stickers.file_name`. |
+| `NNN.png`, `NNN.webp` | a sticker | `format!("{position:03}.{ext}")` (`library/files.rs:28`): the position zero-padded to at least three digits (the cap in section 7.4 stops new adds from passing position 999; a legacy pack past it keeps four-digit names), a dot, the format in lower case. Must equal the row's `stickers.file_name`. |
 | `thumbnail.png`, `thumbnail.webp` | the pack's Thumbnail | `library/files.rs:33`; must equal `packs.thumbnail` |
 | `.spm-tmp-<i>` | engine temp for step `i` of a pending rename plan | `library/files.rs:64`; `i` is the 0-based index into the journal's plan |
 | `.spm-tmp-add-<nanos>-<seq>` | a staged copy (import, Editor save, replace, Send to pack, thumbnail), not yet adopted | `library/files.rs:80`; `<nanos>` = Unix time in ns, `<seq>` = a per-process counter |
@@ -110,9 +110,10 @@ camelCase keys, every key optional on read:
   into @Stickers (ADR-0004).
 - Positions are 1-based and contiguous, so the names of a pack with N stickers are exactly
   `001…N` with each sticker's own extension: PNG and WEBP may mix in one pack (SPEC §3).
-- **[code only]** Past position 999 the name grows to four digits (`1000.png`), which sorts
-  before `101.png` by name. No limit stops a pack from getting there: 120 is a warning
-  (ADR-0003). A hard cap of 999 is decided but not yet built (Open question 1).
+- A pack holds at most 999 stickers (`PACK_HARD_MAX_STICKERS`, section 7.4), so a name never
+  grows past three digits: `1000.png` would sort before `101.png`. 120 stays a warning
+  (ADR-0003). A pack already past 999 (files edited outside the app) is not repaired by the
+  cap, which only refuses additions; its extra names are four digits.
 - No escaping exists or is needed: Short Names are ASCII letters, digits and single
   underscores (section 5.2), and sticker names are generated.
 - **Case.** The app writes lower-case extensions and compares names exactly. On the Mac's
@@ -220,10 +221,10 @@ triggers.
 
 After every completed operation (enforced by code, not by constraints, unless noted):
 
-1. A pack's positions are exactly 1..N (ADR-0003; `library/stickers.rs:293-338` `write_rows`
+1. A pack's positions are exactly 1..N (ADR-0003; `library/stickers.rs:311-356` `write_rows`
    checks that no row is left out).
 2. `file_name = printf('%03d.%s', position, format)` for every sticker
-   (`library/stickers.rs:306`).
+   (`library/stickers.rs:324`).
 3. Every pack has its folder once committed (ADR-0004), at `short_name`, or at
    `folder_rename_from` while that is set.
 4. Every sticker's file exists, unless the sticker is Missing (section 8). Missing is never
@@ -303,7 +304,7 @@ and writes it as schema 3:
   it settles a pending folder rename, recreates a missing pack folder, rolls a pending rename
   plan forward and sweeps temps. So v1 can change the files of a newer Library even when the
   read that follows then fails.
-- **Writes** name their columns explicitly (`library/packs.rs:191`, `library/stickers.rs:318`),
+- **Writes** name their columns explicitly (`library/packs.rs:191`, `library/stickers.rs:336`),
   so an insert fails on a new NOT NULL column without a default; other writes can succeed and
   leave rows v3 does not expect (ADR-0007 Consequences).
 
@@ -357,7 +358,7 @@ decrements every `sort_order` above the deleted one (`library/packs.rs:486-489`)
 
 Every change to a pack's files goes through one engine (`library/files.rs:229-302`
 `apply_plan_with_fault`). Sticker operations build their plan in one place
-(`library/stickers.rs:267-291` `apply_new_order_with_fault`).
+(`library/stickers.rs:285-309` `apply_new_order_with_fault`).
 
 ### 6.1 The plan
 
@@ -371,7 +372,7 @@ A JSON array (`serde_json::to_string` of `Vec<Step>`, compact, keys in this orde
 - `to`: the final name, or `null` to delete the file.
 - Order: delete steps first (deleted stickers, then extra files such as a replaced sticker's
   old file), then one rename step per slot of the new order whose file name changes, in
-  position order (`library/stickers.rs:276-289`). A file that keeps its name has no step.
+  position order (`library/stickers.rs:294-307`). A file that keeps its name has no step.
 
 ### 6.2 Running an operation, step by step
 
@@ -389,7 +390,7 @@ A JSON array (`serde_json::to_string` of `Vec<Step>`, compact, keys in this orde
    `INSERT INTO rename_journal (pack_id, plan)` (phase 0), plus the final row state:
    1. delete the removed stickers' rows;
    2. vacate: `UPDATE stickers SET position = position + 1000000, file_name = '.dbtmp-' || id
-      WHERE pack_id = ?` (SQLite cannot defer the UNIQUE pairs; `library/stickers.rs:299-303`);
+      WHERE pack_id = ?` (SQLite cannot defer the UNIQUE pairs; `library/stickers.rs:317-321`);
    3. for each slot in order: `UPDATE` the kept row's `position`, `file_name`, `format`, or
       `INSERT` a new row with its Emoji String;
    4. any row still above 1 000 000 is an internal error and aborts the transaction.
@@ -406,7 +407,7 @@ A JSON array (`serde_json::to_string` of `Vec<Step>`, compact, keys in this orde
 
 After step 5 the operation must complete: everything later is roll-forward. On a failure
 before the commit, the caller deletes its staged copies only when it can confirm no journal
-is pending (`library/stickers.rs:343-349`); otherwise recovery handles them.
+is pending (`library/stickers.rs:361-367`); otherwise recovery handles them.
 
 ### 6.3 Recovery
 
@@ -473,12 +474,12 @@ All four follow "commit first" (ADR-0004; `library/packs.rs`):
 
 | Operation | Rows | Plan |
 |---|---|---|
-| Import / Editor save as new sticker (`library/stickers.rs:355`) | rows appended at the end with the given Emoji String (empty for an import); the core supports insertion at a position, but no command uses it (`pack_commands.rs:99`, `save_commands.rs:182`) | staged → `NNN.ext` |
-| Reorder sticker (`:412`) | positions and names | renames for every changed slot |
-| Delete stickers, Missing ones too (`:453`) | delete rows, renumber | delete steps, then renames |
-| Replace a sticker's file (`:498`) | same id, position, Emoji String; `format` may change | delete the old name (if present), staged → `NNN.<new ext>` |
-| Set Emoji String (`:471`) | `UPDATE stickers SET emoji_string` (stripped, 7.3) | none (no files) |
-| Send to pack (`:566`) | target: new rows at the end with copied Emoji Strings; source (Move only): delete + renumber | target plan, committed and completed first; then the source plan |
+| Import / Editor save as new sticker (`library/stickers.rs:375`; refused whole past 999 stickers, section 7.4) | rows appended at the end with the given Emoji String (empty for an import); the core supports insertion at a position, but no command uses it (`pack_commands.rs:99`, `save_commands.rs:182`) | staged → `NNN.ext` |
+| Reorder sticker (`:439`) | positions and names | renames for every changed slot |
+| Delete stickers, Missing ones too (`:480`) | delete rows, renumber | delete steps, then renames |
+| Replace a sticker's file (`:525`) | same id, position, Emoji String; `format` may change | delete the old name (if present), staged → `NNN.<new ext>` |
+| Set Emoji String (`:498`) | `UPDATE stickers SET emoji_string` (stripped, 7.3) | none (no files) |
+| Send to pack (`:593`; refused whole when the target cannot hold every copy, section 7.4) | target: new rows at the end with copied Emoji Strings; source (Move only): delete + renumber | target plan, committed and completed first; then the source plan |
 | Set thumbnail (`library/packs.rs:376`) | `packs.thumbnail` | delete the old thumbnail (if any), staged → `thumbnail.<ext>` |
 | Delete thumbnail (`:417`) | `packs.thumbnail = NULL` | delete `thumbnail.<ext>` |
 | Title, Status | one UPDATE each | none |
@@ -497,8 +498,8 @@ Limits come from `src/shared/limits.json`, compiled into Rust by `build.rs` (`li
 ### 7.1 Files entering a pack
 
 Every file is validated when it enters a pack, by import, drop-in replacement, or Editor
-save (`library/stickers.rs:120-158`, thumbnails `:164-202`). Send to pack, the fourth way in,
-validates nothing: it only stages byte-verified copies (`library/stickers.rs:597-603`,
+save (`library/stickers.rs:138-176`, thumbnails `:182-220`). Send to pack, the fourth way in,
+validates nothing: it only stages byte-verified copies (`library/stickers.rs:630-636`,
 `stage_copy`), so a file changed outside the app enters the target pack unchecked.
 **[code only]**
 
@@ -547,8 +548,20 @@ of 7.1; imported files were never re-encoded.
 
 ### 7.4 Pack and Telegram rules
 
-- More than 120 stickers in a pack: a warning only (`library/stickers.rs:111-113`, SPEC §3;
-  a hard cap of 999 is decided, Open question 1).
+- More than 120 stickers in a pack: a warning only (`library/stickers.rs:111-113`, SPEC §3).
+- More than **999** stickers in a pack: refused. `pack.hardMaxStickers` in
+  `src/shared/limits.json` becomes `PACK_HARD_MAX_STICKERS` in `limits.rs` (`build.rs` requires
+  it to lie between `pack.maxStickers` and 999). `pack_full_error`
+  (`library/stickers.rs:121`) builds the refusal, and the two operations that add stickers call
+  it before copying or changing anything: `add_stickers` (import and Editor save as new
+  sticker, one sticker or many) and `send_to_pack` (checked against the target). The
+  whole operation is refused, never a part of it, and the message names the limit and
+  how far over the 120 limit it would go, never naming 999: "Adding 5 would put you 882
+  stickers over the 120-sticker limit; this pack can't take that many more." ("the target pack"
+  for Send to pack; "You are 879 stickers over the 120-sticker limit; this pack can't take any
+  more." when the pack is already full). Only files that pass the
+  sticker rules count toward an import. Replace, reorder, delete and Emoji String edits add
+  nothing and are never refused by it.
 - Telegram's rules the code enforces are the ones above (sticker size and bytes, thumbnail
   size and bytes, Short Name slug, Title length) plus the warnings. No WhatsApp rule exists
   in the code.
@@ -592,15 +605,16 @@ Behaviour the code implies but no doc settles, and places where code and docs (o
 comments) disagree.
 Not resolved here, except where marked **Decided**.
 
-1. **[code only] Positions past 999** (section 3): `{:03}` gives `1000.png`, which breaks
-   filename sort order for @Stickers, and no limit stops a pack from reaching it today.
-   ADR-0003 says positions are "zero-padded to three digits" and that 120 is "not a Library
-   limit". **Decided** (owner, 2026-12-13): a hard cap of 999 stickers per pack, to be
-   implemented in a separate code task; this document describes the code as it is until
-   then.
+1. **Positions past 999** (section 3). **Decided** (owner, 2026-12-13; implemented, SPM-130):
+   a hard cap of 999 stickers per pack. `{:03}` would give `1000.png`, which breaks filename
+   sort order for @Stickers (before `101.png`), and nothing capped a pack before. The cap
+   is enforced in the Rust core (section 7.4), so no caller can exceed it; 120 stays a
+   warning. A cap at 120 would save no space: names stay three digits either way. ADR-0003 says
+   positions are "zero-padded to three digits" and that 120 is "not a Library limit": 120
+   still is not; 999 is.
 2. **[stale comment] Emoji String storage.** `pack_commands.rs:275` documents
    `set_emoji_string` as "Store an Emoji String exactly as typed"; the core it calls strips
-   everything that is not an emoji (`library/stickers.rs:465-471`, owner decision 2026-11-27,
+   everything that is not an emoji (`library/stickers.rs:492-498`, owner decision 2026-11-27,
    SPM-39), as SPEC §5 says. The code comment is stale.
 3. **[code only] Second process.** **Decided** (owner, 2026-12-13): not guarded, accepted.
    The facts: no lock stops two apps from writing one Library at once (section 8), and any v1

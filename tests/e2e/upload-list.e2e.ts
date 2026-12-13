@@ -12,7 +12,7 @@ import type { Ed } from "./harness/editor";
 import { callsOf, Pm } from "./harness/pack-manager";
 
 const DRAFT_NOTE = "This pack is a Draft: press Go Live once @Stickers' /publish succeeds.";
-const SIZE_WARNING = "This pack has 121 stickers; Telegram allows at most 120. Remove 1 before uploading.";
+const SIZE_WARNING = "You are 1 sticker over the 120-sticker limit. Remove it before uploading.";
 const EXPLORER_TITLE = FILES.fileTitle;
 const MISSING_REASON = "This sticker's file is Missing; replace it first.";
 const THUMBNAIL_MISSING = "The thumbnail file is Missing; replace it first.";

@@ -18,7 +18,7 @@ use super::files::{self, has_pending_plan, remove_names, stage_copy, sticker_fil
 use super::packs::open_pack_files;
 use super::schema::{load_pack, load_sticker, load_stickers, Format, Sticker};
 use crate::emoji_property::is_emoji;
-use crate::limits::{EMOJI_MAX, EMOJI_MIN, KB, PACK_MAX_STICKERS, STICKER_MAX_KB, STICKER_SIDE, THUMBNAIL_MAX_KB, THUMBNAIL_SIDE};
+use crate::limits::{EMOJI_MAX, EMOJI_MIN, KB, PACK_HARD_MAX_STICKERS, PACK_MAX_STICKERS, STICKER_MAX_KB, STICKER_SIDE, THUMBNAIL_MAX_KB, THUMBNAIL_SIDE};
 
 /// Largest sticker file Telegram accepts (SPEC §7).
 pub const MAX_STICKER_BYTES: u64 = STICKER_MAX_KB * KB;
@@ -110,6 +110,31 @@ pub fn strip_to_emoji(emoji_string: &str) -> String {
 /// Warn when a pack holds more than the pack sticker cap (warn only, SPEC §3).
 pub fn pack_size_warning(count: usize) -> Option<Warning> {
     (count > PACK_MAX_STICKERS).then_some(Warning::PackSize { count })
+}
+
+/// Refusal text when adding `adding` stickers to a pack of `count` would pass
+/// the hard cap (`PACK_HARD_MAX_STICKERS`, SPEC §3), None when they all fit.
+/// File names order-encode a position in three digits (`{:03}`), so no pack
+/// may grow past 999. `pack` names the pack mid-sentence ("this pack", "the
+/// target pack"); the text counts in stickers over the 120 limit and never
+/// names 999 (owner, 2026-12-14). An operation that adds stickers calls this
+/// before it changes anything and refuses as a whole, never adds some of them.
+pub fn pack_full_error(count: usize, adding: usize, pack: &str) -> Option<String> {
+    let room = PACK_HARD_MAX_STICKERS.saturating_sub(count);
+    if adding <= room {
+        return None;
+    }
+    let plural = |n: usize| if n == 1 { "1 sticker".to_string() } else { format!("{n} stickers") };
+    Some(if room == 0 {
+        let over = count.saturating_sub(PACK_MAX_STICKERS);
+        format!("You are {} over the {PACK_MAX_STICKERS}-sticker limit; {pack} can't take any more.", plural(over))
+    } else {
+        let over = (count + adding).saturating_sub(PACK_MAX_STICKERS);
+        format!(
+            "Adding {adding} would put you {} over the {PACK_MAX_STICKERS}-sticker limit; {pack} can't take that many more.",
+            plural(over)
+        )
+    })
 }
 
 /// Validate a file entering a pack as a sticker (drop-in, bulk import,
@@ -351,7 +376,9 @@ fn discard_staged(conn: &Connection, dir: &Path, pack_id: i64, staged: &[String]
 /// Add images to a pack (bulk import, Editor save): each valid file is
 /// copied in as a new sticker, in the given order, appended at the end or
 /// inserted at 1-based `at` (later stickers renumber). Invalid files are
-/// rejected per file and do not stop the others (SPEC §5).
+/// rejected per file and do not stop the others (SPEC §5). When the valid
+/// ones would take the pack past `PACK_HARD_MAX_STICKERS` the whole call is
+/// refused with an error, before any file is copied.
 pub fn add_stickers(
     conn: &mut Connection,
     library_dir: &Path,
@@ -367,12 +394,19 @@ pub fn add_stickers(
         return Err(format!("position {at} is outside 1-{}", count + 1));
     }
 
+    // Check the whole import before copying anything: only files that pass the
+    // sticker rules count toward the hard cap, and past it the import is refused as a whole.
+    let checked: Vec<Result<Format, String>> = new.iter().map(|item| validate_sticker_file(&item.path)).collect();
+    let valid = checked.iter().filter(|c| c.is_ok()).count();
+    if let Some(message) = pack_full_error(existing.len(), valid, "this pack") {
+        return Err(message);
+    }
+
     let mut rejected = Vec::new();
     let mut staged = Vec::new();
     let mut staged_names = Vec::new();
-    for item in new {
-        let copied = validate_sticker_file(&item.path)
-            .and_then(|format| stage_copy(&dir, &item.path).map(|temp| (temp, format)));
+    for (item, format) in new.iter().zip(checked) {
+        let copied = format.and_then(|format| stage_copy(&dir, &item.path).map(|temp| (temp, format)));
         match copied {
             Ok((temp, format)) => {
                 staged_names.push(temp.clone());
@@ -589,6 +623,12 @@ pub fn send_to_pack(
         .collect();
     if !missing.is_empty() {
         return Err(SendFailure { message: "Missing stickers cannot be sent".to_string(), file_errors: missing });
+    }
+
+    // Hard cap: refuse the whole send before any copy when the target cannot hold every one.
+    let target_count = load_stickers(conn, target_pack_id)?.len();
+    if let Some(message) = pack_full_error(target_count, selected.len(), "the target pack") {
+        return Err(message.into());
     }
 
     // Phase 1: copy + verify all; roll back on any failure.
@@ -1062,6 +1102,160 @@ mod tests {
         lib.assert_consistent(pack.id);
     }
 
+    // ---- Hard cap: 999 per pack (SPEC §3, library-format.md) ----
+
+    /// Grow `pack_id` to exactly `count` stickers by importing one source file
+    /// that many times (file names stay 001..count).
+    fn fill(lib: &mut Lib, pack_id: i64, count: usize) {
+        let item = lib.new_sticker("fill.png", "F", "");
+        let items = vec![item; count];
+        assert_eq!(lib.add(pack_id, &items, None).unwrap().added.len(), count);
+    }
+
+    /// Everything a pack is: its rows and the names in its folder.
+    fn pack_state(lib: &Lib, pack_id: i64) -> (Vec<(i64, i64, String)>, Vec<String>) {
+        let rows = load_stickers(&lib.conn, pack_id)
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.id, s.position, s.file_name))
+            .collect();
+        let mut names: Vec<String> = fs::read_dir(lib.dir_of(pack_id))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        (rows, names)
+    }
+
+    #[test]
+    fn the_hard_cap_message_counts_stickers_over_120_and_never_names_999() {
+        assert_eq!(pack_full_error(0, 999, "this pack"), None);
+        assert_eq!(pack_full_error(996, 3, "this pack"), None);
+        assert_eq!(
+            pack_full_error(996, 4, "this pack").as_deref(),
+            Some("Adding 4 would put you 880 stickers over the 120-sticker limit; this pack can't take that many more.")
+        );
+        assert_eq!(
+            pack_full_error(998, 2, "the target pack").as_deref(),
+            Some("Adding 2 would put you 880 stickers over the 120-sticker limit; the target pack can't take that many more.")
+        );
+        assert_eq!(
+            pack_full_error(999, 1, "this pack").as_deref(),
+            Some("You are 879 stickers over the 120-sticker limit; this pack can't take any more.")
+        );
+        // A pack already past the cap (an outside edit) has no room; nothing underflows.
+        assert_eq!(
+            pack_full_error(1200, 1, "this pack").as_deref(),
+            Some("You are 1080 stickers over the 120-sticker limit; this pack can't take any more.")
+        );
+        assert_eq!(pack_full_error(999, 0, "this pack"), None);
+    }
+
+    #[test]
+    fn adding_up_to_exactly_999_works_and_the_next_one_is_refused() {
+        let mut lib = Lib::new();
+        let pack = lib.pack("p");
+        fill(&mut lib, pack.id, 998);
+        // 998 -> 999 is the last one that fits.
+        let outcome = lib.add(pack.id, &[lib.new_sticker("last.png", "L", "")], None).unwrap();
+        assert_eq!(outcome.added[0].file_name, "999.png");
+        assert_eq!(outcome.pack_size_warning, Some(Warning::PackSize { count: 999 }), "the 120 warning stands");
+        lib.assert_consistent(pack.id);
+        // 999 -> 1000 is refused: no 1000.png, nothing changed.
+        let before = pack_state(&lib, pack.id);
+        let err = lib.add(pack.id, &[lib.new_sticker("over.png", "O", "")], None).unwrap_err();
+        assert_eq!(err, "You are 879 stickers over the 120-sticker limit; this pack can't take any more.");
+        assert_eq!(pack_state(&lib, pack.id), before);
+        lib.assert_consistent(pack.id);
+        // Inserting in the middle is an add too.
+        assert!(lib.add(pack.id, &[lib.new_sticker("mid.png", "M", "")], Some(5)).is_err());
+        assert_eq!(pack_state(&lib, pack.id), before);
+    }
+
+    #[test]
+    fn an_import_that_would_cross_999_is_refused_whole_and_leaves_the_pack_unchanged() {
+        let mut lib = Lib::new();
+        let pack = lib.pack("p");
+        fill(&mut lib, pack.id, 997);
+        let before = pack_state(&lib, pack.id);
+        let items = [
+            lib.new_sticker("a.png", "A", ""),
+            lib.new_sticker("b.png", "B", ""),
+            lib.new_sticker("c.png", "C", ""),
+        ];
+        let err = lib.add(pack.id, &items, None).unwrap_err();
+        assert_eq!(err, "Adding 3 would put you 880 stickers over the 120-sticker limit; this pack can't take that many more.");
+        // Not even the first two were added, and no staged copy is left behind.
+        assert_eq!(pack_state(&lib, pack.id), before);
+        lib.assert_consistent(pack.id);
+        // Two of the same three fit.
+        assert_eq!(lib.add(pack.id, &items[..2], None).unwrap().added.len(), 2);
+        lib.assert_consistent(pack.id);
+    }
+
+    #[test]
+    fn files_that_fail_the_sticker_rules_do_not_count_toward_the_hard_cap() {
+        let mut lib = Lib::new();
+        let pack = lib.pack("p");
+        fill(&mut lib, pack.id, 998);
+        let bad = lib.sources.path().join("notes.txt");
+        fs::write(&bad, b"hello").unwrap();
+        let items = [
+            lib.new_sticker("ok.png", "K", ""),
+            NewSticker { path: bad.clone(), emoji_string: String::new() },
+        ];
+        let outcome = lib.add(pack.id, &items, None).unwrap();
+        assert_eq!(outcome.added.len(), 1);
+        assert_eq!(outcome.rejected.len(), 1);
+        assert_eq!(outcome.rejected[0].path, bad);
+        lib.assert_consistent(pack.id);
+    }
+
+    #[test]
+    fn send_to_pack_fills_a_target_to_exactly_999_and_refuses_one_more() {
+        let mut lib = Lib::new();
+        let src = lib.pack("src");
+        let dst = lib.pack("dst");
+        let s = lib.seed(src.id, &["A", "B", "C"]);
+        fill(&mut lib, dst.id, 997);
+        let src_before = pack_state(&lib, src.id);
+        let dst_before = pack_state(&lib, dst.id);
+        let dir = lib.dir.path().to_path_buf();
+        // Three would reach 1000: refused whole, even as a Move, with no copy and no deletion.
+        for delete_originals in [false, true] {
+            let failure = send_to_pack(&mut lib.conn, &dir, &[s[0].id, s[1].id, s[2].id], dst.id, delete_originals).unwrap_err();
+            assert_eq!(failure.message, "Adding 3 would put you 880 stickers over the 120-sticker limit; the target pack can't take that many more.");
+            assert!(failure.file_errors.is_empty());
+            assert_eq!(pack_state(&lib, dst.id), dst_before);
+            assert_eq!(pack_state(&lib, src.id), src_before);
+        }
+        // Two reach exactly 999 and go through.
+        let report = send_to_pack(&mut lib.conn, &dir, &[s[0].id, s[1].id], dst.id, false).unwrap();
+        assert_eq!(report.copied.len(), 2);
+        assert_eq!(report.copied[1].file_name, "999.png");
+        lib.assert_consistent(dst.id);
+        // One more is refused: the target is full.
+        let failure = send_to_pack(&mut lib.conn, &dir, &[s[2].id], dst.id, true).unwrap_err();
+        assert_eq!(failure.message, "You are 879 stickers over the 120-sticker limit; the target pack can't take any more.");
+        assert_eq!(load_stickers(&lib.conn, dst.id).unwrap().len(), 999);
+        assert_eq!(pack_state(&lib, src.id), src_before);
+        lib.assert_consistent(dst.id);
+        lib.assert_consistent(src.id);
+    }
+
+    #[test]
+    fn replacing_a_sticker_in_a_full_pack_still_works() {
+        // Replace never adds, so the cap does not touch it.
+        let mut lib = Lib::new();
+        let pack = lib.pack("p");
+        fill(&mut lib, pack.id, 999);
+        let first = load_stickers(&lib.conn, pack.id).unwrap()[0].clone();
+        let new = lib.source("new.png", "N");
+        replace_sticker_file(&mut lib.conn, lib.dir.path(), first.id, &new).unwrap();
+        assert_eq!(load_stickers(&lib.conn, pack.id).unwrap().len(), 999);
+        lib.assert_consistent(pack.id);
+    }
+
     #[test]
     fn add_refuses_when_a_foreign_file_sits_on_the_new_name() {
         // 002.png was renamed to 004.png outside the app; appending would
@@ -1110,6 +1304,34 @@ mod tests {
         assert_eq!(lib.emojis(pack.id), ["D", "A", "B", "C"]);
         reorder_sticker(&mut lib.conn, lib.dir.path(), s[3].id, 4).unwrap();
         assert_eq!(lib.tags(pack.id), some(&["A", "B", "C", "D"]));
+        lib.assert_consistent(pack.id);
+    }
+
+    #[test]
+    fn a_pack_already_past_999_can_still_be_reordered_and_have_a_sticker_deleted() {
+        let mut lib = Lib::new();
+        let pack = lib.pack("p");
+        fill(&mut lib, pack.id, 999);
+        // An older Library: two more stickers added outside the app, four-digit names.
+        let dir = lib.dir_of(pack.id);
+        for position in [1000_i64, 1001] {
+            let name = sticker_file_name(position, Format::Png);
+            fs::copy(dir.join("001.png"), dir.join(&name)).unwrap();
+            lib.conn
+                .execute(
+                    "INSERT INTO stickers (pack_id, position, file_name, format, emoji_string) VALUES (?1, ?2, ?3, 'png', '')",
+                    params![pack.id, position, name],
+                )
+                .unwrap();
+        }
+        assert_eq!(load_stickers(&lib.conn, pack.id).unwrap().len(), 1001);
+        // The cap stops adds, but reorder and delete add nothing and still work.
+        let last = load_stickers(&lib.conn, pack.id).unwrap()[1000].id;
+        reorder_sticker(&mut lib.conn, lib.dir.path(), last, 1).unwrap();
+        assert_eq!(load_stickers(&lib.conn, pack.id).unwrap()[0].id, last);
+        lib.assert_consistent(pack.id);
+        let left = delete_stickers(&mut lib.conn, lib.dir.path(), pack.id, &[last]).unwrap();
+        assert_eq!(left.len(), 1000);
         lib.assert_consistent(pack.id);
     }
 
