@@ -1839,15 +1839,25 @@ unless they start with `src/`.
   avoids it.
 - WebKit wheel heuristics (SPM-114, SPM-118): the macOS mouse line step of 4 + 1/4096 px
   (`src/editor/view/scroll.ts:34-60`) and pinch as WebKit `gesturestart` events
-  (`src/editor/view/stage.ts:313-318`, `:407-411`) are certain drops. The Adaptive rule (wheel
-  zooms, trackpad pans) stays, but its detection must be re-derived from Chromium recordings;
-  `tests/fixtures/wheel-mac/` are WebKit's. `scroll.ts` already has Chromium (WebView2) paths,
-  pinch as ctrl+wheel (`:26-27`, `:40-41`), the starting point. Open until those recordings
-  exist: whether the stepper's sticky fast-spin burst (slider rows and number fields, SPM-118,
-  `src/editor/view/wheel-steps.ts:10-17`) is still needed. The canvas lacks that rule today, so
-  a fast mouse spin pans in Adaptive (SPM-125, open); v3's re-derived detection must classify a
-  fast spin as a mouse. Mouse acceleration grows deltaY within a fast spin, likely at the OS
-  level, so Chromium on the Mac may show the same.
+  (`src/editor/view/stage.ts:313-318`, `:407-411`) are certain drops, and so is the stepper's
+  sticky fast-spin burst (slider rows and number fields, SPM-118,
+  `src/editor/view/wheel-steps.ts:10-17`). The Adaptive rule (wheel zooms, trackpad pans) and
+  its Settings override (Adaptive/Pan/Zoom) stay. Chromium's signals on the Mac, from its
+  source (research 2026-12-13, `docs/research/2026-12-13-v3-chromium.md` §3): `wheelDeltaY` is
+  the raw notch count × 120, unaccelerated, while `deltaY` is accelerated; a trackpad (any
+  continuous device) gives `wheelDeltaY === -3 * deltaY` exactly; `WheelEvent.momentum` marks
+  inertial trackpad events (Chrome 151+, Electron 44+); pinch is a wheel with `ctrlKey` set
+  while Control is not physically down, zoom `exp(-deltaY/100)`; `deltaMode` is always 0 on
+  the Mac; pages get no gesture phase; Electron's `scroll-touch-*` events were removed in 23.
+  Detection order: pinch, then `momentum`, then the −3× identity (trackpad), then a nonzero
+  multiple of 120 (mouse, one step per notch), then today's magnitude guess. `scroll.ts`
+  already has the 120 rule (`:80`) behind the WebKit ones, and pinch as ctrl+wheel (`:26-27`,
+  `:40-41`). The Settings override stays because smooth-scrolling mouse drivers send
+  continuous events and read as a trackpad. If these signals hold, SPM-125's problem (a fast
+  mouse spin pans in Adaptive, as acceleration grows deltaY) goes away: the notch count
+  ignores acceleration. All of it must first be confirmed by recording real Mac events
+  in an Electron build (slow notch, fast spin, swipe, flick, pinch, Ctrl+notch, page zoom ≠ 1)
+  and kept as fixtures; `tests/fixtures/wheel-mac/` are WebKit's.
 - The macOS `terminate:` interception (ADR-0012, `quit_commands.rs:229`): AppKit quits reach
   no Tauri event. With it goes the swapped `-[NSApplication sendEvent:]`
   (`quit_commands.rs:14-20`), which hands Cmd+Q to the main menu before the web view, because
@@ -1859,8 +1869,9 @@ unless they start with `src/`.
   the Mac): Electron has `webContents.startDrag`. Keep the rule that the page names only a
   sticker or pack id and the main process resolves the path (`drag_commands.rs:5-9`).
 - The reason the eyedropper avoids the EyeDropper API (`src/editor/view/eyedropper.ts:1-8`):
-  WebView2's had no working sampler. The canvas pick itself stays (below). If Electron's
-  EyeDropper works, it could add the screen-wide sampler from the v3 parking lot.
+  WebView2's had no working sampler. The canvas pick itself stays (Eyedropper below). If
+  Electron's EyeDropper works on the Mac, it could add the screen-wide sampler from the v3
+  parking lot as an optional extra (research 2026-12-13).
 - Platform sniffing from the user agent (`src/emoji-style.ts:25-26`): Electron knows the
   platform directly.
 - Tauri bindings in the TypeScript: file drops through `getCurrentWebview().onDragDropEvent`
@@ -1950,13 +1961,21 @@ behaviour. Where a rule lives only in code, it is stated here.
   lossless first (effort 75), then lossy at the highest quality 0-100 that fits, alpha
   lossless; nothing fits means nothing written (`editor/encode.rs:1-6`, `:33-64`); the file is
   then validated again by the Library like any import (`save_commands.rs:163-202`). Canvas
-  `toBlob` encodes from premultiplied canvas pixels (lossless WEBP likely only at quality 1.0,
-  per Blink, unverified here) and gives no control over alpha, so exact straight-alpha output
-  needs a libwebp build fed straight RGBA (WASM or a Node addon).
+  WEBP, measured in Chromium (research 2026-12-13, `docs/research/2026-12-13-v3-chromium.md`
+  §1): `toBlob('image/webp', 1.0)` is truly lossless (any other quality is lossy, and quality
+  is the only control: no alpha quality or sharp YUV). The loss is at the canvas input, which
+  stores 8-bit premultiplied pixels: opaque pixels and alpha stay exact, but straight RGB moves
+  by at most 127 at alpha 1–15, 8 at 16–63, 2 at 64–191, 1 at 192–254 and 0 at 255. Composited
+  over black or white that is under 1/255, invisible on a sticker; it shows only if a later
+  step raises faint edge pixels' alpha, or in exact pixel comparisons. It happens once, so
+  repeated saves do not drift. A canvas created with `colorType: 'float16'` (Chrome 137+, every
+  current Electron) is exact end to end. v3 options for exact output: float16 canvases, or
+  libwebp fed straight pixels (WASM, or e.g. `sharp` in the main or a utility process). GIMP's
+  WEBP export is bit-exact from straight 8-bit pixels, like today's Rust export.
 - Straight alpha: Rust keeps straight RGBA8 throughout, and background removal multiplies alpha
-  only, never colours, so the refine brush restores them exactly (`ml/matting.rs:86-88`).
-  Canvas 2D stores premultiplied pixels, which rounds the colour of low-alpha pixels; v3 must
-  hold such pixels outside a canvas wherever exactness matters.
+  only, never colours, so the refine brush restores them exactly (`ml/matting.rs:86-88`). An
+  8-bit canvas rounds the colour of low-alpha pixels (the numbers under Save); v3 keeps such
+  pixels in float16 canvases or outside a canvas wherever exactness matters.
 - Background removal (§6 Background removal; ADR-0006). Likely replaced by Apple Intelligence
   (Vision subject lifting, v3 parking lot; owner, 2026-12-13). If ISNet stays: ISNet general
   use, pinned URL, SHA-256 and size (`ml/model.rs:25-34`); downloaded once to `<file>.part`,
@@ -2001,7 +2020,14 @@ behaviour. Where a rule lives only in code, it is stated here.
 - Eyedropper (§6 Layers and tools, the colour pickers): the canvas pick as specified there: a
   loupe with the zoomed pixels and the #rrggbb, the composited pixel as shown (effect preview
   included, guides excluded), a fully transparent spot refused, an open text edit kept with its
-  caret, wheel zoom and pan working during the pick (`src/editor/view/eyedropper.ts`).
+  caret, wheel zoom and pan working during the pick (`src/editor/view/eyedropper.ts`). v3
+  keeps this bespoke canvas pick (research 2026-12-13, `docs/research/2026-12-13-v3-chromium.md`
+  §2). Chromium's EyeDropper API on macOS is the system sampler (NSColorSampler), with no flag
+  or permission (unverified on the owner's Mac). It returns the on-screen colour,
+  display-managed (about ±1 per channel, unverified), and cannot be confined to the canvas; it
+  includes guides and overlays, cannot refuse a transparent spot (it returns the checkerboard
+  colour), and its loupe cannot be styled. It could be an optional extra for picking colours
+  from outside the app. No maintained library samples our own canvas with these rules.
 
 ### v4 parking lot
 - Editor: a "deep fry" tool: colour filters, grain, noise and the like in one go (owner,
