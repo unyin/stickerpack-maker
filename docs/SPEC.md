@@ -329,6 +329,12 @@ dragged straight out of the app or from the explorer (Finder on a Mac).
   Short Name edit renames the folder). Path shown in settings.
 - **Manual re-pointing in v1**: settings can point the app at another library folder (moved or
   restored library). Re-pointing expects an intact library (DB included).
+- **Crash safety of the DB**: the DB uses SQLite's default rollback journal. A crash or power
+  loss mid-commit can leave a hot `library.db-journal`; whenever the app checks a Library
+  (status, re-pointing, every command) it first opens the DB read-write once so SQLite rolls
+  back to the last committed state and removes the journal itself (SPM-129). The journal is
+  never deleted by hand. On a read-only Library the rollback cannot happen and the Library is
+  reported Invalid, as before.
 - A **fresh** library + DB can always be created from scratch (first run, or re-point at an
   empty folder). **Reconstructing** metadata (titles, short names, emoji, status, thumbnails)
   from orphaned image files is out of scope for v1.
