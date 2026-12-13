@@ -2041,6 +2041,10 @@ behaviour. Where a rule lives only in code, it is stated here.
 - Noto highlights on the canvas (SPM-126, owner 2026-12-13): the shiny parts of some Noto
   emoji contrast slightly less on the canvas (resvg) than in the edit view; accepted as close
   enough. v3 draws both with Chromium.
+- Focus after a drop into Telegram Desktop (SPM-132, owner 2026-12-13): after dragging a
+  sticker out into a Telegram chat, 3-4 clicks are needed to bring the app back (Finder drops
+  and drags from Finder into Telegram need one). Cause not found; v3 drags with Electron's own
+  `startDrag`, so recheck it there before assuming it is gone.
 
 ### v4 parking lot
 - Editor: a "deep fry" tool: colour filters, grain, noise and the like in one go (owner,
