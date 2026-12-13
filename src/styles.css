@@ -108,6 +108,47 @@ body {
   font-family: var(--font-ui);
   background: var(--bg);
   color: var(--text);
+  /* A desktop app, not a page: a drag across empty space selects nothing
+     (SPM-80). Text the owner edits or copies from stays selectable below. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Read-only text stays copyable: anything that shows a path, file name or URL,
+   plus errors, notices and credits. Pack names, tiles, the toolbar and other
+   chrome stay unselectable. */
+.message,
+.editor-message,
+.pm-notice,
+.ul-note,
+.banner,
+.pm-banner,
+.pm-rejected-list,
+.pm-meta dd,
+.credit-line,
+.path,
+.selectable {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Buttons inside those containers stay unselectable (an element's own rule beats
+   the inherited value). */
+button,
+a[role="button"],
+[data-slot="button"] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+img {
+  -webkit-user-drag: none;
 }
 
 #app {

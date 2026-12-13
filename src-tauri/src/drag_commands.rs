@@ -121,8 +121,74 @@ fn start_native_drag(window: &WebviewWindow, path: PathBuf) -> Result<(), String
         // source without firing it; the timeout only frees this thread if a
         // session somehow never reports back.
         let _ = ended_rx.recv_timeout(DRAG_END_TIMEOUT);
+        release_webview_press(window);
     }
     Ok(())
+}
+
+/// The AppKit message-send bindings and helpers `release_webview_press` uses.
+#[cfg(target_os = "macos")]
+mod appkit {
+    use objc2::encode::{Encode, Encoding};
+
+    /// `NSPoint` (a `CGPoint`), spelled out so no AppKit or Foundation
+    /// bindings come with it.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct CGPoint {
+        pub x: f64,
+        pub y: f64,
+    }
+    // SAFETY: `repr(C)` over two doubles is `CGPoint`'s layout.
+    unsafe impl Encode for CGPoint {
+        const ENCODING: Encoding = Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]);
+    }
+
+    /// `NSEventTypeLeftMouseUp`.
+    pub const LEFT_MOUSE_UP: usize = 2;
+}
+
+/// macOS: tell the webview the mouse button is up. AppKit's drag session
+/// swallows the real mouse-up, so WKWebView would still count the button as
+/// down and turn the next press into a mouse move (the page would see no
+/// `mousedown`). Chromium sends the same synthetic event after a native drag.
+/// A failure to send leaves only that old quirk, so nothing is reported.
+#[cfg(target_os = "macos")]
+fn release_webview_press(window: &WebviewWindow) {
+    let _ = window.with_webview(|webview| {
+        use appkit::{CGPoint, LEFT_MOUSE_UP};
+        use objc2::msg_send;
+        use objc2::runtime::{AnyClass, AnyObject};
+
+        let view = webview.inner().cast::<AnyObject>();
+        let ns_window = webview.ns_window().cast::<AnyObject>();
+        if view.is_null() || ns_window.is_null() {
+            return;
+        }
+        let Some(event_class) = AnyClass::get(c"NSEvent") else { return };
+        // SAFETY: both pointers are live AppKit objects owned by the window,
+        // and this closure runs on the main thread (`with_webview`). The
+        // selectors and argument types are AppKit's documented ones.
+        unsafe {
+            let at: CGPoint = msg_send![ns_window, mouseLocationOutsideOfEventStream];
+            let number: isize = msg_send![ns_window, windowNumber];
+            let event: *mut AnyObject = msg_send![
+                event_class,
+                mouseEventWithType: LEFT_MOUSE_UP,
+                location: at,
+                modifierFlags: 0usize,
+                timestamp: 0.0f64,
+                windowNumber: number,
+                context: std::ptr::null_mut::<AnyObject>(),
+                eventNumber: 0isize,
+                clickCount: 1isize,
+                pressure: 0.0f32
+            ];
+            if !event.is_null() {
+                let _: () = msg_send![view, mouseUp: event];
+            }
+        }
+    });
 }
 
 /// Linux: a no-op. The `drag` crate's GTK path needs a live GTK drag gesture

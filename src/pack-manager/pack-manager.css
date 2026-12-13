@@ -637,6 +637,7 @@ body.pm-row-dragging * {
   gap: 10px;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1248,6 +1249,7 @@ body.pm-row-dragging * {
   border-radius: 8px;
   outline: 1px solid transparent;
   cursor: default;
+  -webkit-user-select: none;
   user-select: none;
   touch-action: none;
 }

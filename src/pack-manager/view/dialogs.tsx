@@ -367,7 +367,7 @@ export function invalidFileDialog(path: string, reason: string): Promise<boolean
   return confirmChoice(
     "Not a valid sticker",
     <>
-      <p>
+      <p className="selectable">
         <strong>{fileNameOf(path)}</strong> {reason}.
       </p>
       <p className="muted">{`A sticker must be ${STICKER_RULE}. Open it in the Editor to make it one.`}</p>

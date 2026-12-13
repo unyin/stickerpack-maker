@@ -20,8 +20,8 @@ run with `tools/agents/e2e-worktree.sh <worktree> [port] [file ...]` (no file: t
 | --- | --- | --- | --- |
 | `#N` | Editor (the original 43 items plus 44–45 from SPM-95; sub-letters where one item has several tests, e.g. `#8a`–`#8d`) | `canvas`, `drop`, `text`, `toolbar`, `rightpanel`, `saves`, `save-dialog`, `save-errors`, `import`, `session`, `hmr`, `panel-scroll`, `owner-only` | `#1`–`#45` |
 | `PL-NN` | Pack Manager — the pack list | `pack-list.e2e.ts` | `PL-01`–`PL-11` |
-| `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-19` |
-| `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-13` |
+| `PV-NN` | Pack Manager — one pack's view | `pack-view.e2e.ts` | `PV-01`–`PV-20` |
+| `UL-NN` | The Upload list dialog | `upload-list.e2e.ts` | `UL-01`–`UL-14` |
 | `ST-NN` | Settings (and the first-run screen it shares state with) | `settings.e2e.ts` | `ST-01`–`ST-11` |
 | `S-NN` | The Sheet-reviewed items' measurable halves (WCAG contrast, bounds, columns, copy) | `sheet-review.e2e.ts` | `S-01`–`S-11` |
 | `O-NN` | The Owner-only items' automatable halves (the recorded commands' arguments, the app's wiring, the DOM state that follows) | `owner-only.e2e.ts` | `O-01`, `O-05`, `O-06`, `O-08`–`O-13`, `O-15`, `O-17` |
@@ -159,6 +159,7 @@ the Windows system menu.
 - [PV-18] Replace… with a file that is not a valid sticker is hard-blocked: "Not a valid sticker" names the file and the core's reason, Open in editor / Cancel with Cancel focused; Cancel replaces nothing; Open in editor opens the picked file in the Editor with the slot as its origin (the save offers "Replace #N in <pack>").
 - [PV-18b] Replace… offers the same "Images" filter; a picked JPEG is hard-blocked: "Not a valid sticker" names `photo.jpg` and `has an unsupported extension "jpg"; expected .png or .webp.`, offers Open in editor / Cancel, and Cancel leaves the pack on disk unchanged with no `replace_sticker` call (SPM-113).
 - [PV-19] The thumbnail slot's Create…/Replace… asks "Create a thumbnail?" / "Replace the thumbnail?" with From a new image… / From a copy of a sticker… / Cancel (Cancel focused, Esc changes nothing); in a pack with no stickers the copy choice is disabled with "This pack has no stickers yet"; "Copy which sticker?" offers the pack's stickers, and picking one opens that sticker's file in the Editor's Thumbnail mode (100×100, Save thumbnail).
+- [PV-20] The pack view is not a web page (SPM-80): a mouse drag across the sticker grid leaves the page selection empty, and a refused Title's error line computes `user-select: text`.
 
 ### Upload list (`UL-…`)
 
@@ -172,6 +173,7 @@ the Windows system menu.
 - [UL-08] Ready is recomputed on Refresh (a file that vanished takes the green away), on delete (deleting that Missing sticker brings it back), on an added sticker (no emoji yet), on Go Live (never green) and on Revert to Draft.
 - [UL-12] The ready Upload… button in light and dark, measured as painted: a green fill, its text at least 4.5:1 on that fill, its border at least 3:1 on the header, and hovering opens the styled tooltip with the "Ready to go live" reason.
 - [UL-13] Dragging a preview out of the list: past the 4 px threshold one OS drag starts with that row's sticker (or the pack's thumbnail for the thumbnail entry); a shorter move starts none; a Missing row is no drag handle; a file that vanished since the check is refused by the core and its reason shows in the list's message line.
+- [UL-14] The app is not a web page (SPM-80): the body computes `user-select: none`, a text box computes `text`, and a mouse drag across the open Upload list leaves the page selection empty.
 - [UL-09] Not ready: no stickers disables the button with its reason; a Missing sticker or a Missing thumbnail takes the tone away while the list still opens (the thumbnail entry marked Missing).
 - [UL-10] The row's copy button copies that row's emoji and flashes (green, the check icon in place of the copy icon, the live region's "Copied", other rows unchanged, then back to the copy icon).
 - [UL-11] The row's Emoji String box saves through the same command: non-emoji stripped, an empty string stored (warn only), Enter commits, and the pack view's tiles, panel and count follow.

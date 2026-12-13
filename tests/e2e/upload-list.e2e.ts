@@ -586,3 +586,22 @@ e2e("[UL-13] dragging a preview out of the list: past the threshold starts one O
   expect(await drags(pm)).toHaveLength(2);
   expect(await pm.page.locator(".ul-dialog .ul-error").innerText()).toBe(`sticker ${ids[2]} is Missing: ${path} is not in the pack folder`);
 });
+
+e2e("[UL-14] the app is not a web page: the body is unselectable, text fields stay selectable, and a mouse drag across the list selects nothing", async (e) => {
+  const { pm } = await openFruit(e);
+  await pm.openUploadList();
+  const style = (selector: string) =>
+    pm.page.locator(selector).first().evaluate((el) => {
+      const cs = getComputedStyle(el) as any;
+      return cs.userSelect ?? cs.webkitUserSelect;
+    });
+  expect(await style("body")).toBe("none");
+  expect(await style(".ul-dialog textarea")).toBe("text");
+  // Press on the dialog's empty space and sweep across the rows, as the owner's drag did.
+  const box = (await pm.page.locator(".ul-dialog").boundingBox())!;
+  await pm.page.mouse.move(box.x + 4, box.y + 4);
+  await pm.page.mouse.down();
+  await pm.page.mouse.move(box.x + box.width - 4, box.y + box.height - 4, { steps: 8 });
+  await pm.page.mouse.up();
+  expect(await pm.page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+});

@@ -37,6 +37,7 @@ import {
   type UploadEntry,
 } from "../model/upload-list";
 import { CopyButton, measureEmojiGlyph, useEmojiSave } from "./emoji-field";
+import { makeDragHandle } from "./drag-handle";
 import { PreviewImage, type Previews } from "./previews";
 
 /** What the dialog asks of the pack view. */
@@ -44,9 +45,6 @@ export interface UploadListHost {
   /** Save a sticker's Emoji String like the detail panel does; resolves with the stored string (non-emoji stripped), rejects with the reason. */
   saveEmoji(sticker: StickerView, emojiString: string): Promise<string>;
 }
-
-/** Pointer travel (px) before a press on a preview becomes a drag. */
-const DRAG_THRESHOLD = 4;
 
 /** Used when the emoji glyph cannot be measured (see measureEmojiGlyph): about the box's font size. */
 const GLYPH_FALLBACK_RATIO = 1.25;
@@ -293,10 +291,11 @@ function EntryPreview({
     latestStart.current = start;
   });
   // The OS drag-out is imperative and attaches to this rendered cell, once: no
-  // added host node, and the listeners die with the cell on unmount.
+  // added host node. The listeners sit on the cell and the window; the effect's
+  // teardown removes them on unmount.
   useEffect(() => {
     if (missing) return;
-    makeDragHandle(cellRef.current!, () => latestStart.current());
+    return makeDragHandle(cellRef.current!, () => latestStart.current());
   }, []);
   return (
     <Tip text={entry.missingReason ?? DRAG_TITLE}>
@@ -325,33 +324,6 @@ const drag = (target: FileTarget) => (target.kind === "thumbnail" ? dragThumbnai
 /** The entry's cached preview promise, from whichever cache holds it. */
 function previewUrl(target: FileTarget, previews: Previews): Promise<string | null> {
   return target.kind === "thumbnail" ? previews.thumbnailOf(target.packId, target.format) : previews.sticker(target.id, target.format);
-}
-
-/**
- * Press and move on `cell` starts a native file drag (`start`), once the
- * pointer has travelled DRAG_THRESHOLD px, so a plain click does nothing. The
- * webview's own HTML5 drag of the image is suppressed: the OS drag replaces it.
- */
-function makeDragHandle(cell: HTMLElement, start: () => Promise<unknown>): void {
-  let press: { id: number; x: number; y: number } | null = null;
-  const release = () => {
-    if (press && cell.hasPointerCapture(press.id)) cell.releasePointerCapture(press.id);
-    press = null;
-  };
-  cell.addEventListener("dragstart", (e) => e.preventDefault());
-  cell.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
-    press = { id: e.pointerId, x: e.clientX, y: e.clientY };
-    cell.setPointerCapture(e.pointerId); // moves keep arriving if the pointer outruns the 56px box
-  });
-  cell.addEventListener("pointermove", (e) => {
-    if (!press || e.pointerId !== press.id) return;
-    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_THRESHOLD) return;
-    release();
-    void start();
-  });
-  cell.addEventListener("pointerup", release);
-  cell.addEventListener("pointercancel", release);
 }
 
 /**
