@@ -2034,6 +2034,14 @@ behaviour. Where a rule lives only in code, it is stated here.
   colour), and its loupe cannot be styled. It could be an optional extra for picking colours
   from outside the app. No maintained library samples our own canvas with these rules.
 
+**Known bugs v3 must fix.** Accepted in v1/v2 by the owner, left for the rewrite.
+- Mixed emoji styles on save (SPM-131, owner 2026-12-13): with two text layers in different
+  emoji styles, the canvas shows each in its own style, but the saved sticker draws both in
+  the currently selected style. Left for v3.
+- Noto highlights on the canvas (SPM-126, owner 2026-12-13): the shiny parts of some Noto
+  emoji contrast slightly less on the canvas (resvg) than in the edit view; accepted as close
+  enough. v3 draws both with Chromium.
+
 ### v4 parking lot
 - Editor: a "deep fry" tool: colour filters, grain, noise and the like in one go (owner,
   2026-11-22).
