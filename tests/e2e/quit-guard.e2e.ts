@@ -8,8 +8,9 @@
 // the question it asks is on screen (what lets a second Cmd+Q or a second
 // window close count as a Discard), the note under the buttons, the two
 // questions it decides between
-// (unsaved changes, and a clean session whose origin sticker is gone — the
-// same pair the Editor's own Close asks), and a held request raised under the
+// (unsaved changes, and a clean session whose origin sticker is gone or whose
+// image file is missing from the Library folder — the same three the Editor's
+// own Close asks), and a held request raised under the
 // Editor's own unsaved-changes question, which joins that question instead of
 // opening a second copy of it. Whether a real close or quit is held, still
 // closes and quits once discarded, counts a second press as that Discard (and
@@ -77,18 +78,24 @@ const QUESTION = "The editor has unsaved changes. Do you want to discard these o
 const GONE_QUESTION =
   "The sticker this session was editing is no longer in the Library. Closing the editor discards this copy of the image.";
 
+/** The missing-file question's body (src/views/editor.ts, the owner's copy, SPM-124). */
+const MISSING_FILE_QUESTION =
+  "The image file of the sticker this session was editing is no longer in the Library folder. " +
+  "Closing the editor discards this copy of the image. To put the file back, keep editing and save with Replace.";
+
 /**
  * Open the first sticker of `pack` with Edit, in the Pack Manager, and — when
  * `erase` is set — delete that sticker behind the app's back, as the sheet's
  * gone-origin slot does. Leaves a CLEAN session whose origin sticker is gone,
- * or still there.
+ * or still there. Returns the sticker's id.
  */
-async function editFirstSticker(e: Ed, pack: string, erase: boolean): Promise<void> {
+async function editFirstSticker(e: Ed, pack: string, erase: boolean): Promise<number> {
   const pm = new Pm(e);
   await e.openPack(pack);
   const id = await pm.run((b, title: string) => b.stickerIds(b.packs.find((p: any) => p.title === title).id)[0], pack);
   await e.editSticker(id);
   if (erase) await pm.run((b, sid: number) => b.deleteSticker(sid), id);
+  return id;
 }
 
 e2e("[SPM-115] a held close with unsaved changes asks the app's own question: Keep editing answers stay, Discard answers proceed", async (e) => {
@@ -309,6 +316,89 @@ e2e("[SPM-115] a clean session whose origin sticker is gone: a held close or qui
   await e.settle(250);
   expect(await answers(e), "Close anyway lets the quit through").toEqual([false, false, true]);
   expect(await dlg.count(), "with no second question after it").toBe(0);
+});
+
+e2e("[SPM-124] a clean session whose origin sticker's file was deleted from the Library folder: the Editor's Close, a held close and a held quit ask \"Sticker file is missing\", Keep editing stays, Close anyway proceeds", async (e) => {
+  const dlg = e.page.locator("[data-slot=dialog-content]");
+  const id = await editFirstSticker(e, "Cats", false);
+  const pm = new Pm(e);
+  // The file goes behind the app's back; the sticker row is still in its pack.
+  await pm.run((b, sid: number) => b.dropStickerFile(sid), id);
+  expect(await e.dirty(), "the session was never edited").toBe(false);
+
+  // ---- The Editor's own Close: its own question, not the gone-sticker one ----
+  await e.btn("Close").click();
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText(), "the missing-file question, not 'Sticker no longer exists'").toBe("Sticker file is missing");
+  expect(await dlg.locator("p").first().innerText()).toBe(MISSING_FILE_QUESTION);
+  expect((await dlg.locator("button").allInnerTexts()).map((t) => t.trim()), "the same buttons as the other questions").toEqual([
+    "Close anyway",
+    "Keep editing",
+  ]);
+  await dlg.locator("button:has-text('Keep editing')").click();
+  await e.settle(250);
+  expect(await dlg.count()).toBe(0);
+  expect(await e.page.locator(".editor-workspace:not([hidden])").count(), "Keep editing keeps the session").toBe(1);
+
+  // ---- A held quit: the same question, with the ⌘Q note ----
+  await request(e, true);
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText()).toBe("Sticker file is missing");
+  expect(await dlg.locator("p").first().innerText()).toBe(MISSING_FILE_QUESTION);
+  expect(await note(e).innerText(), "a quit's question promises the second press").toBe("Press ⌘Q a second time to quit");
+  expect(await shown(e), "and reports the question on screen").toBe(1);
+  await dlg.locator("button:has-text('Keep editing')").click();
+  await e.settle(250);
+  expect(await answers(e), "Keep editing keeps the app open").toEqual([false]);
+
+  // ---- A held close: the same question, no note ----
+  await request(e);
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText(), "the red button asks it too").toBe("Sticker file is missing");
+  expect(await note(e).count(), "a close's question is no quit: no ⌘Q note").toBe(0);
+  await dlg.locator("button:has-text('Keep editing')").click();
+  await e.settle(250);
+  expect(await answers(e)).toEqual([false, false]);
+
+  // ---- Close anyway on a held quit lets it through, once ----
+  await request(e, true);
+  await dlg.waitFor();
+  await dlg.locator("button:has-text('Close anyway')").click();
+  await e.settle(250);
+  expect(await answers(e)).toEqual([false, false, true]);
+  expect(await dlg.count(), "no second question after it").toBe(0);
+
+  // ---- The Editor's own Close, Close anyway: ends the session ----
+  await e.btn("Close").click();
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText()).toBe("Sticker file is missing");
+  await dlg.locator("button:has-text('Close anyway')").click();
+  await e.page.waitForSelector(".editor-empty:not([hidden])");
+});
+
+e2e("[SPM-124] Replace puts a missing file back: the question is no longer asked, and a deleted sticker asks the original gone question", async (e) => {
+  const dlg = e.page.locator("[data-slot=dialog-content]");
+  const id = await editFirstSticker(e, "Cats", false);
+  const pm = new Pm(e);
+  await pm.run((b, sid: number) => b.dropStickerFile(sid), id);
+  // The file is replaced by a Replace save from this very session: the question is not asked any more.
+  await e.openSave();
+  expect(await e.saveDialog.locator("input[name=save-target][value=replace]").isDisabled(), "Replace stays allowed for a missing file").toBe(false);
+  expect(await e.saveDialog.locator("input[name=save-target][value=replace]").isChecked()).toBe(true);
+  await e.pressSave();
+  expect(await e.note()).toMatch(/^Replaced #1 in “Cats”/);
+  expect(await pm.run((b, sid: number) => b.files.has(b.stickerPath(b.sticker(sid))), id), "the file is back").toBe(true);
+  await request(e, true);
+  expect(await e.until(() => answers(e), (a) => a.length === 1), "with the file back it is answered at once").toEqual([true]);
+  expect(await dlg.count(), "and no question").toBe(0);
+
+  // The sticker itself is deleted: the gone question takes over.
+  await pm.run((b, sid: number) => b.deleteSticker(sid), id);
+  await e.btn("Close").click();
+  await dlg.waitFor();
+  expect(await dlg.locator("h2").innerText(), "a deleted sticker is 'gone'").toBe("Sticker no longer exists");
+  await dlg.locator("button:has-text('Close anyway')").click();
+  await e.page.waitForSelector(".editor-empty:not([hidden])");
 });
 
 e2e("[SPM-115] a clean session whose origin sticker is still there is answered at once, with no question", async (e) => {

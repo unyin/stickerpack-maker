@@ -445,6 +445,7 @@ test("dialogs throws by name until the view registers the port, then is that por
     confirmScaleToFit: async () => true,
     confirmDiscard: async () => false,
     confirmCloseOriginGone: async () => false,
+    confirmCloseOriginFileMissing: async () => false,
     confirmWebp: async () => true,
     confirmGiveUp: async () => false,
     confirmModelDownload: async () => true,

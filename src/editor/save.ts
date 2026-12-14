@@ -22,23 +22,35 @@ export type SaveTarget =
   /** The pack's thumbnail slot (SPM-12): the pack's unnumbered thumbnail file. */
   | { readonly kind: "thumbnail"; readonly packId: number };
 
-/** The origin sticker as it is now: where it sits and its format. */
+/**
+ * The origin sticker as it is now: where it sits and its format, and whether
+ * its image FILE is still in the Library folder. A sticker whose file is gone
+ * (`fileMissing`, SPM-124) is still the sticker: Replace stays allowed, since
+ * replacing writes the file back.
+ */
 export interface OriginNow {
   readonly position: number;
   readonly packTitle: string;
   readonly format: SaveFormat;
+  readonly fileMissing: boolean;
 }
 
-/** The origin sticker's lookup: where it is now, or why it cannot be replaced. */
+/**
+ * The origin sticker's lookup, three ways: it is there (OriginNow, file
+ * present), it is there but its file is missing (OriginNow, `fileMissing`), or
+ * the sticker is gone — why it cannot be replaced.
+ */
 export type OriginLookup = OriginNow | { readonly gone: string };
 
 /**
  * Find the origin sticker in its pack as it is now (`view` null: the pack
  * could not be read, e.g. deleted). It may have moved within its pack
  * (Reorder): that is still the same sticker. Gone (deleted, moved to another
- * pack, another Library): why it cannot be replaced.
+ * pack, another Library): why it cannot be replaced. `filePresent` is Rust's
+ * fresh look at the sticker's file (`sticker_file_present`), not the pack
+ * view's remembered Missing flag, which only an explicit check refreshes.
  */
-export function resolveOrigin(origin: StickerOrigin, view: PackView | null): OriginLookup {
+export function resolveOrigin(origin: StickerOrigin, view: PackView | null, filePresent = true): OriginLookup {
   if (origin.otherLibrary) {
     return {
       gone: `Sticker #${origin.position} of “${origin.packTitle}” belongs to the Library used before, so it cannot be replaced. Save it as a new sticker instead.`,
@@ -50,23 +62,30 @@ export function resolveOrigin(origin: StickerOrigin, view: PackView | null): Ori
       gone: `Sticker #${origin.position} of “${origin.packTitle}” no longer exists (it was deleted or moved since it was opened), so it cannot be replaced. Save it as a new sticker instead.`,
     };
   }
-  return { position: sticker.position, packTitle: view.pack.title, format: sticker.format };
+  return { position: sticker.position, packTitle: view.pack.title, format: sticker.format, fileMissing: !filePresent };
 }
 
+/** Which question closing a clean session asks about its origin sticker. */
+export type OriginCloseQuestion = "gone" | "fileMissing";
+
 /**
- * Whether closing the session asks about its gone origin sticker (owner
- * decision 2026-11-23): a CLEAN session whose origin no longer exists in
- * the Library warns before closing throws the last copy of the image away.
- * `now` is the same lookup the save dialog's Replace option uses
- * (originNow), so the two can never disagree. A dirty session never gets
- * here: its own unsaved-changes warning has already decided.
+ * Whether closing the session asks about its origin sticker, and which
+ * question (owner decisions 2026-11-23 and 2026-12-10): a CLEAN session whose
+ * origin sticker no longer exists in the Library asks "gone"; one whose sticker
+ * is still there but whose image FILE was deleted from the Library folder asks
+ * "fileMissing" (SPM-124) — either way closing throws the last copy of the
+ * image away. Null: nothing to ask. `now` is the same lookup the save dialog's
+ * Replace option uses (originNow), so the two can never disagree. A dirty
+ * session never gets here: its own unsaved-changes warning has already decided.
  */
-export function originGoneCloseWarning(origin: StickerOrigin | null, now: OriginLookup): boolean {
-  return origin !== null && "gone" in now;
+export function originCloseQuestion(origin: StickerOrigin | null, now: OriginLookup): OriginCloseQuestion | null {
+  if (origin === null) return null;
+  if ("gone" in now) return "gone";
+  return now.fileMissing ? "fileMissing" : null;
 }
 
 /** The replace option's label: "Replace #4 in “Cats”". */
-export function replaceLabel(now: OriginNow): string {
+export function replaceLabel(now: Pick<OriginNow, "position" | "packTitle">): string {
   return `Replace #${now.position} in “${now.packTitle}”`;
 }
 

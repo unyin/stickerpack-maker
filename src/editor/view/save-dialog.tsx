@@ -18,7 +18,7 @@ import { createRef, useEffect, useImperativeHandle, useRef, useState, type Ref }
 import { Tip } from "../../components/Tip";
 import { errorMessage } from "../../ui";
 import { openDialog, type DialogHandle } from "../../react/app-dialog";
-import { loadPackView, type PackSummary } from "../../pack-manager/api";
+import { loadPackView, stickerFilePresent, type PackSummary, type PackView } from "../../pack-manager/api";
 import { PackPickerField, type PackPickerHandle } from "../../pack-manager/view/dialogs";
 import { initialFocus } from "../../pack-manager/model/pack-memory";
 import type { ConstraintSet } from "../model/constraints";
@@ -88,18 +88,31 @@ export interface SaveDialogOptions {
 
 /**
  * Where the origin sticker is now, or why it cannot be replaced: the ONE
- * lookup both the save dialog (Replace gone, SPEC §6) and the Editor's
- * clean-close warning (owner decision 2026-11-23) ask, so the two can
- * never disagree.
+ * lookup the save dialog (Replace gone, SPEC §6), the Editor's clean-close
+ * warning (owner decision 2026-11-23) and the quit guard (SPM-115) all ask, so
+ * they can never disagree. Three-way (SPM-124): the sticker is there, is there
+ * with its file missing from the Library folder (Rust looks at the folder
+ * fresh; the pack view's Missing flag is only as new as the last explicit
+ * check), or is gone.
  */
 export async function originNow(origin: StickerOrigin): Promise<OriginLookup> {
   // Never look an old Library's pack id up in the new one.
   if (origin.otherLibrary) return resolveOrigin(origin, null);
+  let view: PackView;
   try {
-    return resolveOrigin(origin, await loadPackView(origin.packId));
+    view = await loadPackView(origin.packId);
   } catch {
     return resolveOrigin(origin, null); // the pack is gone (or unreadable)
   }
+  const row = view.stickers.find((s) => s.id === origin.stickerId);
+  if (!row) return resolveOrigin(origin, view);
+  let filePresent: boolean;
+  try {
+    filePresent = await stickerFilePresent(origin.stickerId);
+  } catch {
+    filePresent = !row.missing; // the fresh look failed: the last check's word stands
+  }
+  return resolveOrigin(origin, view, filePresent);
 }
 
 /** What a save dialog's body exposes its orchestrator: its own Save. */
@@ -249,7 +262,7 @@ function StickerSaveBody({
                 disabled={gone !== null}
                 onChange={() => setTarget("replace")}
               />{" "}
-              <span>{replaceLabel(now ?? { ...origin, format: options.format })}</span>
+              <span>{replaceLabel(now ?? origin)}</span>
             </label>
           </Tip>
           <label className="pm-check">

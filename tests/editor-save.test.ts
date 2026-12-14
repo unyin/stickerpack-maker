@@ -8,7 +8,7 @@ import {
   declinedText,
   exhaustedText,
   originAfterSave,
-  originGoneCloseWarning,
+  originCloseQuestion,
   pngTooLargeText,
   replaceLabel,
   resolveOrigin,
@@ -175,12 +175,13 @@ test("the origin sticker is found where it is now, or reported gone", () => {
     position: 2,
     packTitle: "Kittens",
     format: "webp",
+    fileMissing: false,
   });
   // Deleted or moved to another pack, or the pack is gone: never another slot.
   const gone = resolveOrigin(origin, viewWith([{ id: 8, position: 4, format: "png" }]));
   expect("gone" in gone && gone.gone).toContain("Sticker #4 of “Cats” no longer exists");
   expect("gone" in resolveOrigin(origin, null)).toBe(true);
-  expect(replaceLabel({ position: 2, packTitle: "Kittens", format: "png" })).toBe("Replace #2 in “Kittens”");
+  expect(replaceLabel({ position: 2, packTitle: "Kittens" })).toBe("Replace #2 in “Kittens”");
 });
 
 test("after a save the session edits the saved sticker, and a replace says so", () => {
@@ -194,17 +195,39 @@ test("after a Library change the origin sticker is reported, not looked up", () 
   expect("gone" in gone && gone.gone).toContain("belongs to the Library used before");
 });
 
-test("only a clean session with a gone origin warns on close (owner decision 2026-11-23)", () => {
+test("the origin lookup tells a missing file from a gone sticker, and Replace stays allowed for the file (SPM-124)", () => {
+  // Rust's fresh look at the file (`filePresent`) is the third input; the sticker row is in the view either way.
+  const there = viewWith([{ id: 9, position: 2, format: "webp" }]);
+  expect(resolveOrigin(origin, there, true)).toEqual({ position: 2, packTitle: "Cats", format: "webp", fileMissing: false });
+  const noFile = resolveOrigin(origin, there, false);
+  expect(noFile, "still the same sticker, so it has a slot and a format to replace into").toEqual({
+    position: 2,
+    packTitle: "Cats",
+    format: "webp",
+    fileMissing: true,
+  });
+  expect("gone" in noFile, "a missing file is not 'gone': the save dialog's Replace option stays enabled").toBe(false);
+  // The sticker's own absence wins over the file question.
+  expect("gone" in resolveOrigin(origin, viewWith([]), false)).toBe(true);
+  expect("gone" in resolveOrigin(origin, null, false)).toBe(true);
+  expect("gone" in resolveOrigin({ ...origin, otherLibrary: true }, there, true)).toBe(true);
+});
+
+test("only a clean session whose origin is gone or whose file is missing warns on close (owner decisions 2026-11-23, 2026-12-10)", () => {
   // The same existence notion as the save dialog's Replace option: gone
-  // (deleted or moved), another Library, or present.
+  // (deleted or moved), another Library, file missing, or present.
   const deleted = resolveOrigin(origin, viewWith([]));
-  expect(originGoneCloseWarning(origin, deleted)).toBe(true);
+  expect(originCloseQuestion(origin, deleted)).toBe("gone");
   const otherLibrary = resolveOrigin({ ...origin, otherLibrary: true }, viewWith([{ id: 9, position: 4, format: "png" }]));
-  expect(originGoneCloseWarning(origin, otherLibrary)).toBe(true);
+  expect(originCloseQuestion(origin, otherLibrary)).toBe("gone");
   const present = resolveOrigin(origin, viewWith([{ id: 9, position: 2, format: "png" }]));
-  expect(originGoneCloseWarning(origin, present)).toBe(false);
+  expect(originCloseQuestion(origin, present)).toBeNull();
+  // The sticker is still in its pack but its file was deleted: its own question.
+  const fileMissing = resolveOrigin(origin, viewWith([{ id: 9, position: 2, format: "png" }]), false);
+  expect(originCloseQuestion(origin, fileMissing)).toBe("fileMissing");
   // No origin (a plain file, never saved into a slot): never warns.
-  expect(originGoneCloseWarning(null, deleted)).toBe(false);
+  expect(originCloseQuestion(null, deleted)).toBeNull();
+  expect(originCloseQuestion(null, fileMissing)).toBeNull();
 });
 
 test("Close: a dirty session with a gone origin asks only the unsaved-changes question; a clean one asks the gone one", async () => {
@@ -218,6 +241,7 @@ test("Close: a dirty session with a gone origin asks only the unsaved-changes qu
     confirmScaleToFit: answer("scale", false),
     confirmDiscard: answer("discard", true),
     confirmCloseOriginGone: answer("origin gone", false),
+    confirmCloseOriginFileMissing: answer("file missing", false),
     confirmWebp: answer("webp", false),
     confirmGiveUp: answer("give up", false),
     confirmModelDownload: answer("model", false),
@@ -259,6 +283,7 @@ test("a save under a dialog's question runs while that question's asker holds bu
     confirmScaleToFit: async () => false,
     confirmDiscard: async () => (asked.push("discard"), question),
     confirmCloseOriginGone: async () => false,
+    confirmCloseOriginFileMissing: async () => false,
     confirmWebp: async () => false,
     confirmGiveUp: async () => false,
     confirmModelDownload: async () => false,
@@ -317,6 +342,7 @@ test("a Close whose session ended under its question closes cleanly, with no err
     confirmScaleToFit: async () => false,
     confirmDiscard: async () => (asked.push("discard"), question),
     confirmCloseOriginGone: async () => false,
+    confirmCloseOriginFileMissing: async () => false,
     confirmWebp: async () => false,
     confirmGiveUp: async () => false,
     confirmModelDownload: async () => false,

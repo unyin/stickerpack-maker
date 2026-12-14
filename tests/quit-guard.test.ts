@@ -23,25 +23,33 @@ test("nothing to ask about: a clean session without an origin is never held", ()
 
 test("a held request with unsaved changes asks the unsaved-changes question", () => {
   // The origin is not looked up at all: a dirty session's own question decides.
-  expect(quitGuardOutcome(true, false, false)).toEqual({ kind: "ask" });
-  expect(quitGuardOutcome(true, false, true), "even with a gone origin").toEqual({ kind: "ask" });
+  expect(quitGuardOutcome(true, false, null)).toEqual({ kind: "ask" });
+  expect(quitGuardOutcome(true, false, "gone"), "even with a gone origin").toEqual({ kind: "ask" });
+  expect(quitGuardOutcome(true, false, "fileMissing"), "even with a missing origin file").toEqual({ kind: "ask" });
 });
 
 test("a clean session whose origin sticker is gone asks the gone-origin question", () => {
   // Owner 2026-12-09: a quit discards that copy just as closing does, so it
   // asks what the Editor's Close asks.
-  expect(quitGuardOutcome(false, false, true)).toEqual({ kind: "askGoneOrigin" });
+  expect(quitGuardOutcome(false, false, "gone")).toEqual({ kind: "askGoneOrigin" });
+});
+
+test("a clean session whose origin sticker's file is missing asks its own question (SPM-124)", () => {
+  // The sticker is still in its pack, so it is not "gone": a quit discards the
+  // session's copy just the same, and asks with the missing-file wording.
+  expect(quitGuardOutcome(false, false, "fileMissing")).toEqual({ kind: "askMissingOriginFile" });
 });
 
 test("a clean session whose origin sticker is still there proceeds without a question", () => {
   // Rust held it on the coarser flag (a clean origin session); the Library says
   // the sticker is there, so there is nothing to ask.
-  expect(quitGuardOutcome(false, false, false)).toEqual({ kind: "proceed" });
+  expect(quitGuardOutcome(false, false, null)).toEqual({ kind: "proceed" });
 });
 
 test("a request while a question is up changes nothing, dirty or not", () => {
-  expect(quitGuardOutcome(true, true, false)).toEqual({ kind: "ignore" });
-  expect(quitGuardOutcome(false, true, true)).toEqual({ kind: "ignore" });
+  expect(quitGuardOutcome(true, true, null)).toEqual({ kind: "ignore" });
+  expect(quitGuardOutcome(false, true, "gone")).toEqual({ kind: "ignore" });
+  expect(quitGuardOutcome(false, true, "fileMissing")).toEqual({ kind: "ignore" });
 });
 
 test("the ⌘Q note follows a held quit, and only a quit", () => {
@@ -51,9 +59,11 @@ test("the ⌘Q note follows a held quit, and only a quit", () => {
   const close = { quit: false };
   expect(quitQuestionShowsNote(quit, { kind: "ask" }), "a quit's own question").toBe(true);
   expect(quitQuestionShowsNote(quit, { kind: "askGoneOrigin" }), "a quit whose origin is gone").toBe(true);
+  expect(quitQuestionShowsNote(quit, { kind: "askMissingOriginFile" }), "a quit whose origin file is missing").toBe(true);
   expect(quitQuestionShowsNote(quit, { kind: "ignore" }), "a quit joining the question already up").toBe(true);
   expect(quitQuestionShowsNote(close, { kind: "ask" }), "a red-button close's question").toBe(false);
   expect(quitQuestionShowsNote(close, { kind: "askGoneOrigin" }), "a close whose origin is gone").toBe(false);
+  expect(quitQuestionShowsNote(close, { kind: "askMissingOriginFile" }), "a close whose origin file is missing").toBe(false);
   expect(quitQuestionShowsNote(close, { kind: "ignore" }), "a second close under it").toBe(false);
 });
 

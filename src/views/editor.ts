@@ -46,6 +46,7 @@ editorController.attachDialogs({
   confirmScaleToFit,
   confirmDiscard,
   confirmCloseOriginGone,
+  confirmCloseOriginFileMissing,
   confirmWebp,
   confirmGiveUp,
   confirmModelDownload,
@@ -159,7 +160,7 @@ export function openThumbnailFileInEditor(path: string, showEditor: () => void, 
  * the other kind above it, and its one answer answers both. Each ask is still
  * its own question with its own copy.
  */
-const askEditorQuestion = sharedQuestionSlot<boolean, "unsavedChanges" | "originGone">({
+const askEditorQuestion = sharedQuestionSlot<boolean, "unsavedChanges" | "originGone" | "originFileMissing">({
   unsavedChanges: (): Promise<boolean> =>
     confirmChoice(
       "Unsaved changes",
@@ -173,6 +174,17 @@ const askEditorQuestion = sharedQuestionSlot<boolean, "unsavedChanges" | "origin
         "p",
         null,
         "The sticker this session was editing is no longer in the Library. Closing the editor discards this copy of the image.",
+      ),
+      { actionLabel: "Close anyway", keepLabel: "Keep editing", danger: true, actionNote: createElement(QuitNote) },
+    ),
+  originFileMissing: (): Promise<boolean> =>
+    confirmChoice(
+      "Sticker file is missing",
+      createElement(
+        "p",
+        null,
+        "The image file of the sticker this session was editing is no longer in the Library folder. " +
+          "Closing the editor discards this copy of the image. To put the file back, keep editing and save with Replace.",
       ),
       { actionLabel: "Close anyway", keepLabel: "Keep editing", danger: true, actionNote: createElement(QuitNote) },
     ),
@@ -212,6 +224,20 @@ export function confirmDiscard(): Promise<boolean> {
  */
 export function confirmCloseOriginGone(): Promise<boolean> {
   return askEditorQuestion.originGone();
+}
+
+/**
+ * The clean-session close question when the origin sticker is still in the
+ * Library but its image FILE is missing from the Library folder (SPM-124, owner
+ * 2026-12-10; the copy is owner-vetoable at the Mac check and lives here, in
+ * one place): closing discards this copy of the image, which may be the last.
+ * Its own wording, not "Sticker no longer exists" — the sticker is still in its
+ * pack — with the same buttons and the same quit note, and the same shared slot
+ * as the other two questions, so a close or quit raised under any of them joins
+ * that one. A held window close or app quit asks it too (quit guard).
+ */
+export function confirmCloseOriginFileMissing(): Promise<boolean> {
+  return askEditorQuestion.originFileMissing();
 }
 
 /** The model's first Remove background asks before its one-time download (ADR-0006); Cancel is the safe choice. */

@@ -144,6 +144,8 @@ export const replaceSticker = (stickerId: number, path: string) =>
 /** Rejects with a SendFailure when nothing (or only the copy) happened. */
 export const sendToPack = (stickerIds: number[], targetPackId: number, deleteOriginals: boolean) =>
   invoke<SendReport>("send_to_pack", { stickerIds, targetPackId, deleteOriginals });
+/** Whether the sticker's file is in the Library folder right now (a fresh look, SPM-124); rejects when the sticker itself is gone. */
+export const stickerFilePresent = (stickerId: number) => invoke<boolean>("sticker_file_present", { stickerId });
 export const stickerFilePath = (stickerId: number) => invoke<string>("sticker_file_path", { stickerId });
 export const revealSticker = (stickerId: number) => invoke<void>("reveal_sticker", { stickerId });
 export const revealThumbnail = (packId: number) => invoke<void>("reveal_thumbnail", { packId });

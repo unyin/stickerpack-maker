@@ -341,6 +341,19 @@ pub fn sticker_file_path(sticker_id: i64, config: State<'_, SharedConfig>, lock:
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+/// Whether a sticker's file is on disk right now, looked up fresh (SPM-124):
+/// the Editor's close and the quit guard use it to tell "the sticker is gone"
+/// from "its file is missing" for the session's origin sticker. An error when
+/// the sticker itself is not in the Library.
+#[tauri::command(async)]
+pub fn sticker_file_present(
+    sticker_id: i64,
+    config: State<'_, SharedConfig>,
+    lock: State<'_, LibraryLock>,
+) -> Result<bool, String> {
+    with_library(&config, &lock, |conn, dir| desync::sticker_file_present(conn, dir, sticker_id))
+}
+
 /// What the user's file manager is called in the messages below (the webview's
 /// wording by platform lives in src/platform.ts).
 #[cfg(target_os = "macos")]

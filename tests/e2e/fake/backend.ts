@@ -1406,6 +1406,12 @@ export class Backend {
         if (!this.files.has(path)) throw new Error(`sticker ${s.id} is Missing: ${path} is not in the pack folder`);
         return path;
       }
+      case "sticker_file_present": {
+        // desync::sticker_file_present: a fresh look at the folder (never the presence memo), after settling the pack folder.
+        const s = this.sticker(args.stickerId);
+        this.openPackFiles(s.packId);
+        return this.files.has(this.stickerPath(s));
+      }
       case "sticker_image": {
         const s = this.sticker(args.stickerId);
         return this.fileOf(this.stickerPath(s)).bytes.slice().buffer;

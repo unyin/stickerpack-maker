@@ -472,6 +472,33 @@ mod tests {
         assert_eq!(load_stickers(&lib.conn, pack.id).unwrap().len(), 2);
     }
 
+    /// SPM-124: Save's Replace stays allowed for a sticker whose file was
+    /// deleted from the pack folder (the Editor session's image may be the last
+    /// copy), and writes the file back under its slot — in the same format and
+    /// in another — with the row (id, position, Emoji String) unchanged.
+    #[test]
+    fn replace_recreates_a_deleted_file_and_leaves_the_row_alone() {
+        for (format, name) in [(SaveFormat::Png, "001.png"), (SaveFormat::Webp, "001.webp")] {
+            let mut lib = Lib::new();
+            let pack = create_pack(&mut lib.conn, lib.dir.path(), "Dogs", None).unwrap();
+            let append = SaveTarget::Append { pack_id: pack.id };
+            let first = write_sticker(&mut lib.conn, lib.dir.path(), append, &encoded(&sticker_image(4), SaveFormat::Png), "")
+                .unwrap();
+            write_sticker(&mut lib.conn, lib.dir.path(), append, &encoded(&sticker_image(5), SaveFormat::Png), "").unwrap();
+            stickers::set_emoji_string(&lib.conn, first.id, "🐶").unwrap();
+            fs::remove_file(lib.dir.path().join("dogs").join("001.png")).unwrap();
+
+            let new = encoded(&sticker_image(6), format);
+            let replaced =
+                write_sticker(&mut lib.conn, lib.dir.path(), SaveTarget::Replace { sticker_id: first.id }, &new, "").unwrap();
+            assert_eq!((replaced.id, replaced.position, replaced.emoji_string.as_str()), (first.id, 1, "🐶"));
+            assert_eq!(replaced.file_name, name);
+            assert_eq!(lib.file("dogs", name), new.bytes, "the file is back with the new image ({name})");
+            assert_eq!(load_stickers(&lib.conn, pack.id).unwrap().len(), 2);
+            assert!(library::desync::sticker_file_present(&lib.conn, lib.dir.path(), first.id).unwrap());
+        }
+    }
+
     #[test]
     fn the_core_refuses_a_non_sticker_even_if_encoding_let_it_through() {
         // Defence in depth: the Library core validates the written file too.

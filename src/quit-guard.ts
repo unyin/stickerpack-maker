@@ -17,11 +17,12 @@
 // - answers a held request (`spm://quit-requested`) with the very question the
 //   Editor's own Close asks (owner 2026-12-09): the app's existing
 //   unsaved-changes question when the session is dirty, otherwise, for a clean
-//   session whose origin sticker no longer exists, "Sticker no longer exists"
-//   — closing or quitting discards that copy just the same — and, with nothing
-//   gone, straight through with no question at all. It reports the answer
-//   (`quit_guard_answer`): Discard (Close anyway) closes or quits, Keep editing
-//   and Esc leave the app open;
+//   session whose origin sticker no longer exists, "Sticker no longer exists",
+//   or whose sticker's image file is missing from the Library folder, "Sticker
+//   file is missing" (SPM-124) — closing or quitting discards that copy just
+//   the same — and, with nothing gone, straight through with no question at
+//   all. It reports the answer (`quit_guard_answer`): Discard (Close anyway)
+//   closes or quits, Keep editing and Esc leave the app open;
 // - tells Rust when that question is on screen (`quit_guard_shown`), because
 //   from then on a second Cmd+Q or a second window close is the owner's
 //   Discard: it closes or quits at once, with nothing more asked (owner
@@ -36,7 +37,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { editorController } from "./editor/app/editor-controller";
-import { originGoneCloseWarning } from "./editor/save";
+import { originCloseQuestion, type OriginCloseQuestion } from "./editor/save";
 import { originNow } from "./editor/view/save-dialog";
 import { quitGuardGuarded, quitGuardOutcome, quitQuestionShowsNote } from "./quit-guard-model";
 import { setQuitNoteVisible } from "./shared/quit-note";
@@ -97,23 +98,26 @@ export interface QuitGuardPorts {
   confirmDiscard(): Promise<boolean>;
   /** The clean session's question when its origin sticker is gone ("Sticker no longer exists"). */
   confirmCloseOriginGone(): Promise<boolean>;
+  /** The clean session's question when its origin sticker's image file is missing ("Sticker file is missing", SPM-124). */
+  confirmCloseOriginFileMissing(): Promise<boolean>;
 }
 
 /** The last flag Rust was told, so a notify that changed nothing sends nothing. */
 let reported: boolean | null = null;
 
 /**
- * Whether the clean session in front of us has lost its origin sticker: the
- * same lookup and the same rule the Editor's Close applies before it throws
- * the last copy of the image away (`originNow` and `originGoneCloseWarning`,
- * from the save dialog and the save rules), so a close and a quit can never
- * disagree about whether the question is due. A session without an origin (a
- * plain file, and every Thumbnail mode session, whose origin is a pack) never
- * asks.
+ * Which question the clean session in front of us is due about its origin
+ * sticker, if any: gone from the Library, or still there with its image file
+ * missing (SPM-124). The same lookup and the same rule the Editor's Close
+ * applies before it throws the last copy of the image away (`originNow` and
+ * `originCloseQuestion`, from the save dialog and the save rules), so a close
+ * and a quit can never disagree about which question is due. A session without
+ * an origin (a plain file, and every Thumbnail mode session, whose origin is a
+ * pack) never asks.
  */
-async function originIsGone(): Promise<boolean> {
+async function originQuestion(): Promise<OriginCloseQuestion | null> {
   const origin = editorController.origin;
-  return origin !== null && originGoneCloseWarning(origin, await originNow(origin));
+  return origin === null ? null : originCloseQuestion(origin, await originNow(origin));
 }
 
 function reportGuarded(): void {
@@ -137,11 +141,12 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
     // The decision the Editor's Close makes, from the session in front of us:
     // unsaved changes ask their own question; a clean session asks about its
     // origin sticker, which may have been deleted from the Library since it
-    // was opened. The lookup is the Editor's (originIsGone), and it is skipped
-    // while a question is already up, which decides as an ignore anyway.
+    // was opened, or whose image file may have been deleted from the Library
+    // folder (SPM-124). The lookup is the Editor's (originQuestion), and it is
+    // skipped while a question is already up, which decides as an ignore anyway.
     const dirty = editorController.session?.isDirty === true;
-    const gone = !dirty && !asking && (await originIsGone());
-    const outcome = quitGuardOutcome(dirty, asking, gone);
+    const due = !dirty && !asking ? await originQuestion() : null;
+    const outcome = quitGuardOutcome(dirty, asking, due);
     // The note under the buttons describes the question on screen, so it follows
     // the request Rust is holding even when this one joins an open question
     // rather than raising it: a quit arriving under the Editor's question, or
@@ -151,8 +156,9 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
     if (outcome.kind === "ignore") return;
     if (outcome.kind === "proceed") {
       // Nothing to lose (the changes were saved, discarded or never made, and
-      // an origin sticker that is still there needs no warning): no question,
-      // straight to the close or quit the user asked for.
+      // an origin sticker that is still there, with its file, needs no
+      // warning): no question, straight to the close or quit the user asked
+      // for.
       await answerQuitGuard(true).catch(() => {});
       return;
     }
@@ -165,7 +171,11 @@ export function installQuitGuard(ports: QuitGuardPorts): void {
       // instead of opening a second copy: the answer the owner gives there
       // answers both askers (SPM-115, owner 2026-12-09).
       const question =
-        outcome.kind === "askGoneOrigin" ? ports.confirmCloseOriginGone() : ports.confirmDiscard();
+        outcome.kind === "askGoneOrigin"
+          ? ports.confirmCloseOriginGone()
+          : outcome.kind === "askMissingOriginFile"
+            ? ports.confirmCloseOriginFileMissing()
+            : ports.confirmDiscard();
       // It is on screen as this returns — a new question is painted
       // synchronously (openDialog's flushSync), and a joined one was already
       // up — so Rust may count the owner's next Cmd+Q as a Discard from here.

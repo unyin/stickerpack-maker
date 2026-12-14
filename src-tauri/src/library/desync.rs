@@ -239,18 +239,34 @@ fn build_view(conn: &Connection, library_dir: &Path, pack_id: i64, memo: &Presen
     })
 }
 
+/// A sticker's file path after settling its pack folder; the file may or may
+/// not exist.
+fn settled_sticker_path(conn: &Connection, library_dir: &Path, sticker_id: i64) -> Result<PathBuf, String> {
+    let sticker = load_sticker(conn, sticker_id)?;
+    let (_, dir) = open_pack_files(conn, library_dir, sticker.pack_id)?;
+    // Re-read: settling may have finished a rename plan that renumbered it.
+    Ok(dir.join(load_sticker(conn, sticker_id)?.file_name))
+}
+
 /// Where a sticker's file lives, after settling its pack folder; an error
 /// when the file is absent (Missing). Used by Open in explorer, Edit, and
 /// the pack view's previews.
 pub fn sticker_file_path(conn: &Connection, library_dir: &Path, sticker_id: i64) -> Result<PathBuf, String> {
-    let sticker = load_sticker(conn, sticker_id)?;
-    let (_, dir) = open_pack_files(conn, library_dir, sticker.pack_id)?;
-    // Re-read: settling may have finished a rename plan that renumbered it.
-    let path = dir.join(load_sticker(conn, sticker_id)?.file_name);
+    let path = settled_sticker_path(conn, library_dir, sticker_id)?;
     if !path.is_file() {
         return Err(format!("sticker {sticker_id} is Missing: {} is not in the pack folder", path.display()));
     }
     Ok(path)
+}
+
+/// Whether a sticker's file is on disk right now (SPM-124): a fresh look at the
+/// folder, not the pack view's remembered check, because the Editor's close and
+/// the quit guard ask whether the last copy of an image is the session's own,
+/// and a file deleted since the last explicit check must count. Reads only: the
+/// presence memo is left as the last explicit check made it. An error when the
+/// sticker is not in the Library at all.
+pub fn sticker_file_present(conn: &Connection, library_dir: &Path, sticker_id: i64) -> Result<bool, String> {
+    Ok(settled_sticker_path(conn, library_dir, sticker_id)?.is_file())
 }
 
 /// Where a pack's thumbnail file lives; an error when the pack has none or
@@ -545,6 +561,37 @@ mod tests {
             thumbnail_file_path(&lib.conn, lib.path(), pack.id).unwrap(),
             lib.dir_of(pack.id).join("thumbnail.webp")
         );
+    }
+
+    #[test]
+    fn file_presence_is_a_fresh_look_that_leaves_the_memo_alone() {
+        let mut lib = Lib::new();
+        let pack = lib.pack_with("p", &["A", "B"]);
+        let stickers = load_stickers(&lib.conn, pack.id).unwrap();
+        lib.open(pack.id); // the explicit check: both present
+        assert!(sticker_file_present(&lib.conn, lib.path(), stickers[1].id).unwrap());
+        fs::remove_file(lib.dir_of(pack.id).join("002.png")).unwrap();
+        // Deleted after the last check: the fresh look sees it, the remembered view does not.
+        assert!(!sticker_file_present(&lib.conn, lib.path(), stickers[1].id).unwrap());
+        assert!(sticker_file_present(&lib.conn, lib.path(), stickers[0].id).unwrap());
+        let remembered = load_pack_view(&lib.conn, lib.path(), pack.id, &lib.memo).unwrap();
+        assert_eq!(missing(&remembered), vec![false, false], "the look must not rewrite the memo");
+        // A sticker that is not in the Library is an error, not "missing".
+        assert!(sticker_file_present(&lib.conn, lib.path(), 9999).is_err());
+    }
+
+    #[test]
+    fn file_presence_follows_a_settled_folder_rename() {
+        let mut lib = Lib::new();
+        let pack = lib.pack_with("before", &["A"]);
+        lib.conn
+            .execute(
+                "UPDATE packs SET short_name = 'after', folder_rename_from = 'before' WHERE id = ?1",
+                params![pack.id],
+            )
+            .unwrap();
+        let id = load_stickers(&lib.conn, pack.id).unwrap()[0].id;
+        assert!(sticker_file_present(&lib.conn, lib.path(), id).unwrap());
     }
 
     #[test]

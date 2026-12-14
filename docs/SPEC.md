@@ -1568,11 +1568,24 @@ pass.
   **Keep editing** (Keep editing the default), because closing would discard the only
   remaining copy (owner decision 2026-11-23); the save dialog's Replace option decides
   with the same existence check, opening another image from the Pack Manager asks the
-  same, and a session without an origin (a plain file) never warns.
+  same, and a session without an origin (a plain file) never warns. A clean session whose
+  origin sticker is still in its pack but whose image FILE was deleted from the Library
+  folder asks too, with its own question (owner decisions 2026-12-09 and 2026-12-10, SPM-124;
+  the copy is owner-vetoable at the Mac check): "Sticker file is missing" — "The image file of
+  the sticker this session was editing is no longer in the Library folder. Closing the editor
+  discards this copy of the image. To put the file back, keep editing and save with Replace."
+  — with the same **Close anyway** / **Keep editing** buttons. Rust looks at the folder fresh
+  for this (the pack view's Missing flag is only as new as the last explicit check), while
+  Close, the held window close, the held app quit and the save dialog's Replace all ask the
+  one lookup, which answers three ways: the sticker is there, is there with its file missing,
+  or is gone. A deleted sticker is "gone", whatever became of its file. Replace stays
+  allowed for a missing file: replacing writes the file back (Rust-tested, also across a
+  PNG↔WEBP change).
 - **Closing the window and quitting the app** ask first while the Editor has unsaved changes or a
-  clean session's origin sticker is gone (SPM-115, owner 2026-12-08; the gone-origin question and
-  Windows, owner 2026-12-09): the window's close button, Alt+F4 and the taskbar's Close on Windows,
-  and on macOS the red close button, Cmd+Q, the app menu's Quit and the Dock's Quit — every way out.
+  clean session's origin sticker is gone or its image file is missing (SPM-115, owner 2026-12-08;
+  the gone-origin question and Windows, owner 2026-12-09): the window's close button, Alt+F4 and the
+  taskbar's Close on Windows, and on macOS the red close button, Cmd+Q, the app menu's Quit and the
+  Dock's Quit — every way out.
   On macOS a Cmd+Q reaches the app menu before the web view sees it (owner 2026-12-09): a page stuck
   in a script cannot swallow the press, so the quit is held and asked about exactly as it is on a
   live page, and the key's autorepeats are still one press. The same shared dialog with the same
@@ -1582,17 +1595,20 @@ pass.
   exists** is asked too (owner 2026-12-09), in exactly the
   cases the Editor's own Close asks: the same "Sticker no longer exists" question, **Close anyway**
   / **Keep editing** (Keep editing the default), because closing or quitting discards the last copy
-  of the image — a dirty session gets the unsaved-changes question only, and a plain file or a
-  Thumbnail mode session never asks. With nothing to ask about — no unsaved changes and no origin
-  sticker, or one still in the Library — the window closes and the app quits at once, as it always
-  did. The question appears over whichever screen is showing: a session survives switching tabs, so
-  quitting from the Pack Manager discards it just the same. There is never more than one of these
-  questions on screen — one question at a time (owner 2026-12-09): the unsaved-changes question and
-  "Sticker no longer exists" share one slot, so a close or quit raised while either one is already
-  up — the Editor's own Close, opening another image, the Pack Manager's open — joins the question
-  that is showing, with that question's wording, instead of opening the other kind above it, and its
-  one answer answers both, so Discard (or Close anyway) discards and lets the close or quit through
-  while Keep editing and Esc keep the session and drop it. While any dialog is open the Editor's
+  of the image — and, when the sticker is still in its pack but its image file is missing from the
+  Library folder, the Close's "Sticker file is missing" question instead (owner 2026-12-10,
+  SPM-124), same buttons and the same ⌘Q note on a quit; a dirty session gets the unsaved-changes
+  question only, and a plain file or a Thumbnail mode session never asks. With nothing to ask about
+  — no unsaved changes and no origin sticker, or one still in the Library with its file — the window
+  closes and the app quits at once, as it always did. The question appears over whichever screen is
+  showing: a session survives switching tabs, so quitting from the Pack Manager discards it just the
+  same. There is never more than one of these questions on screen — one question at a time (owner
+  2026-12-09): the unsaved-changes question and "Sticker no longer exists" and "Sticker file is
+  missing" share one slot, so a close or quit raised while either one is already up — the Editor's
+  own Close, opening another image, the Pack Manager's open — joins the question that is showing,
+  with that question's wording, instead of opening the other kind above it, and its one answer
+  answers both, so Discard (or Close anyway) discards and lets the close or quit through while Keep
+  editing and Esc keep the session and drop it. While any dialog is open the Editor's
   editing shortcuts do nothing (owner 2026-12-09), so the session cannot change under a question
   being answered about it: undo, redo, the tool keys, Cut, Delete, a pasted image and Esc all do
   nothing there — the Esc that closes a dialog is the dialog's own and does not reach the canvas —
@@ -2045,14 +2061,14 @@ behaviour. Where a rule lives only in code, it is stated here.
   result with nothing visible is the "nothing found" error (`ml/mod.rs:96-110`).
 - Clipboard (§2; ADR-0005 clipboard amendment): set and get an image; the controls are SPM-68
   (todo). Ctrl+V also takes copied image files (ADR-0005 clipboard amendment).
-- Close/quit guard (§6; ADR-0012): the page keeps the main process told whether a close must
-  be asked about (unsaved changes, or an origin sticker that may be gone); one held request at
-  a time; once the page reports the question shown, a second close or quit acts as Discard;
-  before that report, a second press after a 2 s grace also goes through, so a frozen page
-  cannot trap the owner (`quit_guard.rs:1-30`, `:55`); a freshly loaded page drops a held
-  request (`quit_guard.rs:30-33`); a Discard also clears the guarded flag, so a request during
-  the teardown passes (`:38-42`). A page stuck in a script must not swallow Cmd+Q (SPM-115 Mac
-  check row 11): re-test in Electron (drop list above).
+- Close/quit guard (§6; ADR-0012): the page keeps the main process told whether a close must be
+  asked about (unsaved changes, or an origin sticker that may be gone or may have lost its file);
+  one held request at a time; once the page reports the question shown, a second close or quit acts
+  as Discard; before that report, a second press after a 2 s grace also goes through, so a frozen
+  page cannot trap the owner (`quit_guard.rs:1-30`, `:55`); a freshly loaded page drops a held
+  request (`quit_guard.rs:30-33`); a Discard also clears the guarded flag, so a request during the
+  teardown passes (`:38-42`). A page stuck in a script must not swallow Cmd+Q (SPM-115 Mac check row
+  11): re-test in Electron (drop list above).
 - Emoji Strings: strip to emoji on save and count by grapheme clusters
   (`docs/library-format.md` §7.3).
 - Pack Manager file actions: Open in explorer (Finder on the Mac) shows a sticker or the

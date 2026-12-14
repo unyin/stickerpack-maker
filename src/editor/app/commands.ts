@@ -145,7 +145,7 @@ import {
   declinedText,
   exhaustedText,
   originAfterSave,
-  originGoneCloseWarning,
+  originCloseQuestion,
   pngTooLargeText,
   runSave,
   saveRefusal,
@@ -193,6 +193,8 @@ export interface EditorDialogs {
   confirmDiscard(): Promise<boolean>;
   /** The clean session's close question when its origin sticker is gone (CMT-291). */
   confirmCloseOriginGone(): Promise<boolean>;
+  /** The clean session's close question when the origin sticker is there but its file is missing (SPM-124). */
+  confirmCloseOriginFileMissing(): Promise<boolean>;
   /** A PNG over the size cap: offer WEBP (owner decision 2026-11-21). */
   confirmWebp(body: readonly string[]): Promise<boolean>;
   /** Even WEBP is too large: back to the Editor, or give up on the session (owner decision 2026-11-22). */
@@ -694,10 +696,10 @@ export abstract class EditorCommands {
   }
 
   /**
-   * End the session, asking first when it has unsaved changes, or when a
-   * clean session's origin sticker is gone (Close, and opening another
-   * image from the Pack Manager). Resolves false when the user keeps
-   * editing, so the session stays.
+   * End the session, asking first when it has unsaved changes, or when a clean
+   * session's origin sticker is gone or its image file is missing (Close, and
+   * opening another image from the Pack Manager). Resolves false when the user
+   * keeps editing, so the session stays.
    */
   async closeSession(): Promise<boolean> {
     if (!this.session) return true;
@@ -710,16 +712,21 @@ export abstract class EditorCommands {
     if (!session) return true;
     // A CLEAN session whose origin sticker is gone (deleted, sent away with
     // Move, or the Library changed) asks before closing throws its last
-    // copy away (owner decision 2026-11-23). The save dialog's own lookup
-    // decides, so Replace-gone and this warning can never disagree; a dirty
-    // session never reaches here (its warning has decided), and one without
-    // an origin (a plain file, never saved into a slot) never warns. A
+    // copy away (owner decision 2026-11-23), and so does one whose sticker is
+    // still there but whose image FILE was deleted from the Library folder
+    // (SPM-124, owner 2026-12-10), with its own wording. The save dialog's own
+    // lookup decides, so Replace-gone and these warnings can never disagree; a
+    // dirty session never reaches here (its warning has decided), and one
+    // without an origin (a plain file, never saved into a slot) never warns. A
     // Thumbnail mode session deliberately never warns either: its origin is
     // a pack, not the only copy of an image (SPEC §6 warns for origin
     // stickers only), and `origin` stays null there.
     const origin = this.origin;
-    if (!session.isDirty && origin && originGoneCloseWarning(origin, await originNow(origin))) {
-      if (!(await this.dialogs.confirmCloseOriginGone())) return false;
+    const question = !session.isDirty && origin ? originCloseQuestion(origin, await originNow(origin)) : null;
+    if (question !== null) {
+      const keepGoing =
+        question === "gone" ? this.dialogs.confirmCloseOriginGone() : this.dialogs.confirmCloseOriginFileMissing();
+      if (!(await keepGoing)) return false;
       // The same can happen under this second question: read it again, so a
       // session already gone is not ended a second time.
       if (!this.session) return true;

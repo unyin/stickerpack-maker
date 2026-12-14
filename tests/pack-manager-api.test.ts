@@ -37,6 +37,7 @@ test("Pack Manager wrappers send the expected commands and argument keys", async
   await api.checkStickerFile("C:\\a.png");
   await api.replaceSticker(5, "C:\\a.png");
   await api.sendToPack([5], 2, true);
+  await api.stickerFilePresent(5);
   await api.stickerFilePath(5);
   await api.revealSticker(5);
   await api.revealThumbnail(1);
@@ -59,6 +60,7 @@ test("Pack Manager wrappers send the expected commands and argument keys", async
     { cmd: "check_sticker_file", args: { path: "C:\\a.png" } },
     { cmd: "replace_sticker", args: { stickerId: 5, path: "C:\\a.png" } },
     { cmd: "send_to_pack", args: { stickerIds: [5], targetPackId: 2, deleteOriginals: true } },
+    { cmd: "sticker_file_present", args: { stickerId: 5 } },
     { cmd: "sticker_file_path", args: { stickerId: 5 } },
     { cmd: "reveal_sticker", args: { stickerId: 5 } },
     { cmd: "reveal_thumbnail", args: { packId: 1 } },

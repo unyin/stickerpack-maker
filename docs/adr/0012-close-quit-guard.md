@@ -232,6 +232,17 @@ with the app's existing question — Unsaved changes, or the gone-origin one its
   dirty session keeps its single Unsaved changes question (its Discard covers both), and the question
   a quit raised carries the same "Press ⌘Q a second time to quit" note, its Close anyway being what a
   second ⌘Q gives.
+- **Decided (owner 2026-12-10, SPM-124): a deleted FILE asks too, with its own question.** A clean
+  session opened with Edit whose sticker is still in its pack but whose image file was deleted from the
+  Library folder used to close and quit with no question, because the lookup only asked the pack view
+  whether the sticker row exists. Now the one lookup (the save dialog's `originNow`, shared by the
+  Editor's Close, the held close and the held quit) answers three ways — there, there with its file
+  missing, gone — and Rust looks at the folder fresh (`sticker_file_present`, which leaves the presence
+  memo alone: the pack view's Missing flag is only as new as the last explicit check). A missing file asks
+  "Sticker file is missing" (its own wording, owner-vetoable at the Mac check), Close anyway / Keep
+  editing, with the ⌘Q note on a quit and the same shared one-at-a-time slot. A deleted sticker is still
+  "Sticker no longer exists", whatever became of its file. Save's Replace stays allowed for a missing
+  file: replacing writes it back. The held flag is unchanged (it already covers any clean origin session).
 - **Decided (owner 2026-12-09): the questions carry no Save button.** Quitting still cannot save:
   the app's existing two-choice questions are reused unchanged, Discard / Keep editing (Close anyway /
   Keep editing for the gone origin), Keep editing the default and Esc. The owner's reason: a Save
