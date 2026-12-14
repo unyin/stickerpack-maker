@@ -24,6 +24,8 @@ pub mod packs;
 pub mod schema;
 pub mod stickers;
 #[cfg(test)]
+mod fixture_tests;
+#[cfg(test)]
 pub(crate) mod test_images;
 #[cfg(all(test, any(windows, target_os = "macos")))]
 mod platform_tests;

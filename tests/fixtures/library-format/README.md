@@ -29,9 +29,9 @@ the format's invariants (schema marker and version, contiguous positions, order-
 image signatures and sizes, folder per pack, expected temps). The WEBP files were also
 decoded with macOS ImageIO (`sips`) to check their pixels.
 
-Not yet done: opening each fixture with the real `library::open` and `desync::open_pack`. A
-Rust test that copies each folder to a temp dir and does that would turn these into a
-regression check; it needs a cargo build.
+Opening each fixture with the real `library::open` and `desync::open_pack` is done by
+`src-tauri/src/library/fixture_tests.rs` (SPM-133): it copies each folder to a temp dir and
+asserts `docs/library-format.md`. Run it with `cargo test fixture` in `src-tauri`.
 
 Regenerate from the repo root (macOS, Python 3 standard library only):
 
